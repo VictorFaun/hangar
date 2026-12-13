@@ -1,0 +1,328 @@
+# Especificación técnica de Hangar
+
+Este documento fija los detalles exactos que el plan (`docs/plan.md`) describe a alto nivel: rutas, nombres, protocolos, formatos, códigos de salida y valores por defecto. Si el plan y esta especificación difieren en un detalle de implementación, manda esta especificación. Si algo no está en ninguno de los dos, se decide siguiendo las reglas de `CLAUDE.md` y se anota en `docs/decisiones.md`.
+
+## 1. Rutas en el servidor
+
+| Ruta | Dueño y permisos | Contenido |
+| --- | --- | --- |
+| `/opt/hangar/<versión>/` | root, 755 | Una versión instalada: `bin/`, `templates/`, `schema/`, `installer/`, `migrations/`, `panel/` |
+| `/opt/hangar/<versión>/bin/hangar`, `ci-gate` | root, 755 | Scripts que ejecutan `hangar.js` y `ci-gate.js` (empaquetados con esbuild) con el runtime propio |
+| `/opt/hangar/current` | symlink | Versión activa |
+| `/opt/hangar/runtime/node-v26.<x>/` y `runtime/current` | root, 755 | Node propio de la herramienta |
+| `/usr/local/bin/hangar` | symlink | Apunta a `/opt/hangar/current/bin/hangar` |
+| `/etc/hangar/` | root, 755, repo git | `server.yml`, `apps/*.yml`, `nginx/*.conf` (snippets propios), `templates/` (plantillas propias), `.gitignore` |
+| `/etc/hangar/snippets/` | root, 755 | Snippets activos generados por hangar. En `.gitignore` |
+| `/etc/hangar/secrets/` | root, 700, **fuera de git** | Secretos del servidor (ver sección 7) |
+| `/var/lib/hangar/` | root:hangar, 770 | `state.json`, `audit.log`, `locks/`, `legacy/`, `tmp/`, `panel.db` |
+| `/srv/apps/<app>/<entorno>/` | apps:apps, 750; grupo `www-data` con lectura en webs | Entorno de una app sola |
+| `/srv/apps/<proyecto>/<entorno>/<componente>/` | igual | Entorno de un componente de proyecto |
+| `…/releases/<release>/` | apps | Una release |
+| `…/current` | symlink | Release activa |
+| `…/shared/.env` | apps, 600 | Variables secretas del entorno |
+| `…/shared/.env.migrate` | apps, 600 | Credenciales del usuario de migraciones. Nunca se enlaza en la release |
+| `…/shared/ecosystem.config.cjs` | apps, 600 | Generado por hangar para PM2 (incluye variables) |
+| `…/shared/logs/` | apps | Logs de PM2 |
+| `/var/backups/hangar/<unidad>/<entorno>/` | root, 700 | `daily/`, `weekly/`, `snapshots/`, `env/` |
+| `/var/www/acme/` | root, 755 | Webroot de Certbot, común a todos los dominios |
+| `/var/www/hangar/maintenance.html` | root, 644 | Página que se muestra al pausar |
+| `/etc/nginx/sites-available/hangar-<vhost>.conf` | root | Vhost generado, enlazado en `sites-enabled` |
+| `/etc/nginx/conf.d/hangar.conf` | root | Zonas `limit_req`, `map $http_upgrade $connection_upgrade`, `server_tokens off` |
+| `/etc/sudoers.d/hangar`, `/etc/cron.d/hangar`, `/etc/fail2ban/jail.d/hangar.conf`, `/etc/logrotate.d/hangar` | root | Generados desde `templates/` |
+
+El grupo `hangar` lo forman `root`, `apps` y `deploy`. Permite que `hangar` corriendo como `apps` (deploys) escriba en `state.json`, `audit.log` y `locks/`.
+
+## 2. Nombres
+
+**Unidad**: lo que se despliega. En una app sola es `<app>`; en un proyecto es `<proyecto>-<componente>`. Las rutas usan `<proyecto>/<entorno>/<componente>`, pero todos los demás nombres usan la unidad.
+
+| Elemento | Formato | Ejemplo |
+| --- | --- | --- |
+| Nombre de app, proyecto o entorno | `^[a-z][a-z0-9-]{0,30}$` | `api-tienda`, `qa` |
+| Nombre de componente | `^[a-z][a-z0-9]{0,15}$` | `api`, `web` |
+| Referencia en comandos | `<app>@<entorno>` o `<proyecto>/<componente>@<entorno>` | `clinica/api@qa` |
+| Vhost, proceso PM2, prefijo de logs, `--cert-name` | `<unidad>-<entorno>` | `api-tienda-prod`, `clinica-api-qa` |
+| Zona `limit_req` | `hangar_<unidad>_<entorno>` con `-` cambiado por `_` | `hangar_api_tienda_prod` |
+| Release | `YYYYMMDD-HHMMSS-<sha7>` en UTC | `20261213-183005-a1b2c3d` |
+| Base de datos | El valor de `database`, `^[a-z][a-z0-9_]{0,63}$` | `tienda_qa` |
+| Usuario MySQL de la app | `<base>_app` | `tienda_qa_app` |
+| Usuario MySQL de migraciones | `<base>_mig` | `tienda_qa_mig` |
+| Snapshot antes de migrar | `pre-<release>.sql.gz` | `pre-20261213-183005-a1b2c3d.sql.gz` |
+| Backup diario | `YYYYMMDD.sql.gz` | `20261213.sql.gz` |
+
+Los usuarios MySQL tienen un máximo de 32 caracteres. Si `<base>_app` lo supera, la base se recorta a 23 caracteres y se agrega `_` más 4 caracteres de un hash de la base completa, antes del sufijo.
+
+Los ejemplos del plan con otros formatos de release (`20261213-1830-a1b2c3`) o de usuario (`api-tienda`) son ilustrativos; mandan los de esta tabla.
+
+## 3. Resolución de la configuración
+
+Orden de herencia para cada campo de un entorno, de menor a mayor prioridad:
+
+1. Valor por defecto de hangar (tablas del plan, sección 1.2).
+2. `server.yml` (bloques `nginx`, `backups`).
+3. `defaults` de la app o proyecto.
+4. Campos del componente (en proyectos).
+5. El bloque del entorno.
+6. El bloque del componente dentro del entorno (`environments.prod.api: {...}`).
+
+Los mapas (`vars`, `nginx`, `public_config`, `backups`) se fusionan clave por clave. Las listas (`aliases`, `cors_origins`, `allow_ips`) se reemplazan completas.
+
+**Dominios con `base_domain`** (proyectos):
+
+- En `prod`: el componente llamado `web` recibe `<base>`; cualquier otro, `<componente>.<base>`.
+- En otro entorno: `web` recibe `<entorno>.<base>`; cualquier otro, `<entorno>-<componente>.<base>`.
+- Si el proyecto no tiene componente `web`, todos usan la forma `<componente>.<base>` o `<entorno>-<componente>.<base>`.
+- `domains.<componente>` en el entorno reemplaza el valor generado.
+
+**`routing: same-domain`**: los componentes de tipo `api` no reciben dominio propio (salvo que se fije en `domains`). Se sirven bajo el dominio del componente `web` en la ruta `api_path` (por defecto `/api`). Si hay más de un componente `api`, cada uno necesita su propio `path` en su bloque de componente; si no, es un error de validación.
+
+**Referencias**, válidas solo dentro de `public_config` y `vars`:
+
+| Referencia | Valor |
+| --- | --- |
+| `${<componente>.url}` | `https://<dominio del componente en ese entorno>`, o `https://<dominio web><path>` con same-domain |
+| `${<componente>.domain}` | El dominio del componente en ese entorno |
+| `${env.name}` | Nombre del entorno |
+
+Una referencia a un componente inexistente es un error de validación.
+
+**`cors_origins: auto`**: los orígenes `https://` de todos los componentes `static` del mismo entorno, incluidos sus `aliases`.
+
+**Entorno `prod`**: `protected: true` por defecto. Cualquier otro entorno: `protected: false`, `noindex` activo y `backups.daily: false`, salvo que se indique otra cosa.
+
+## 4. Puertos
+
+- Rango por defecto 3001–3999, configurable en `server.yml`.
+- `port: auto` asigna el primer puerto libre del rango en el primer `apply` y lo guarda en `state.json`. No cambia en applies posteriores.
+- Un `port` fijo puede estar fuera del rango (entre 1024 y 65535), pero no puede repetirse.
+- Al quitar un entorno, su puerto se libera.
+- Antes de asignar se verifica también que ningún proceso escucha en ese puerto (por las apps adoptadas que aún no se migran).
+
+## 5. Protocolo de `ci-gate`
+
+`authorized_keys` del usuario `deploy`:
+
+```
+command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... hangar-standard
+command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
+```
+
+`/etc/sudoers.d/hangar` permite a `deploy` ejecutar como `apps` exactamente esas dos líneas de comando, con su argumento `--scope` fijo. El deploy completo corre como `apps`: no necesita root.
+
+`ci-gate` lee el pedido desde `SSH_ORIGINAL_COMMAND`. Comandos:
+
+| Comando | Entrada estándar | Respuesta |
+| --- | --- | --- |
+| `ping` | — | Versión de hangar |
+| `resolve <unidad-ref> <rama> [entorno]` | — | JSON: entornos destino, si alguno es protegido y qué *environment* de GitHub usar (`production` o `auto`) |
+| `deploy <unidad-ref> <commit> <rama> <repo> [entorno]` | Paquete `.tar.gz` | Salida del deploy y una línea final `HANGAR_RESULT <json>` |
+
+`<unidad-ref>` es `<app>` o `<proyecto>/<componente>`.
+
+Validación de argumentos (cualquier otro valor se rechaza con código 2):
+
+- `commit`: `^[0-9a-f]{7,40}$`
+- `rama`: `^[A-Za-z0-9._/-]{1,100}$`
+- `repo`: `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, comparado sin distinguir mayúsculas con el `repo` del registro
+- `entorno`: nombre válido y existente en la unidad
+
+Reglas:
+
+- Sin `entorno`: destinos = entornos de la unidad con `branch` igual a la rama y `deploy` distinto de `manual`.
+- Con `entorno`: ese entorno, aunque sea `manual`. Su `branch`, si la tiene, debe coincidir con la rama.
+- Un destino protegido con `--scope=standard` se rechaza con código 4.
+- El paquete se guarda primero en `/var/lib/hangar/tmp/` con un máximo de 500 MB. Se extrae rechazando rutas absolutas, `..`, enlaces simbólicos o duros que apunten fuera de la release, y archivos de dispositivo.
+
+Códigos de salida:
+
+| Código | Significado |
+| --- | --- |
+| 0 | Éxito |
+| 1 | Error inesperado |
+| 2 | Pedido inválido |
+| 3 | Ningún entorno destino |
+| 4 | Prohibido: repo distinto o llave sin alcance |
+| 5 | Deploy fallido y revertido |
+| 6 | Migración fallida; la versión activa sigue |
+| 7 | Entorno bloqueado por otro deploy más de 10 minutos |
+
+## 6. Workflows reutilizables y GitHub
+
+**Estructura de `deploy-api.yml` y `deploy-static.yml`** (tres jobs):
+
+1. `build`: checkout, instalación, pruebas (API) o build (web), empaquetado y subida como artefacto de GitHub.
+2. `resolve`: con la llave `standard`, llama a `ci-gate resolve` y expone sus salidas, entre ellas `github_environment`.
+3. `deploy`: corre con `environment: ${{ needs.resolve.outputs.github_environment }}`. Descarga el artefacto y lo envía con la llave protegida si el destino es protegido, o con la `standard` si no.
+
+**Inputs**
+
+| Input | Workflow | Por defecto | Uso |
+| --- | --- | --- | --- |
+| `server` | ambos | obligatorio | Prefijo de los secrets |
+| `app` | ambos | obligatorio | App o proyecto |
+| `component` | ambos | — | Componente, en proyectos |
+| `environment` | ambos | — | Destino manual |
+| `working_directory` | ambos | `.` | Carpeta del proyecto dentro del repo |
+| `node` | ambos | `24` | Node para build y pruebas |
+| `test_command` | api | `npm test --if-present` | Pruebas antes de desplegar |
+| `build` | static | `true` | `false` si el repo trae la carpeta compilada |
+| `build_command` | static | `npm run build` | — |
+| `output` | static | `www` | Carpeta compilada (Angular moderno suele ser `dist/<proyecto>/browser`) |
+
+**Secrets** (por servidor; pueden ser de organización o de repo):
+
+- `<SERVIDOR>_HOST`, `<SERVIDOR>_PORT`, `<SERVIDOR>_KNOWN_HOSTS`, `<SERVIDOR>_DEPLOY_KEY`.
+- `<SERVIDOR>_DEPLOY_KEY_PROTECTED`: **secreto del environment `production` de cada repo de proyecto**. GitHub no permite secretos de environment a nivel de organización, así que va en cada repo.
+
+`<SERVIDOR>` es `server` en mayúsculas. Las expresiones de GitHub Actions no tienen función para pasar a mayúsculas: el workflow arma el nombre con `format('{0}_HOST', inputs.server)` y se apoya en que los nombres de secrets no distinguen mayúsculas. Si al probarlo no funciona, se agrega el input `secret_prefix` y se documenta en `docs/decisiones.md`.
+
+**Environments de cada repo de proyecto**: `production` (con revisores obligatorios y el secreto protegido) y `auto` (sin reglas). `scripts/setup-github-repo.sh <owner/repo> <servidor>` los crea con la CLI `gh`, y `hangar ci setup <unidad>` muestra exactamente qué ejecutar.
+
+**Tags**: los proyectos usan `@v1`. `release.yml` mueve el tag `v1` a cada versión `1.x.y` publicada.
+
+## 7. Secretos del servidor
+
+Todos en `/etc/hangar/secrets/` (root, 700; archivos 600), fuera de git:
+
+| Archivo | Contenido |
+| --- | --- |
+| `telegram.token` | Token del bot de alertas |
+| `smtp.password` | Contraseña SMTP para alertas por email |
+| `rclone.conf` | Configuración de rclone, incluida la contraseña del remoto `crypt` |
+| `backup.age.key` | Clave `age` para cifrar copias locales de `.env` |
+| `infra-push.key` | Llave SSH con escritura solo sobre el repo `infra-<servidor>` |
+| `github.token` | Opcional: token de solo lectura si el repo `hangar` es privado (para `self-update`) |
+| `htpasswd/<vhost>` | Usuarios de `basic_auth` |
+
+Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el servidor: el instalador las genera, muestra la privada una sola vez para copiarla a GitHub y deja solo la pública en `authorized_keys`. `hangar ci rotate-keys` genera un par nuevo.
+
+`basic_auth` se maneja con `hangar basic-auth set|remove <ref>@<entorno> <usuario>`.
+
+## 8. Variables de entorno de las apps
+
+- `shared/.env` tiene un bloque generado y uno del usuario, con estos marcadores exactos:
+  ```
+  # --- hangar: generado, no editar ---
+  NODE_ENV=production
+  APP_ENV=<entorno>
+  PORT=<puerto>
+  APP_URL=https://<dominio>
+  DB_HOST=127.0.0.1
+  DB_PORT=3306
+  DB_NAME=<base>
+  DB_USER=<base>_app
+  DB_PASSWORD=<32 caracteres aleatorios>
+  # --- tus variables ---
+  ```
+- `hangar` arma el `ecosystem.config.cjs` con: el `.env` completo + `vars` del registro (con referencias resueltas). Si una clave aparece en ambos, gana `vars`, y `hangar validate` lo advierte.
+- PM2 recibe las variables desde el ecosystem; las apps no necesitan `dotenv`, aunque pueden usarlo sin conflicto.
+- `.env.migrate` tiene `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER=<base>_mig` y `DB_PASSWORD`. El comando de migración recibe el `.env` del entorno con esas claves reemplazadas.
+- Webs: `public_config` se escribe en `public_config_path` dentro de la release (por defecto `assets/config.json`; configurable para Angular 17+ con carpeta `public/`).
+
+## 9. MySQL
+
+- Administración como `root` por socket (`auth_socket`, el valor por defecto en Ubuntu). No se guarda contraseña de root.
+- Usuario de la app: `SELECT, INSERT, UPDATE, DELETE, EXECUTE, CREATE TEMPORARY TABLES, LOCK TABLES` sobre `<base>.*`, creado para `localhost` y `127.0.0.1`.
+- Usuario de migraciones: `ALL PRIVILEGES` sobre `<base>.*`, sin `GRANT OPTION`.
+- Si la base ya existe (apps migradas con `--adopt`), nunca se borra ni se altera: solo se crean los usuarios y permisos.
+- `mysqldump --single-transaction --routines --triggers --set-gtid-purged=OFF`, comprimido con gzip.
+- Ejecutor SQL incluido (`tool: sql`): aplica `migrations/*.sql` en orden alfabético; registra nombre, checksum y fecha en `_hangar_migrations`. Si cambia el checksum de una migración ya aplicada, falla con un mensaje claro.
+
+## 10. Tareas programadas
+
+Todas en `/etc/cron.d/hangar`, como root, llamando a `hangar`:
+
+| Tarea | Cuándo |
+| --- | --- |
+| Backups diarios | `backups.hour` de `server.yml` (por defecto 03:00) |
+| Reset de entornos con `reset` | `schedules.reset` (por defecto 04:00; `weekly` = domingo) |
+| Push de configuración a `infra-<servidor>` | 04:30 |
+| `hangar doctor` | Cada hora, minuto 17 |
+| Limpieza de `tmp/` y releases sobrantes | 05:00 |
+
+Las horas usan `server.timezone`. Los registros de `audit.log` y los nombres de release usan UTC.
+
+## 11. Comportamiento de `hangar`
+
+- Todas las salidas para personas en español. `--json` da una salida estable para el panel y los scripts.
+- Códigos de salida: 0 éxito, 1 error inesperado, 2 uso o configuración inválida, 3 recurso inexistente, 4 operación prohibida, 5 operación fallida y revertida.
+- Confirmaciones: los comandos destructivos piden confirmación interactiva. `--yes` la omite, salvo en entornos protegidos, que exigen `--confirm <nombre-de-la-app>`.
+- Cada acción que cambia algo escribe una línea JSON en `audit.log`: fecha UTC, origen (`cli`, `ci`, `panel`, `cron`), usuario, comando, argumentos (sin secretos) y resultado.
+- `hangar` se ejecuta como root, salvo `deploy`, `promote`, `migrate` y `rollback`, que pueden correr como `apps`.
+
+## 12. Alertas
+
+```yaml
+alerts:
+  channel: telegram        # telegram | email | both | none
+  telegram:
+    chat_id: "123456"
+  email:
+    to: tu@correo.cl
+    from: vps@tudominio.cl
+    smtp_host: smtp.tudominio.cl
+    smtp_port: 587
+    smtp_user: vps@tudominio.cl
+```
+
+`hangar alert test` envía un mensaje de prueba. Se implementan los dos canales.
+
+## 13. Versiones y actualizaciones
+
+**Versionado semántico**
+
+- Parche (`1.2.1`): correcciones, sin cambios de configuración.
+- Menor (`1.3.0`): funciones nuevas opcionales. Toda configuración válida en la versión anterior sigue funcionando igual.
+- Mayor (`2.0.0`): cambios que requieren intervención; incluye guía de migración en `docs/`.
+
+**Paquete de release**: `hangar-<versión>.tar.gz` más `SHA256SUMS`, publicados por `release.yml` en GitHub Releases. Origen configurable en `server.yml`:
+
+```yaml
+updates:
+  source: github:mi-org/hangar     # token opcional en secrets/github.token
+```
+
+**`hangar self-update <versión> [--check]`**
+
+1. Descarga el paquete y verifica su checksum.
+2. Con `--check`: muestra el CHANGELOG entre versiones, las migraciones de configuración y el diff de vhosts, y termina sin cambiar nada.
+3. Respalda `/etc/hangar` (commit) y `state.json`.
+4. Extrae en `/opt/hangar/<versión>`.
+5. Aplica las migraciones de configuración pendientes (`migrations/NNN-descripcion.ts`, cada una con `from` y `to` de `schema_version`) y hace commit.
+6. Ejecuta `installer/install.sh --upgrade`: idempotente y sin interrupciones, solo agrega lo que la versión nueva necesita.
+7. Regenera vhosts y archivos del sistema, prueba con `nginx -t` y recarga.
+8. Cambia `current` y corre `hangar doctor`.
+9. Si algo falla: vuelve `current`, revierte el commit de configuración y recarga.
+
+`hangar self-update --rollback` vuelve a la versión anterior. `hangar version` muestra la versión activa y la última disponible. `doctor` avisa si hay una versión nueva.
+
+`server.yml`, cada registro de app y `state.json` llevan `schema_version`. `hangar` rechaza archivos con un `schema_version` mayor al que conoce.
+
+**Módulos**: `modules` en `server.yml` (`mysql`, `panel`, y los que se agreguen). `hangar module enable|disable <módulo>` cambia el valor y ejecuta la parte del instalador de ese módulo (`installer/modules/<módulo>.sh`). Deshabilitar nunca borra datos.
+
+**Reglas de compatibilidad**
+
+- Una actualización nunca exige redesplegar ni reiniciar apps.
+- Todo cambio de formato de configuración o de estado incluye su migración, con pruebas.
+- `install.sh --upgrade` nunca hace nada que corte el servicio.
+- Las plantillas nuevas se aplican solo después de pasar `nginx -t`.
+
+## 14. Decisiones por defecto
+
+Para que la construcción no se detenga, estas decisiones tienen un valor por defecto. Se pueden cambiar sin rehacer código.
+
+| Tema | Valor por defecto |
+| --- | --- |
+| Sistema operativo del PC de desarrollo | Cualquiera: las herramientas de desarrollo se escriben en Node (no Bash) para que corran en Windows, macOS y Linux |
+| Dueño en GitHub | No se escribe en el código. Los ejemplos usan `mi-org` |
+| Visibilidad de `hangar` | Se soportan repo público y privado (con `github.token`) |
+| Alertas | Se implementan Telegram y email |
+| Destino de backups | Cualquier remoto de rclone. En desarrollo, un remoto local en la VM |
+| Ubuntu soportado | 22.04 y 24.04. La VM de desarrollo usa 24.04 |
+| Certificados en desarrollo | `certs.mode: self-signed` y dominios `*.sslip.io` |
+| Cifrado local de copias de `.env` | `age` |
+| Lenguaje | Código e identificadores en inglés; mensajes y documentación en español |
+
+## 15. Fuera de alcance de la versión 1
+
+Docker, bases distintas de MySQL, certificados comodín por DNS, procesos de fondo sin puerto (workers), orquestar varios servidores desde un solo lugar y servidores que no sean Ubuntu. Si hace falta alguno, se planifica como versión menor o mayor posterior.
