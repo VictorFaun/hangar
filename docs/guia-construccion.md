@@ -190,13 +190,13 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M0 – Repo y herramientas
 
-- [ ] Monorepo con npm workspaces, TypeScript, ESLint y Vitest
-- [ ] Build con esbuild a un archivo por binario (`hangar`, `ci-gate`)
-- [ ] `ci.yml`: lint, pruebas unitarias y ShellCheck en cada push
-- [ ] `dev/vm.mjs` con los comandos `up`, `install`, `snapshot`, `restore`, `destroy`, `ssh` y `exec`
-- [ ] `dev/server.dev.yml` con `certs.mode: self-signed`
-- [ ] `docs/decisiones.md` creado, con el formato de la sección "Registro de decisiones" de `CLAUDE.md`
-- [ ] `.gitignore` con `dist/`, `node_modules/`, `dev/keys/` y archivos `.env`
+- [x] Monorepo con npm workspaces, TypeScript, ESLint y Vitest
+- [x] Build con esbuild a un archivo por binario (`hangar`, `ci-gate`)
+- [x] `ci.yml`: lint, pruebas unitarias y ShellCheck en cada push
+- [x] `dev/vm.mjs` con los comandos `up`, `install`, `snapshot`, `restore`, `destroy`, `ssh` y `exec`
+- [x] `dev/server.dev.yml` con `certs.mode: self-signed`
+- [x] `docs/decisiones.md` creado, con el formato de la sección "Registro de decisiones" de `CLAUDE.md`
+- [x] `.gitignore` con `dist/`, `node_modules/`, `dev/keys/` y archivos `.env`
 
 **Listo cuando:** `npm test` pasa en tu PC y en GitHub, y `npm run vm -- up` deja una VM Ubuntu 24.04 con el repo montado.
 

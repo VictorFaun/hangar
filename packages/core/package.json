@@ -1,0 +1,20 @@
+{
+  "name": "@hangar/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "diff": "^9.0.0",
+    "eta": "^4.6.1",
+    "execa": "^10.2.1",
+    "mysql2": "^3.26.6",
+    "nodemailer": "^10.6.7",
+    "proper-lockfile": "^4.1.2",
+    "tar": "^8.1.8",
+    "yaml": "^2.9.1"
+  }
+}

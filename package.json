@@ -1,0 +1,37 @@
+{
+  "name": "hangar-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hangar (by The Difference): despliegue de webs y APIs en un VPS propio",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/cli",
+    "packages/ci-gate"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "build": "node dev/build.mjs",
+    "package": "node dev/package.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node dev/lint.mjs",
+    "vm": "node dev/vm.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/proper-lockfile": "^4.1.4",
+    "actionlint": "^2.0.6",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

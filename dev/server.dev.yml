@@ -1,0 +1,30 @@
+# server.yml de la VM de desarrollo (Multipass, Ubuntu 24.04).
+# Certificados autofirmados y dominios *.sslip.io: no hace falta DNS ni Let's Encrypt.
+schema_version: 1
+server:
+  name: dev
+  # En la VM el usuario de Multipass es "ubuntu": se usa como admin para no perder el acceso.
+  admin_user: ubuntu
+  ssh_port: 22
+  email: dev@example.com
+  timezone: America/Santiago
+ports:
+  range: [3001, 3999]
+certs:
+  mode: self-signed
+alerts:
+  channel: none
+backups:
+  hour: "03:00"
+  keep_daily: 7
+  keep_weekly: 4
+  # Remoto rclone local dentro de la VM (cifrado con crypt), creado por las pruebas de integración.
+  remote: dev-crypt:hangar-dev
+nginx:
+  max_body_size: 10m
+  proxy_timeout: 60s
+updates:
+  source: dir:/home/ubuntu/hangar/dist/releases
+modules:
+  mysql: true
+  panel: false
