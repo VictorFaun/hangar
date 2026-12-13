@@ -92,3 +92,45 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: las pruebas necesitan correr `hangar` sobre una carpeta temporal en vez de `/`.
 - Decisión: `hangar` lee la variable `HANGAR_ROOT` (por defecto `/`). `ci-gate` la ignora siempre: su entorno lo controla `sudo` y no debe poder cambiarse desde SSH.
 - Alternativas descartadas: una opción `--root` visible (se vería como algo de uso normal).
+
+## D-013 – `secrets/` con permiso 711 por `basic_auth`
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: la especificación pide `/etc/hangar/secrets` con permiso 700, pero los workers de Nginx (`www-data`) leen los `htpasswd/<vhost>` en cada petición y no podrían atravesar la carpeta.
+- Decisión: `secrets/` queda en 711 (se puede atravesar, no listar), `secrets/htpasswd/` en 750 `root:www-data` y sus archivos en 640. Los demás secretos siguen en 600 `root`, así que nadie más que root puede leerlos.
+- Alternativas descartadas: mover los htpasswd fuera de `secrets/` (contradice la tabla de secretos) o 755 (permitiría listar los nombres).
+
+## D-014 – Map de WebSockets con nombre propio
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: la especificación pone `map $http_upgrade $connection_upgrade` en `conf.d/hangar.conf`. En servidores adoptados ese map suele existir ya, y un duplicado hace fallar `nginx -t`. Lo mismo pasa con `server_tokens` si `nginx.conf` ya lo fija.
+- Decisión: la variable se llama `$hangar_connection_upgrade`, y `server_tokens off` se omite si `nginx.conf` ya lo define.
+- Alternativas descartadas: el nombre de la especificación (rompe `--adopt` en servidores con WebSockets ya configurados).
+
+## D-015 – `--adopt` y servicios en marcha
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: `--adopt` aplica el hardening sin cortar servicios. Algunos pasos del plan podrían cortarlos: `apt upgrade` y `needrestart` reinician servicios, cambiar `bind-address` exige reiniciar MySQL, UFW cerraría puertos que alguna app expone y `apt install mysql-server` reemplazaría a MariaDB.
+- Decisión: `apt upgrade` solo en `--fresh`; apt corre siempre con `NEEDRESTART_MODE=l`; en `--adopt` el `bind-address` se escribe pero MySQL no se reinicia (se avisa, y UFW ya bloquea el 3306); los puertos públicos en uso (salvo MySQL) quedan abiertos en UFW con un aviso para cerrarlos al migrar; MySQL, MariaDB y Nginx se instalan solo si no existe el comando. El servidor por defecto de Nginx (cierra dominios desconocidos con 444) se instala solo en `--fresh`.
+- Alternativas descartadas: aplicar todo igual que en `--fresh` (corta servicios) u omitir el firewall en `--adopt` (deja MySQL expuesto).
+
+## D-016 – Endurecimiento de SSH solo con llaves del admin
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: el plan pide comprobar el acceso del admin antes de cerrar root, cosa que un instalador no interactivo no puede hacer.
+- Decisión: si el admin no tiene llaves (de `server.admin_keys`, del usuario que corre `sudo` o de root), el instalador no endurece SSH y avisa. Se prueba con `sshd -t` antes de recargar. Un admin creado sin contraseña recibe `NOPASSWD` en `/etc/sudoers.d/hangar-admin`, porque si no, no podría usar sudo.
+- Alternativas descartadas: endurecer siempre (puede dejar el servidor sin acceso).
+
+## D-017 – Archivos del sistema generados por `hangar`, no por Bash
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: sudoers, cron, fail2ban, logrotate, snippets y `conf.d/hangar.conf` salen de `templates/` y también los regenera `apply` y `self-update`.
+- Decisión: el instalador instala primero el runtime de Node y llama a `hangar internal system-files` del paquete, que usa las mismas plantillas (eta), valida sudoers con `visudo -c` y Nginx con `nginx -t` antes de aplicar. Bash solo hace lo que debe existir antes que Node: paquetes, usuarios, SSH, firewall, MySQL y PM2.
+- Alternativas descartadas: duplicar las plantillas en Bash (dos fuentes de verdad).
+
+## D-018 – Snapshots de migración escritos por `apps`
+- Fecha: 2026-12-13
+- Hito: M2
+- Contexto: `/var/backups/hangar` es de root (700), pero el deploy corre como `apps` y debe tomar el snapshot previo a migrar.
+- Decisión: `/var/backups/hangar` y las carpetas de unidad y entorno quedan `root:hangar` 750; `daily/`, `weekly/` y `env/` en `root` 700; `snapshots/` en `apps:apps` 700. `apps` ya tiene acceso a esas bases por su `.env`, así que no gana acceso nuevo.
+- Alternativas descartadas: una regla de sudoers para que `apps` haga dumps como root (más superficie).

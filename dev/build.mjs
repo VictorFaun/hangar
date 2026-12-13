@@ -34,4 +34,5 @@ for (const entry of entries) {
   });
 }
 await writeFile(path.join(root, 'dist', 'package.json'), JSON.stringify({ type: 'module' }, null, 2) + '\n');
+await writeFile(path.join(root, 'dist', 'VERSION'), version + '\n');
 console.log(`Build ${version}: dist/hangar.js, dist/ci-gate.js`);

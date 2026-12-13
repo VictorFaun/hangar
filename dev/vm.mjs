@@ -85,7 +85,7 @@ async function install(args) {
   build();
   const ip = vmIp();
   const mode = args.find((a) => a.startsWith('--')) ? args : ['--fresh', ...args];
-  const cmd = ['exec', VM, '--', 'sudo', `${MOUNT}/installer/install.sh`, ...mode];
+  const cmd = ['exec', VM, '--', 'sudo', 'bash', `${MOUNT}/installer/install.sh`, ...mode];
   if (!mode.includes('--config')) cmd.push('--config', `${MOUNT}/dev/server.dev.yml`);
   console.log(`Instalando en ${VM} (${ip}): ${mode.join(' ')}`);
   const out = await new Promise((resolve) => {

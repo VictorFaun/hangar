@@ -1,0 +1,16 @@
+# Generado por hangar: no editar a mano. Las horas usan la zona del servidor (<%= it.timezone %>).
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+HANGAR_ORIGIN=cron
+
+# Backups diarios
+<%= it.backup.minute %> <%= it.backup.hour %> * * * root hangar backup run --scheduled >> /var/log/hangar/cron.log 2>&1
+# Reset de entornos con reset (daily o weekly)
+<%= it.reset.minute %> <%= it.reset.hour %> * * * root hangar db reset --scheduled >> /var/log/hangar/cron.log 2>&1
+# Push de la configuración a infra-<%= it.server %>
+30 4 * * * root hangar config push >> /var/log/hangar/cron.log 2>&1
+# Revisión de salud
+17 * * * * root hangar doctor --alert >> /var/log/hangar/cron.log 2>&1
+# Limpieza de tmp/ y releases sobrantes
+0 5 * * * root hangar cleanup >> /var/log/hangar/cron.log 2>&1

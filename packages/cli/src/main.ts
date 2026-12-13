@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { VERSION } from '@hangar/core';
 import { registerConfigCommands } from './commands/config';
+import { registerSystemCommands } from './commands/system';
 
 const program = new Command();
 program
@@ -20,5 +21,6 @@ program
   });
 
 registerConfigCommands(program);
+registerSystemCommands(program);
 
 await program.parseAsync(process.argv);

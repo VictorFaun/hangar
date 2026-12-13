@@ -1,0 +1,7 @@
+#!/bin/sh
+# Comando forzado de SSH para GitHub Actions. Corre como apps (ver /etc/sudoers.d/hangar).
+set -e
+SELF=$(readlink -f "$0")
+DIR=$(dirname "$SELF")
+NODE=/opt/hangar/runtime/current/bin/node
+exec "$NODE" "$DIR/ci-gate.js" "$@"

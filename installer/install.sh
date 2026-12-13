@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# Instalador de hangar (plan 1.9, especificación 1 y 13).
+#
+#   sudo ./install.sh --fresh   [--config server.yml]   servidor vacío: aplica todo
+#   sudo ./install.sh --adopt   [--config server.yml]   servidor con apps: no corta ningún servicio
+#   sudo ./install.sh --upgrade [--no-activate]         nueva versión de hangar: solo agrega lo que falta
+#
+# Opciones: --dry-run (muestra qué haría), --config <archivo> (sin preguntas), -h/--help.
+# Es idempotente: correrlo dos veces no cambia nada la segunda vez.
+set -Eeuo pipefail
+umask 022
+
+INSTALLER_DIR=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PKG_ROOT=$(cd -P "$INSTALLER_DIR/.." && pwd)
+
+# shellcheck source=lib/common.sh
+source "$INSTALLER_DIR/lib/common.sh"
+# shellcheck source=lib/preflight.sh
+source "$INSTALLER_DIR/lib/preflight.sh"
+# shellcheck source=lib/node.sh
+source "$INSTALLER_DIR/lib/node.sh"
+# shellcheck source=lib/packages.sh
+source "$INSTALLER_DIR/lib/packages.sh"
+# shellcheck source=lib/users.sh
+source "$INSTALLER_DIR/lib/users.sh"
+# shellcheck source=lib/dirs.sh
+source "$INSTALLER_DIR/lib/dirs.sh"
+# shellcheck source=lib/mysql.sh
+source "$INSTALLER_DIR/lib/mysql.sh"
+# shellcheck source=lib/pm2.sh
+source "$INSTALLER_DIR/lib/pm2.sh"
+# shellcheck source=lib/tool.sh
+source "$INSTALLER_DIR/lib/tool.sh"
+# shellcheck source=lib/keys.sh
+source "$INSTALLER_DIR/lib/keys.sh"
+# shellcheck source=lib/ssh.sh
+source "$INSTALLER_DIR/lib/ssh.sh"
+# shellcheck source=lib/firewall.sh
+source "$INSTALLER_DIR/lib/firewall.sh"
+
+MODE=""
+CONFIG=""
+ACTIVATE=1
+SERVER_NAME=""
+ADMIN_USER=""
+SSH_PORT=22
+EMAIL=""
+TIMEZONE=""
+MODULE_MYSQL=true
+ADMIN_KEYS=()
+
+usage() {
+  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+parse_args() {
+  while (($# > 0)); do
+    case $1 in
+    --fresh | --adopt | --upgrade)
+      [[ -z $MODE ]] || die "usa solo uno de --fresh, --adopt o --upgrade"
+      MODE=${1#--}
+      ;;
+    --config)
+      [[ $# -ge 2 ]] || die "--config necesita un archivo"
+      CONFIG=$2
+      shift
+      ;;
+    --dry-run) DRY_RUN=1 ;;
+    --no-activate) ACTIVATE=0 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *) die "opción desconocida: $1 (usa --help)" ;;
+    esac
+    shift
+  done
+  [[ -n $MODE ]] || die "indica el modo: --fresh, --adopt o --upgrade (usa --help)"
+  if [[ -n $CONFIG ]]; then
+    [[ -f $CONFIG ]] || die "no existe $CONFIG"
+    CONFIG=$(cd -P "$(dirname "$CONFIG")" && pwd)/$(basename "$CONFIG")
+  fi
+}
+
+package_version() {
+  local f
+  for f in "$PKG_ROOT/VERSION" "$PKG_ROOT/dist/VERSION"; do
+    if [[ -f $f ]]; then
+      tr -d '[:space:]' <"$f"
+      return 0
+    fi
+  done
+  die "no se encontró VERSION: compila con npm run build o usa un paquete de release"
+}
+
+package_js() {
+  if [[ -f $PKG_ROOT/bin/hangar.js ]]; then printf '%s' "$PKG_ROOT/bin/hangar.js"; else printf '%s' "$PKG_ROOT/dist/hangar.js"; fi
+}
+
+# Ejecuta el hangar de este paquete con el runtime propio.
+pkg_hangar() {
+  local js
+  js=$(package_js)
+  [[ -f $js ]] || die "no existe $js: compila con npm run build"
+  if [[ -x $NODE_BIN ]]; then
+    "$NODE_BIN" "$js" "$@"
+  elif [[ $DRY_RUN == 1 ]] && command -v node >/dev/null; then
+    node "$js" "$@"
+  else
+    die "no hay runtime de Node para ejecutar hangar"
+  fi
+}
+
+ask() {
+  local prompt=$1 default=${2:-} answer
+  read -r -p "$prompt${default:+ [$default]}: " answer
+  printf '%s' "${answer:-$default}"
+}
+
+interactive_config() {
+  [[ -t 0 ]] || die "sin terminal: indica --config <server.yml>"
+  local file name admin email tz
+  file=$(mktemp)
+  step "Datos del servidor"
+  name=$(ask "Nombre corto del servidor (por ejemplo hostinger1)")
+  admin=$(ask "Usuario administrador" "admin")
+  email=$(ask "Email para Let's Encrypt y alertas")
+  tz=$(ask "Zona horaria" "America/Santiago")
+  cat >"$file" <<YAML
+schema_version: 1
+server:
+  name: $name
+  admin_user: $admin
+  ssh_port: 22
+  email: $email
+  timezone: $tz
+ports:
+  range: [3001, 3999]
+certs:
+  mode: letsencrypt
+alerts:
+  channel: none
+backups:
+  hour: "03:00"
+  keep_daily: 7
+  keep_weekly: 4
+nginx:
+  max_body_size: 10m
+  proxy_timeout: 60s
+modules:
+  mysql: true
+  panel: false
+YAML
+  printf '%s' "$file"
+}
+
+load_config() {
+  step "Configuración del servidor"
+  local existing=/etc/hangar/server.yml src
+  if [[ -f $existing ]]; then
+    src=$existing
+    if [[ -n $CONFIG ]] && ! cmp -s "$CONFIG" "$existing"; then
+      warn "ya existe $existing: se conserva y se ignora --config"
+    fi
+  elif [[ -n $CONFIG ]]; then
+    src=$CONFIG
+  elif [[ $MODE == upgrade ]]; then
+    die "no existe $existing: --upgrade necesita un servidor ya instalado"
+  else
+    src=$(interactive_config)
+  fi
+  SEED_CONFIG=$src
+  local output line key value
+  output=$(pkg_hangar internal installer-config --config "$src") || die "server.yml inválido"
+  while IFS= read -r line; do
+    key=${line%%=*}
+    value=${line#*=}
+    case $key in
+    SERVER_NAME) SERVER_NAME=$value ;;
+    ADMIN_USER) ADMIN_USER=$value ;;
+    SSH_PORT) SSH_PORT=$value ;;
+    EMAIL) EMAIL=$value ;;
+    TIMEZONE) TIMEZONE=$value ;;
+    MODULE_MYSQL) MODULE_MYSQL=$value ;;
+    ADMIN_KEY) ADMIN_KEYS+=("$value") ;;
+    *) ;;
+    esac
+  done <<<"$output"
+  [[ -n $SERVER_NAME && -n $ADMIN_USER && -n $TIMEZONE ]] || die "server.yml incompleto"
+  log "servidor $SERVER_NAME, admin $ADMIN_USER, ssh $SSH_PORT, $TIMEZONE"
+}
+
+seed_server_yml() {
+  if [[ ! -f /etc/hangar/server.yml ]]; then
+    run install -m 644 -o root -g root "$SEED_CONFIG" /etc/hangar/server.yml
+    CHANGED=1
+  fi
+}
+
+system_files() {
+  step "Archivos del sistema (Nginx, sudoers, cron, fail2ban, logrotate)"
+  local args=(internal system-files)
+  [[ $MODE == fresh ]] && args+=(--default-site)
+  [[ $DRY_RUN == 1 ]] && args+=(--dry-run)
+  local out
+  out=$(pkg_hangar "${args[@]}") || {
+    printf '%s\n' "$out"
+    die "no se pudieron escribir los archivos del sistema"
+  }
+  printf '%s\n' "$out" | sed 's/^/    /'
+  if grep -q 'actualizados' <<<"$out"; then CHANGED=1; fi
+}
+
+final_doctor() {
+  [[ $DRY_RUN == 1 ]] && return 0
+  [[ $ACTIVATE == 1 ]] || return 0
+  step "hangar doctor"
+  /usr/local/bin/hangar doctor
+}
+
+main() {
+  parse_args "$@"
+  preflight
+  VERSION=$(package_version)
+  exec 9>/run/hangar-install.lock
+  flock -n 9 || die "otro install.sh está corriendo"
+  printf 'hangar %s: instalación en modo --%s%s\n' "$VERSION" "$MODE" "$([[ $DRY_RUN == 1 ]] && printf ' (dry-run)')"
+
+  install_runtime
+  load_config
+  ensure_base_packages
+  [[ $MODE == upgrade ]] || ensure_timezone
+  ensure_users
+  ensure_dirs
+  ensure_etc_git
+  seed_server_yml
+  [[ $MODE == upgrade ]] || ensure_mysql
+  ensure_apps_node
+  install_tool
+  system_files
+  ensure_deploy_keys
+  ensure_server_secrets
+  if [[ $MODE != upgrade ]]; then
+    ensure_ssh_hardening
+    ensure_firewall
+  fi
+  commit_etc "hangar: instalación $VERSION (--$MODE)"
+
+  if [[ $CHANGED == 0 ]]; then
+    printf '\nSin cambios: el servidor ya estaba al día.\n'
+  else
+    printf '\nInstalación terminada.\n'
+  fi
+  [[ $MODE == upgrade ]] || show_known_hosts
+  final_doctor
+}
+
+main "$@"

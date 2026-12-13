@@ -212,15 +212,15 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M2 – Instalador
 
-- [ ] `install.sh --fresh`, `--adopt` y `--upgrade`, con `--config` para correr sin preguntas
-- [ ] Grupo `hangar`, carpetas y permisos de la especificación, sección 1
-- [ ] `/etc/hangar` como repo git con su `.gitignore`, y `/etc/hangar/secrets/` fuera de git
-- [ ] Usuarios `admin`, `apps` y `deploy`; hardening de SSH, UFW y fail2ban (1.1)
-- [ ] Nginx, Certbot, MySQL, nvm, PM2 y rclone, instalando solo lo que falta
-- [ ] Runtime de Node propio en `/opt/hangar/runtime` y la herramienta en `/opt/hangar/<versión>`
-- [ ] Llaves de deploy `standard` y `protected` con su línea en `authorized_keys`
-- [ ] Cron de backups, `doctor` y push de configuración
-- [ ] `--adopt` no modifica vhosts, procesos PM2 ni puertos existentes
+- [x] `install.sh --fresh`, `--adopt` y `--upgrade`, con `--config` para correr sin preguntas
+- [x] Grupo `hangar`, carpetas y permisos de la especificación, sección 1
+- [x] `/etc/hangar` como repo git con su `.gitignore`, y `/etc/hangar/secrets/` fuera de git
+- [x] Usuarios `admin`, `apps` y `deploy`; hardening de SSH, UFW y fail2ban (1.1)
+- [x] Nginx, Certbot, MySQL, nvm, PM2 y rclone, instalando solo lo que falta
+- [x] Runtime de Node propio en `/opt/hangar/runtime` y la herramienta en `/opt/hangar/<versión>`
+- [x] Llaves de deploy `standard` y `protected` con su línea en `authorized_keys`
+- [x] Cron de backups, `doctor` y push de configuración
+- [x] `--adopt` no modifica vhosts, procesos PM2 ni puertos existentes
 
 **Listo cuando:** en una VM nueva, `--fresh` termina con `hangar doctor` en verde; correrlo una segunda vez no cambia nada; y `--adopt` sobre una VM con una app “antigua” corriendo la deja intacta.
 

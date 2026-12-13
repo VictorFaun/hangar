@@ -1,0 +1,7 @@
+#!/bin/sh
+# Ejecuta hangar con el Node propio de la herramienta (/opt/hangar/runtime).
+set -e
+SELF=$(readlink -f "$0")
+DIR=$(dirname "$SELF")
+NODE=/opt/hangar/runtime/current/bin/node
+exec "$NODE" "$DIR/hangar.js" "$@"

@@ -1,0 +1,21 @@
+# Generado por hangar: no editar a mano.
+/var/lib/hangar/audit.log {
+  monthly
+  rotate 24
+  compress
+  delaycompress
+  missingok
+  notifempty
+  copytruncate
+  su root hangar
+}
+
+/var/log/hangar/*.log {
+  weekly
+  rotate 8
+  compress
+  delaycompress
+  missingok
+  notifempty
+  copytruncate
+}
