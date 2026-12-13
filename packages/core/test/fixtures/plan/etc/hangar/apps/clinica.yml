@@ -1,0 +1,34 @@
+name: clinica
+base_domain: clinica.cl
+
+components:
+  api:
+    type: api
+    repo: usuario/clinica-api
+    node: 24
+    healthcheck: /health
+    migrations:
+      tool: sql
+    nginx:
+      cors_origins: auto            # el dominio de la web del mismo entorno
+  web:
+    type: static
+    repo: usuario/clinica-web
+    spa: true
+    public_config:
+      apiUrl: ${api.url}            # la URL de la API del mismo entorno
+
+environments:
+  prod:
+    branch: main
+    database: clinica
+    aliases:
+      web: [www.clinica.cl]
+    api:                            # ajuste de un solo componente en este entorno
+      instances: 2
+  qa:
+    branch: qa
+    database: clinica_qa
+  dev:
+    branch: develop
+    database: clinica_dev

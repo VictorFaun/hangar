@@ -1,0 +1,288 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "app.schema.json",
+  "title": "Registro de una app o de un proyecto de hangar",
+  "type": "object",
+  "if": { "required": ["components"] },
+  "then": { "$ref": "#/definitions/project" },
+  "else": { "$ref": "#/definitions/app" },
+  "definitions": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+    "componentName": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$" },
+    "hostname": {
+      "type": "string",
+      "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62}$"
+    },
+    "hostnames": { "type": "array", "items": { "$ref": "#/definitions/hostname" }, "uniqueItems": true },
+    "repo": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+    "branch": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,100}$" },
+    "database": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+    "size": { "type": "string", "pattern": "^[0-9]{1,6}[kKmMgG]?$" },
+    "duration": { "type": "string", "pattern": "^[0-9]{1,6}(ms|s|m|h)?$" },
+    "urlPath": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]*$" },
+    "command": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\r\\n]+$" },
+    "ipOrCidr": { "type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?$|^[0-9a-fA-F:]+(/[0-9]{1,3})?$" },
+    "headerValue": { "type": "string", "pattern": "^[^\"\\\\\\r\\n;{}]*$" },
+    "headers": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9-]{1,64}$" },
+      "additionalProperties": { "$ref": "#/definitions/headerValue" }
+    },
+    "rateLimit": { "type": "string", "pattern": "^[0-9]{1,6}r/[sm]$" },
+    "corsOrigins": {
+      "oneOf": [
+        { "const": "auto" },
+        { "type": "array", "items": { "type": "string", "pattern": "^https?://[a-z0-9.-]+(:[0-9]{1,5})?$" }, "uniqueItems": true }
+      ]
+    },
+    "nginxServer": {
+      "description": "Valores por defecto de Nginx en server.yml",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_body_size": { "$ref": "#/definitions/size" },
+        "proxy_timeout": { "$ref": "#/definitions/duration" },
+        "rate_limit": { "$ref": "#/definitions/rateLimit" },
+        "rate_limit_burst": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "websockets": { "type": "boolean" },
+        "headers": { "$ref": "#/definitions/headers" },
+        "cache_static": { "type": "boolean" }
+      }
+    },
+    "nginxLocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_body_size": { "$ref": "#/definitions/size" },
+        "proxy_timeout": { "$ref": "#/definitions/duration" },
+        "rate_limit": { "$ref": "#/definitions/rateLimit" },
+        "rate_limit_burst": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "basic_auth": { "type": "boolean" },
+        "allow_ips": { "type": "array", "items": { "$ref": "#/definitions/ipOrCidr" } },
+        "websockets": { "type": "boolean" },
+        "headers": { "$ref": "#/definitions/headers" },
+        "cache_static": { "type": "boolean" }
+      }
+    },
+    "nginx": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_body_size": { "$ref": "#/definitions/size" },
+        "proxy_timeout": { "$ref": "#/definitions/duration" },
+        "rate_limit": { "$ref": "#/definitions/rateLimit" },
+        "rate_limit_burst": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "cors_origins": { "$ref": "#/definitions/corsOrigins" },
+        "basic_auth": { "type": "boolean" },
+        "allow_ips": { "type": "array", "items": { "$ref": "#/definitions/ipOrCidr" } },
+        "websockets": { "type": "boolean" },
+        "headers": { "$ref": "#/definitions/headers" },
+        "redirects": {
+          "type": "object",
+          "propertyNames": { "pattern": "^/[A-Za-z0-9._~/-]*$" },
+          "additionalProperties": { "type": "string", "pattern": "^(/[A-Za-z0-9._~/?=&%-]*|https://[a-z0-9.-]+(/[A-Za-z0-9._~/?=&%-]*)?)$" }
+        },
+        "cache_static": { "type": "boolean" },
+        "noindex": { "type": "boolean" },
+        "locations": {
+          "type": "object",
+          "propertyNames": { "pattern": "^/[A-Za-z0-9._~/-]*$" },
+          "additionalProperties": { "$ref": "#/definitions/nginxLocation" }
+        },
+        "extra": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.conf$" },
+        "template": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.conf$" }
+      }
+    },
+    "migrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool": { "enum": ["command", "sql", "none"] },
+        "command": { "$ref": "#/definitions/command" },
+        "status_command": { "$ref": "#/definitions/command" },
+        "auto": { "type": "boolean" },
+        "timeout": { "$ref": "#/definitions/duration" },
+        "dir": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sanitize": { "$ref": "#/definitions/command" },
+        "seed": { "$ref": "#/definitions/command" }
+      }
+    },
+    "backups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "daily": { "type": "boolean" },
+        "keep_daily": { "type": "integer", "minimum": 0, "maximum": 365 },
+        "keep_weekly": { "type": "integer", "minimum": 0, "maximum": 104 }
+      }
+    },
+    "vars": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    },
+    "port": {
+      "oneOf": [{ "const": "auto" }, { "type": "integer", "minimum": 1024, "maximum": 65535 }]
+    },
+    "type": { "enum": ["api", "static"] },
+    "node": { "type": ["string", "integer"], "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$" },
+    "healthcheck": { "type": "string", "pattern": "^/[A-Za-z0-9._~/?=&%-]*$" },
+    "publicConfigPath": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\.json$" },
+
+    "envSettings": {
+      "description": "Campos de entorno (también válidos en defaults y en componentes)",
+      "type": "object",
+      "properties": {
+        "aliases": { "$ref": "#/definitions/hostnames" },
+        "redirect_aliases": { "type": "boolean" },
+        "branch": { "$ref": "#/definitions/branch" },
+        "deploy": { "enum": ["auto", "manual"] },
+        "protected": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "port": { "$ref": "#/definitions/port" },
+        "instances": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "memory_limit": { "type": "string", "pattern": "^[0-9]{1,6}[KMG]$" },
+        "database": { "$ref": "#/definitions/database" },
+        "vars": { "$ref": "#/definitions/vars" },
+        "public_config": { "type": "object" },
+        "nginx": { "$ref": "#/definitions/nginx" },
+        "backups": { "$ref": "#/definitions/backups" },
+        "reset": { "enum": ["daily", "weekly"] },
+        "keep_releases": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "migrations": { "$ref": "#/definitions/migrations" }
+      }
+    },
+
+    "defaults": {
+      "allOf": [{ "$ref": "#/definitions/envSettings" }],
+      "propertyNames": {
+        "enum": ["aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+      }
+    },
+
+    "app": {
+      "type": "object",
+      "required": ["name", "type", "environments"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": { "type": "integer", "minimum": 1 },
+        "name": { "$ref": "#/definitions/name" },
+        "type": { "$ref": "#/definitions/type" },
+        "repo": { "$ref": "#/definitions/repo" },
+        "node": { "$ref": "#/definitions/node" },
+        "healthcheck": { "$ref": "#/definitions/healthcheck" },
+        "spa": { "type": "boolean" },
+        "public_config_path": { "$ref": "#/definitions/publicConfigPath" },
+        "migrations": { "$ref": "#/definitions/migrations" },
+        "data": { "$ref": "#/definitions/data" },
+        "defaults": { "$ref": "#/definitions/defaults" },
+        "environments": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+          "additionalProperties": { "$ref": "#/definitions/appEnv" }
+        }
+      }
+    },
+
+    "appEnv": {
+      "allOf": [{ "$ref": "#/definitions/envSettings" }],
+      "propertyNames": {
+        "enum": ["domain", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+      },
+      "properties": {
+        "domain": { "$ref": "#/definitions/hostname" }
+      }
+    },
+
+    "component": {
+      "allOf": [{ "$ref": "#/definitions/envSettings" }],
+      "required": ["type"],
+      "propertyNames": {
+        "enum": ["type", "repo", "node", "healthcheck", "spa", "public_config_path", "data", "path", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+      },
+      "properties": {
+        "type": { "$ref": "#/definitions/type" },
+        "repo": { "$ref": "#/definitions/repo" },
+        "node": { "$ref": "#/definitions/node" },
+        "healthcheck": { "$ref": "#/definitions/healthcheck" },
+        "spa": { "type": "boolean" },
+        "public_config_path": { "$ref": "#/definitions/publicConfigPath" },
+        "data": { "$ref": "#/definitions/data" },
+        "path": { "$ref": "#/definitions/urlPath" }
+      }
+    },
+
+    "componentOverride": {
+      "allOf": [{ "$ref": "#/definitions/envSettings" }],
+      "propertyNames": {
+        "enum": ["aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+      }
+    },
+
+    "projectEnv": {
+      "type": "object",
+      "properties": {
+        "domains": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9]{0,15}$" },
+          "additionalProperties": { "$ref": "#/definitions/hostname" }
+        },
+        "aliases": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9]{0,15}$" },
+          "additionalProperties": { "$ref": "#/definitions/hostnames" }
+        },
+        "redirect_aliases": { "type": "boolean" },
+        "branch": { "$ref": "#/definitions/branch" },
+        "deploy": { "enum": ["auto", "manual"] },
+        "protected": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "port": { "$ref": "#/definitions/port" },
+        "instances": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "memory_limit": { "type": "string", "pattern": "^[0-9]{1,6}[KMG]$" },
+        "database": { "$ref": "#/definitions/database" },
+        "vars": { "$ref": "#/definitions/vars" },
+        "public_config": { "type": "object" },
+        "nginx": { "$ref": "#/definitions/nginx" },
+        "backups": { "$ref": "#/definitions/backups" },
+        "reset": { "enum": ["daily", "weekly"] },
+        "keep_releases": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "migrations": { "$ref": "#/definitions/migrations" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/componentOverride" }
+    },
+
+    "project": {
+      "type": "object",
+      "required": ["name", "components", "environments"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": { "type": "integer", "minimum": 1 },
+        "name": { "$ref": "#/definitions/name" },
+        "base_domain": { "$ref": "#/definitions/hostname" },
+        "routing": { "enum": ["subdomains", "same-domain"] },
+        "api_path": { "$ref": "#/definitions/urlPath" },
+        "components": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9]{0,15}$" },
+          "additionalProperties": { "$ref": "#/definitions/component" }
+        },
+        "defaults": { "$ref": "#/definitions/defaults" },
+        "environments": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+          "additionalProperties": { "$ref": "#/definitions/projectEnv" }
+        }
+      }
+    }
+  }
+}

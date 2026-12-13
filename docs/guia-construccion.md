@@ -202,11 +202,11 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M1 – Configuración
 
-- [ ] JSON Schema de `server.yml` y de apps y proyectos (todos los campos de 1.2)
-- [ ] Resolución de `defaults`, entornos, componentes, `base_domain`, `routing` y referencias `${componente.url}`
-- [ ] `hangar validate` con errores que indican archivo, línea y campo
-- [ ] `hangar show <app>@<entorno>`: muestra la configuración final ya resuelta
-- [ ] Fixtures con todos los ejemplos del plan: app sola con cuatro entornos, web sola, proyecto `clinica`, `same-domain`
+- [x] JSON Schema de `server.yml` y de apps y proyectos (todos los campos de 1.2)
+- [x] Resolución de `defaults`, entornos, componentes, `base_domain`, `routing` y referencias `${componente.url}`
+- [x] `hangar validate` con errores que indican archivo, línea y campo
+- [x] `hangar show <app>@<entorno>`: muestra la configuración final ya resuelta
+- [x] Fixtures con todos los ejemplos del plan: app sola con cuatro entornos, web sola, proyecto `clinica`, `same-domain`
 
 **Listo cuando:** cada ejemplo del plan produce la configuración esperada y cada error típico (dominio repetido, referencia a un componente inexistente, campo desconocido) da un mensaje claro.
 

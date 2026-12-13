@@ -1,0 +1,46 @@
+name: api-tienda
+type: api
+repo: usuario/api-tienda
+node: 24
+healthcheck: /health
+migrations:
+  tool: command
+  command: npm run migrate
+data:
+  sanitize: npm run db:sanitize   # anonimiza al copiar datos de prod
+  seed: npm run db:seed           # datos de ejemplo
+
+defaults:
+  instances: 1
+  memory_limit: 300M
+  vars:
+    LOG_LEVEL: info
+  nginx:
+    max_body_size: 20m
+    cors_origins: [https://tienda.cl]
+
+environments:
+  prod:
+    domain: api.tienda.cl
+    branch: main
+    database: tienda
+    instances: 2
+    nginx:
+      rate_limit: 20r/s
+  qa:
+    domain: qa-api.tienda.cl
+    branch: qa
+    database: tienda_qa
+    nginx:
+      basic_auth: true
+  demo:
+    domain: demo-api.tienda.cl
+    deploy: manual                # llega por promote desde qa
+    database: tienda_demo
+    reset: daily
+  dev:
+    domain: dev-api.tienda.cl
+    branch: develop
+    database: tienda_dev
+    vars:
+      LOG_LEVEL: debug

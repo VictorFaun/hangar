@@ -1,0 +1,24 @@
+schema_version: 1
+server:
+  name: hostinger1
+  admin_user: admin
+  ssh_port: 22
+  email: tu@correo.cl
+  timezone: America/Santiago
+ports:
+  range: [3001, 3999]
+alerts:
+  channel: telegram
+  telegram:
+    chat_id: "123456"
+backups:
+  hour: "03:00"
+  keep_daily: 7
+  keep_weekly: 4
+  remote: b2-cifrado:backups/hostinger1
+nginx:
+  max_body_size: 10m
+  proxy_timeout: 60s
+modules:
+  mysql: true
+  panel: false

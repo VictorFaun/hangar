@@ -1,3 +1,24 @@
+import { Command } from 'commander';
 import { VERSION } from '@hangar/core';
+import { registerConfigCommands } from './commands/config';
 
-process.stdout.write(`hangar ${VERSION}\n`);
+const program = new Command();
+program
+  .name('hangar')
+  .description('Hangar (by The Difference): despliegue de webs y APIs en tu VPS')
+  .version(VERSION, '-v, --version', 'muestra la versión')
+  .option('--json', 'salida en JSON estable')
+  .helpOption('-h, --help', 'muestra la ayuda')
+  .addHelpCommand('help [comando]', 'muestra la ayuda de un comando')
+  .showHelpAfterError('(usa --help para ver las opciones)')
+  .configureOutput({
+    outputError: (str, write) => write(str.replace(/^error: /, 'error: ')),
+  })
+  .exitOverride((err) => {
+    if (err.code === 'commander.helpDisplayed' || err.code === 'commander.version' || err.code === 'commander.help') process.exit(0);
+    process.exit(2);
+  });
+
+registerConfigCommands(program);
+
+await program.parseAsync(process.argv);

@@ -50,3 +50,45 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: M8 exige probar `self-update` entre dos versiones locales, sin GitHub.
 - Decisión: además de `github:<owner>/<repo>`, `updates.source` acepta `dir:<ruta>` con los paquetes `hangar-<versión>.tar.gz` y `SHA256SUMS`. La VM usa `dir:/home/ubuntu/hangar/dist/releases`.
 - Alternativas descartadas: un servidor HTTP falso en la VM (más piezas sin aportar a la prueba).
+
+## D-007 – Opciones de Nginx y migraciones que el plan no nombraba
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: la especificación dice que los entornos que no son prod llevan `noindex`, y la plantilla del plan usa `burst=20`, pero ninguno de los dos era un campo configurable. Tampoco estaba definida la carpeta del ejecutor SQL.
+- Decisión: `nginx.noindex` (por defecto `true` salvo en `prod`), `nginx.rate_limit_burst` (por defecto `20`) y `migrations.dir` (por defecto `migrations`). Se agregan al schema como opcionales.
+- Alternativas descartadas: dejarlos fijos en el código (no se podrían ajustar por entorno).
+
+## D-008 – Campos nuevos de `server.yml`
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: la especificación usa `certs.mode`, `updates.source` y el push a `infra-<servidor>`, pero el ejemplo de `server.yml` del plan no los incluye; tampoco cómo se entrega la llave del admin ni la IP para revisar DNS.
+- Decisión: `server.yml` acepta `certs.mode`, `dns.check` (por defecto `true`), `server.public_ip` (si no está, se usan las IPs de las interfaces del servidor), `server.admin_keys` (llaves públicas del admin), `schedules.reset`, `updates.source`, `infra.repo` e `infra.branch`. Todos opcionales.
+- Alternativas descartadas: un archivo aparte para estos datos (dos lugares para lo mismo).
+
+## D-009 – `same-domain` y APIs con dominio propio
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: con `routing: same-domain` una API puede tener además dominio propio (`domains.api`). No estaba claro qué devuelve `${api.url}` en ese caso.
+- Decisión: con `same-domain` todas las APIs se montan bajo la web en su ruta, y `${api.url}` siempre es `https://<dominio web><ruta>` (sin CORS, que es el objetivo del modo). El dominio propio se sirve además con su vhost.
+- Alternativas descartadas: usar el dominio propio en `${api.url}` (volvería a necesitar CORS).
+
+## D-010 – `database` en proyectos y bases repetidas
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: el plan dice que en proyectos la `database` del entorno la usa el componente api. Con dos componentes api, ambos tendrían la misma base y competirían por la contraseña de sus usuarios.
+- Decisión: la `database` del entorno se aplica solo a componentes `api`. Una base repetida entre unidades es un error de validación; si un proyecto tiene dos APIs, cada una fija su base en su bloque de componente.
+- Alternativas descartadas: compartir la base y la contraseña entre componentes (acopla sus `.env` y sus migraciones).
+
+## D-011 – `aliases` en entornos de proyecto
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: en un proyecto, `aliases` del entorno es por componente (`aliases: { web: [...] }`, ejemplo del plan), mientras que en una app sola es una lista.
+- Decisión: en el bloque de entorno de un proyecto, `aliases` es un mapa por componente; dentro de `environments.<env>.<componente>` y en `components.<c>` es una lista.
+- Alternativas descartadas: aceptar ambas formas en el mismo lugar (ambigua: no se sabe a qué componente se aplica una lista).
+
+## D-012 – `HANGAR_ROOT` para pruebas del CLI
+- Fecha: 2026-12-13
+- Hito: M1
+- Contexto: las pruebas necesitan correr `hangar` sobre una carpeta temporal en vez de `/`.
+- Decisión: `hangar` lee la variable `HANGAR_ROOT` (por defecto `/`). `ci-gate` la ignora siempre: su entorno lo controla `sudo` y no debe poder cambiarse desde SSH.
+- Alternativas descartadas: una opción `--root` visible (se vería como algo de uso normal).

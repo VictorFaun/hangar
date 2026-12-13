@@ -1,0 +1,25 @@
+name: web-tienda
+type: static
+repo: usuario/web-tienda
+spa: true
+
+environments:
+  prod:
+    domain: tienda.cl
+    aliases: [www.tienda.cl]
+    branch: main
+    public_config:
+      apiUrl: https://api.tienda.cl
+  qa:
+    domain: qa.tienda.cl
+    branch: qa
+    public_config:
+      apiUrl: https://qa-api.tienda.cl
+    nginx:
+      basic_auth: true
+  demo:
+    domain: demo.tienda.cl
+    deploy: manual
+    public_config:
+      apiUrl: https://demo-api.tienda.cl
+      modoDemo: true

@@ -1,0 +1,28 @@
+# Proyecto con routing: same-domain (plan, sección 1.4)
+name: consultorio
+base_domain: consultorio.cl
+routing: same-domain
+api_path: /api
+
+components:
+  api:
+    type: api
+    repo: usuario/consultorio
+    migrations:
+      tool: sql
+  web:
+    type: static
+    repo: usuario/consultorio
+    public_config:
+      apiUrl: ${api.url}
+      entorno: ${env.name}
+
+environments:
+  prod:
+    branch: main
+    database: consultorio
+  qa:
+    branch: qa
+    database: consultorio_qa
+    domains:
+      api: qa-api.consultorio.cl    # además de /api, un dominio propio
