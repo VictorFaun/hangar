@@ -457,3 +457,14 @@ export async function apply(sys: Sys, model: ConfigModel, ref: Ref, opts: ApplyO
   });
 }
 
+
+/** `hangar apply --all`: todas las apps del registro, en orden alfabético (al recuperar un servidor). */
+export async function applyAll(sys: Sys, model: ConfigModel, opts: ApplyOptions = {}): Promise<ApplyReport> {
+  const out: ApplyReport = { units: [], changed: false };
+  for (const name of [...model.apps.keys()].sort()) {
+    const r = await apply(sys, model, { app: name }, opts);
+    out.units.push(...r.units);
+    out.changed ||= r.changed;
+  }
+  return out;
+}

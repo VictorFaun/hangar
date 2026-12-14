@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Command } from 'commander';
 import {
   apply,
+  applyAll,
   dbClone,
   envAdd,
   envList,
@@ -26,7 +27,9 @@ import {
   varsUnset,
   withSys,
   type ApplyReport,
+  type ConfigModel,
   type ConfirmOptions,
+  type Sys,
   type UnitAction,
 } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
@@ -68,14 +71,16 @@ export function registerAppCommands(program: Command): void {
   program
     .command('apply')
     .description('Crea o actualiza carpetas, vhost, certificado, base y .env según el registro')
-    .argument('<ref>', '<app>[@entorno] o <proyecto>[/<componente>][@entorno] (sin entorno: todos)')
+    .argument('[ref]', '<app>[@entorno] o <proyecto>[/<componente>][@entorno] (sin entorno: todos)')
+    .option('--all', 'todas las apps del registro (al recuperar un servidor)')
     .option('--no-nginx', 'no toca vhosts ni certificados (útil al migrar)')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
     .option('-y, --yes', 'no pide confirmación después de mostrar los cambios')
     .action(
-      action(async (refText: string, opts: DryRun & { nginx?: boolean }, cmd: Command) => {
-        const g = cmd.optsWithGlobals<DryRun & { nginx?: boolean }>();
-        const ref = parseRef(refText);
+      action(async (refText: string | undefined, opts: DryRun & { nginx?: boolean; all?: boolean }, cmd: Command) => {
+        const g = cmd.optsWithGlobals<DryRun & { nginx?: boolean; all?: boolean }>();
+        if (Boolean(refText) === Boolean(g.all)) throw new InvalidInputError('indica una app o --all');
+        const run = (s: Sys, m: ConfigModel, o: { noNginx: boolean }) => (refText ? apply(s, m, parseRef(refText), o) : applyAll(s, m, o));
         const { sys, out } = cliSys(g);
         const model = await loadConfig(sys.paths);
         const noNginx = g.nginx === false;
@@ -83,7 +88,7 @@ export function registerAppCommands(program: Command): void {
         if (!g.dryRun && !g.yes && !g.json && isInteractive()) {
           const preview = withSys(sys, { dryRun: true, changes: [], log: { ...sys.log, change: (c) => out.info(`  · ${c.action}: ${c.target}${c.detail ? ` (${c.detail})` : ''}${c.diff ? `\n${c.diff}` : ''}`) } });
           out.info('Cambios que se aplicarán:');
-          await apply(preview, model, ref, { noNginx });
+          await run(preview, model, { noNginx });
           if (preview.changes.length === 0) {
             out.info('Sin cambios: todo estaba al día.');
             return 0;
@@ -93,7 +98,7 @@ export function registerAppCommands(program: Command): void {
             return 0;
           }
         }
-        const report = await apply(sys, model, ref, { noNginx });
+        const report = await run(sys, model, { noNginx });
         out.result(report, () => applySummary(report));
         return 0;
       }),

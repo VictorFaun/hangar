@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { installerConfig, loadConfig, runDoctor, writeSystemFiles } from '@hangar/core';
+import { doctorAlert, installerConfig, loadConfig, regenerateAll, runDoctor, upgradeApply, upgradePlan, VERSION, writeSystemFiles } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { action } from '../run';
 
@@ -9,13 +9,15 @@ export function registerSystemCommands(program: Command): void {
     .description('Revisa la salud del servidor: servicios, configuración, certificados, disco y backups')
     .option('--alert', 'envía una alerta si hay problemas (lo usa cron)')
     .action(
-      action(async (_opts: { alert?: boolean }, cmd: Command) => {
+      action(async (opts: { alert?: boolean }, cmd: Command) => {
         const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
         const report = await runDoctor(sys);
-        out.result(report, () =>
+        const alert = opts.alert ? await doctorAlert(sys, (await loadConfig(sys.paths)).server, report) : undefined;
+        out.result(alert ? { ...report, alert } : report, () =>
           [
             ...report.checks.map((c) => `${c.level === 'ok' ? '✓' : c.level === 'warning' ? '!' : '✗'} ${c.message}`),
             report.ok ? 'Todo en orden.' : 'Hay problemas que revisar.',
+            ...(alert ? [`Alerta: ${alert.sent ? 'enviada' : 'no enviada'} (${alert.reason})${alert.deliveries.filter((d) => !d.ok).map((d) => `; ${d.channel}: ${d.error}`).join('')}`] : []),
           ].join('\n'),
         );
         return report.ok ? 0 : 1;
@@ -49,6 +51,39 @@ export function registerSystemCommands(program: Command): void {
           ...(opts.skipNginx ? { skipNginx: true } : {}),
         });
         out.info(changed ? 'Archivos del sistema actualizados.' : 'Archivos del sistema sin cambios.');
+        return 0;
+      }),
+    );
+
+  internal
+    .command('upgrade-plan')
+    .description('Lo que cambiaría al instalar esta versión (lo usa self-update --check)')
+    .action(
+      action(async (_o: unknown, cmd: Command) => {
+        const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
+        out.result(await upgradePlan(sys, VERSION));
+        return 0;
+      }),
+    );
+
+  internal
+    .command('upgrade-apply')
+    .description('Migra la configuración y regenera con esta versión (lo usa self-update)')
+    .action(
+      action(async (_o: unknown, cmd: Command) => {
+        const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
+        out.result(await upgradeApply(sys));
+        return 0;
+      }),
+    );
+
+  internal
+    .command('regenerate')
+    .description('Vuelve a escribir archivos del sistema y vhosts con esta versión')
+    .action(
+      action(async (_o: unknown, cmd: Command) => {
+        const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
+        out.result(await regenerateAll(sys, await loadConfig(sys.paths)));
         return 0;
       }),
     );

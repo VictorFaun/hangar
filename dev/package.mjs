@@ -32,6 +32,14 @@ for (const item of ['templates', 'schema', 'installer', 'migrations', 'CHANGELOG
 }
 await writeFile(path.join(stage, 'VERSION'), `${version}\n`);
 
+// Solo para la prueba de integración de M8: un paquete cuya plantilla de Nginx no pasa nginx -t,
+// para comprobar que self-update vuelve sola a la versión anterior.
+if (process.env.HANGAR_PACKAGE_BROKEN === '1') {
+  const tpl = path.join(stage, 'templates', 'nginx', 'static.conf');
+  await writeFile(tpl, `${await readFile(tpl, 'utf8')}\nhangar_directiva_invalida on;\n`);
+  console.log('AVISO: paquete roto a propósito (HANGAR_PACKAGE_BROKEN=1)');
+}
+
 /** Ejecutables: los scripts de Bash, los lanzadores de bin/ y lo que no tiene extensión en installer/bin. */
 function isExecutable(p) {
   const rel = p.replace(/^[^/]+\//, '');
@@ -60,6 +68,11 @@ await create(
 );
 
 const sum = createHash('sha256').update(await readFile(tarball)).digest('hex');
-await writeFile(path.join(outDir, 'SHA256SUMS'), `${sum}  ${name}.tar.gz\n`);
+// SHA256SUMS lleva una línea por paquete de la carpeta: se reemplaza solo la de esta versión.
+const sumsFile = path.join(outDir, 'SHA256SUMS');
+const others = (await readFile(sumsFile, 'utf8').catch(() => ''))
+  .split('\n')
+  .filter((l) => l.trim() && !l.trim().endsWith(` ${name}.tar.gz`));
+await writeFile(sumsFile, [...others, `${sum}  ${name}.tar.gz`].join('\n') + '\n');
 await rm(stage, { recursive: true, force: true });
-console.log(`Paquete: dist/release/${name}.tar.gz\nsha256: ${sum}`);
+console.log(`Paquete: dist/releases/${name}.tar.gz\nsha256: ${sum}`);

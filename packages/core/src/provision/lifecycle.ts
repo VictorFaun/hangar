@@ -52,12 +52,13 @@ function isPaused(state: State, u: ResolvedEnv): boolean {
 }
 
 /** Vuelve a escribir el vhost con el certificado que ya tiene (para pausar o reactivar). */
-export async function refreshVhost(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: State): Promise<boolean> {
-  if (!u.domain) return false;
+/** Cambios para volver a escribir el vhost de una unidad ya aplicada (sin aplicarlos). */
+export async function vhostChanges(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: State): Promise<NginxChange[] | undefined> {
+  if (!u.domain) return undefined;
   const us = state.units[u.vhost];
   if (!(await exists(sys.paths.vhostFile(u.vhost)))) {
     sys.log.warn(`${u.ref} aún no tiene vhost: corre hangar apply ${u.ref}`);
-    return false;
+    return undefined;
   }
   const mode = certMode(model.server);
   const cert = await existingCertificate(sys, { certName: u.vhost, domains: [u.domain, ...u.aliases], email: model.server.server.email, mode }, us?.cert_name);
@@ -71,7 +72,12 @@ export async function refreshVhost(sys: Sys, model: ConfigModel, u: ResolvedEnv,
   const port = us?.port;
   if (u.type === 'api' && !port) throw new HangarError(`${u.ref} no tiene puerto asignado: corre hangar apply ${u.ref}`);
   const content = await renderVhost(sys, { unit: u, cert: cert.paths, paused: isPaused(state, u), httpOnly: false, mounts, ...(port ? { port } : {}) });
-  return applyNginxChanges(sys, [...(await extraChanges(sys, u)), { kind: 'file', file: sys.paths.vhostFile(u.vhost), content }]);
+  return [...(await extraChanges(sys, u)), { kind: 'file', file: sys.paths.vhostFile(u.vhost), content }];
+}
+
+export async function refreshVhost(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: State): Promise<boolean> {
+  const changes = await vhostChanges(sys, model, u, state);
+  return changes ? applyNginxChanges(sys, changes) : false;
 }
 
 /** Web que sirve una API montada (same-domain). */

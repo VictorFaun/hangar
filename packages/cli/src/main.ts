@@ -6,6 +6,7 @@ import { registerCiCommands } from './commands/ci';
 import { registerConfigCommands } from './commands/config';
 import { registerDbCommands } from './commands/db';
 import { registerDeployCommands } from './commands/deploy';
+import { registerOpsCommands } from './commands/ops';
 import { registerSystemCommands } from './commands/system';
 
 const program = new Command();
@@ -31,6 +32,7 @@ registerDeployCommands(program);
 registerDbCommands(program);
 registerBasicAuthCommands(program);
 registerCiCommands(program);
+registerOpsCommands(program);
 registerSystemCommands(program);
 
 await program.parseAsync(process.argv);

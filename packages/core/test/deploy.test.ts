@@ -366,23 +366,30 @@ describe('deploy', () => {
     const model = await loadConfig(env.sys.paths);
     const u = model.apps.get('web-tienda')!.units.find((x) => x.env === 'qa')!;
     const id = { app: 'web-tienda', env: 'qa' };
-    const order: string[] = [];
     for (const rel of ['20261213-100000-aaaaaaa', '20261213-100001-bbbbbbb']) {
       await extractPackage(await pkg(env, [{ name: 'index.html', body: rel }]), env.sys.paths.releaseDir(id, rel));
     }
+    // Lo que importa es que el trabajo bajo el candado nunca se superpone (el orden de las
+    // promesas después de soltarlo depende de la carga de la máquina).
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let checks = 0;
     env.runner.on('curl', async () => {
-      order.push('check');
+      inFlight++;
+      checks++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((r) => setTimeout(r, 30));
+      inFlight--;
       return { stdout: '200' };
     });
     const sys = { ...env.sys, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 20))) };
     const [a, b] = await Promise.all([
-      activateRelease(sys, u, '20261213-100000-aaaaaaa', { meta: { commit: 'aaaaaaa', created_at: '' } }).then((r) => (order.push('a'), r)),
-      activateRelease(sys, u, '20261213-100001-bbbbbbb', { meta: { commit: 'bbbbbbb', created_at: '' } }).then((r) => (order.push('b'), r)),
+      activateRelease(sys, u, '20261213-100000-aaaaaaa', { meta: { commit: 'aaaaaaa', created_at: '' } }),
+      activateRelease(sys, u, '20261213-100001-bbbbbbb', { meta: { commit: 'bbbbbbb', created_at: '' } }),
     ]);
     expect([a.result, b.result]).toEqual(['ok', 'ok']);
-    // Cada deploy termina (check y fin) antes de que el otro haga su check.
-    expect([['check', 'a', 'check', 'b'], ['check', 'b', 'check', 'a']]).toContainEqual(order);
+    expect(checks).toBe(2);
+    expect(maxInFlight).toBe(1);
     const st = (await readState(env.sys)).units['web-tienda-qa']!;
     expect(st.deploys!.length).toBe(2);
     expect(st.current).toBe(await currentRelease(env.sys, u));

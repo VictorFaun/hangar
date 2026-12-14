@@ -373,3 +373,87 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: la guía pide un Angular mínimo que lea `config.json`.
 - Decisión: Angular 22, sin zone.js, un solo componente con signals que lee `assets/config.json` y llama a `apiUrl`. La salida es `dist/demo-web/browser`. En la VM se despliega como `demo-proyecto/web`. Incluye `package-lock.json` para `npm ci`.
 - Alternativas descartadas: Ionic (más pesado y sin nada adicional que probar del lado de Hangar).
+
+## D-052 – Alertas de `doctor --alert`: sin repetición y con aviso de solución
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: cron corre `hangar doctor --alert` cada hora. La especificación no dice qué hacer con un problema que sigue igual hora tras hora.
+- Decisión: `/var/lib/hangar/doctor.json` guarda qué problemas ya se avisaron. Se alerta cuando aparece un problema nuevo, se manda un recordatorio cada 24 h mientras siga y un aviso cuando se resuelve. Un canal que falla no corta los demás ni hace fallar a doctor. `--dry-run` no envía. Límites: disco 80 % (aviso 70 %), RAM 90 % (80 %), certificado a menos de 7 días (21), más de 3 reinicios de PM2 desde la revisión anterior y backup de más de 26 h.
+- Alternativas descartadas: alertar en cada ejecución (24 correos al día por el mismo problema) o una sola vez sin recordatorio (un problema largo se olvida).
+
+## D-053 – Nombres de backup en UTC y copia externa por carpeta
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: faltaba definir el nombre de los archivos diarios y cómo se sube la copia externa sin borrar de más.
+- Decisión: `daily/<AAAAMMDD>.sql.gz` con la fecha UTC; el domingo (UTC) se copia también a `weekly/`. Un segundo `backup run` el mismo día no repite el dump. La retención es por cantidad (`keep_daily`, `keep_weekly`). La copia externa usa `rclone sync` por carpeta (`daily`, `weekly`, `env`, `certs`) y solo para las que tienen archivos: una carpeta local vacía por error nunca vacía el remoto. Los snapshots previos a migraciones no se suben (son locales y de corta vida). El resultado queda en `/var/lib/hangar/backups.json` para `doctor`.
+- Alternativas descartadas: hora local (se repite o salta un día con el cambio de horario) y `rclone sync` de toda la carpeta (podría borrar en el remoto lo que falta localmente).
+
+## D-054 – Certificados en la copia externa
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: `backup restore --all` debe recuperar los certificados, pero la especificación no dice con qué frecuencia se copian.
+- Decisión: una vez por semana, `/etc/letsencrypt` y `/etc/ssl/hangar` en `_system/certs/<AAAAMMDD>-certs.tar.gz.age`, cifrados con la misma clave age que los `.env`. Se guardan los 4 últimos.
+- Alternativas descartadas: diario (cambian cada 60 días, no hace falta) y no copiarlos (Let's Encrypt limita las emisiones si se piden todos de nuevo de golpe).
+
+## D-055 – `backup restore --all` nunca pisa datos
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: el comando se usa en un servidor nuevo, pero podría correrse por error en uno con datos.
+- Decisión: exige `--yes`, `rclone.conf` y la clave age original. Restaura la base solo si no existe o no tiene tablas, el `.env` solo si no existe y los certificados solo si `live/` está vacío. Lo que salta se informa. Al final muestra los pasos siguientes (`apply --all`, DNS, secrets de GitHub, workflows).
+- Alternativas descartadas: reemplazar siempre (un error de tipeo borraría producción).
+
+## D-056 – `self-update`: el binario nuevo aplica, el viejo orquesta y revierte
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: las migraciones de configuración y las plantillas nuevas son de la versión nueva, pero si fallan hay que volver con la vieja.
+- Decisión: el binario activo descarga el paquete y verifica el checksum, corre `install.sh --upgrade --no-activate` y después `/opt/hangar/<nueva>/bin/hangar internal upgrade-apply` (migra y regenera vhosts y archivos del sistema con sus plantillas). Recién entonces cambia `current` y corre el `doctor` de la versión nueva. Si aparece un error que no estaba antes (se comparan los ids), vuelve: `current` anterior, `/etc/hangar` al commit previo (`git read-tree`, como commit nuevo para no perder historial), `state.json` desde su copia solo si cambió de formato, y regenera con la versión vieja. Se guardan la activa, la anterior y una más. `--check` (y `--dry-run`) pide a la versión nueva su plan (`internal upgrade-plan`) sin aplicar nada.
+- Alternativas descartadas: migrar con el binario viejo (no conoce las migraciones nuevas) y reemplazar el binario en el mismo lugar (no hay vuelta atrás).
+
+## D-057 – `self-update --rollback` y la configuración migrada
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: la versión anterior no entiende un `schema_version` más nuevo.
+- Decisión: si la actualización migró la configuración, el rollback deja `/etc/hangar` como antes de actualizar y restaura la copia de `state.json`. Como eso deshace también los cambios hechos después, muestra esos commits y exige `--yes`. Sin migraciones no pide confirmación. Regenera con el binario de la versión anterior (`internal regenerate`).
+- Alternativas descartadas: migraciones "hacia abajo" (duplican el trabajo y casi nunca se prueban).
+
+## D-058 – Migración de ejemplo solo en un build de prueba
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: la guía pide una migración de ejemplo probada, pero las versiones publicadas no deben cambiar el formato sin motivo.
+- Decisión: `migrations/900-ejemplo-puertos.ts` (1 → 2: escribe `ports.range` si faltaba) se registra solo cuando el build se hace con `HANGAR_EXAMPLE_MIGRATION=1`. Se prueba en Vitest y en la VM (self-update de la versión base a una 0.90.0 con la migración). Los YAML se migran tocando solo los nodos que cambian, así se conservan los comentarios.
+- Alternativas descartadas: una migración real sin necesidad (obligaría a todos a migrar) y probar solo con datos en memoria (no prueba el self-update completo).
+
+## D-059 – Módulos: `module enable|disable` y el módulo `demo`
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: la guía pide un módulo de prueba.
+- Decisión: cada módulo es `installer/modules/<módulo>.sh enable|disable` (con `DRY_RUN`). Al activar se corre el script y después se marca en `server.yml`; al desactivar, al revés; si el script falla, `server.yml` no cambia. Desactivar nunca borra datos. Se incluyen `mysql` y `demo` (deja una marca en `/var/lib/hangar/modules/demo`).
+- Alternativas descartadas: un módulo real (el panel) para probar (no existe hasta la Etapa 2).
+
+## D-060 – `config push` y `config restore`
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: faltaba definir cómo se autentica el push diario y qué trae el restore.
+- Decisión: `config push` hace commit de lo pendiente y `git push` a `infra.repo` (rama `infra.branch`, por defecto `main`) con `secrets/infra-push.key` y un `known_hosts` propio (`accept-new`). Sin `infra.repo` no hace nada y no falla en cron. `config restore <repo>` clona en un temporal, valida la configuración completa y recién entonces copia `server.yml`, `apps/`, `nginx/` y `templates/`; nunca copia `secrets/`; si ya hay apps registradas exige `--yes`. Los repos se validan con una expresión (`git@host:owner/repo` o `https://host/owner/repo`).
+- Alternativas descartadas: usar la llave del usuario root (mezcla permisos) y restaurar sin validar (dejaría un servidor a medias).
+
+## D-061 – `apply --all`
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: el paso 4 de la recuperación (plan 1.9) aplica todo, y `apply` solo recibía una referencia.
+- Decisión: `hangar apply --all` aplica cada entorno de cada app registrada, en orden alfabético, y se detiene en el primero que falla con su error (al corregirlo se vuelve a correr: es idempotente).
+- Alternativas descartadas: un script que llame a `apply` por cada app (duplica la lectura del registro).
+
+## D-062 – `cleanup`, `status` y `logs`
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: la especificación nombra los comandos, pero no los detalles.
+- Decisión: `cleanup` borra temporales de hangar con más de 24 h y releases sobrantes según `keep_releases` (bajo el candado de cada entorno). `status` muestra por entorno: dominio, puerto, release activa, estado, CPU, memoria y reinicios de PM2, y el último deploy con su resultado. `logs <ref>` usa `tail` sobre los logs de PM2 y Nginx del entorno (`-f` para seguir, `-n` líneas, `--app`/`--nginx` para filtrar), siempre con lista de argumentos.
+- Alternativas descartadas: `pm2 logs` (mezcla todas las apps y necesita el usuario `apps`).
+
+## D-063 – Prueba de recuperación con dos VMs
+- Fecha: 2026-12-14
+- Hito: M8
+- Contexto: el criterio de "listo" pide recuperar un servidor en una VM nueva solo con el repo infra y la copia externa, sin GitHub ni un servicio de almacenamiento.
+- Decisión: la prueba usa la VM habitual como origen: un usuario `git` en ella hace de repo infra (`git@<ip>:infra/infra-dev.git`) y un remoto rclone crypt local hace de copia externa, que se copia a la segunda VM (`hangar-m8b`). A la VM nueva se le pasan solo los secretos que el usuario guarda aparte (clave age, `rclone.conf`, llave de infra). `dev/package.mjs` acepta `HANGAR_PACKAGE_BROKEN=1` para armar una versión con una plantilla de Nginx rota, y `SHA256SUMS` acumula una línea por paquete de la carpeta.
+- Alternativas descartadas: un repo de GitHub real (necesita cuentas del usuario, queda para M9).

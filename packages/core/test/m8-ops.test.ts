@@ -1,0 +1,223 @@
+import { mkdir, readFile, utimes, writeFile as fsWrite } from 'node:fs/promises';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { alertTest, sendAlert } from '../src/alerts';
+import { loadConfig } from '../src/config/load';
+import type { ServerConfig } from '../src/config/types';
+import { backupChecks, certChecks, doctorAlert, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, type DoctorReport } from '../src/doctor';
+import { cleanup, logFiles, logs, status } from '../src/ops';
+import { updateState } from '../src/state';
+import type { MailMessage, Sys } from '../src/sys';
+import { fakeNet, testEnv, type TestEnv } from './helpers';
+
+let env: TestEnv;
+afterEach(async () => env?.cleanup());
+
+const server = (alerts: string): ServerConfig =>
+  ({
+    schema_version: 1,
+    server: { name: 'vps1', admin_user: 'ubuntu', email: 'a@example.com', timezone: 'UTC' },
+    alerts: JSON.parse(alerts),
+  }) as ServerConfig;
+
+describe('alertas', () => {
+  it('Telegram: token desde secrets, chat_id del server.yml y texto con el servidor', async () => {
+    env = await testEnv();
+    await env.put('etc/hangar/secrets/telegram.token', '123456:ABC-def\n');
+    const sent: { url: string; body: { chat_id: string; text: string } }[] = [];
+    const sys: Sys = { ...env.sys, net: fakeNet({ fetch: (async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response('{"ok":true}', { status: 200 });
+    }) as unknown as typeof fetch }) };
+    const r = await sendAlert(sys, server('{"channel":"telegram","telegram":{"chat_id":"42"}}'), { subject: 'disco lleno', lines: ['disco / al 91 %'] });
+    expect(r).toEqual([{ channel: 'telegram', ok: true }]);
+    expect(sent[0]!.url).toBe('https://api.telegram.org/bot123456:ABC-def/sendMessage');
+    expect(sent[0]!.body).toEqual({ chat_id: '42', text: '[hangar vps1] disco lleno\n\ndisco / al 91 %', disable_web_page_preview: true });
+  });
+
+  it('email con la contraseña de secrets; un canal caído no impide el otro', async () => {
+    env = await testEnv();
+    await env.put('etc/hangar/secrets/smtp.password', 'clave-smtp\n');
+    const mails: MailMessage[] = [];
+    const sys: Sys = { ...env.sys, net: fakeNet({ sendMail: async (m) => void mails.push(m), fetch: (async () => new Response('{"description":"chat not found"}', { status: 400 })) as unknown as typeof fetch }) };
+    await env.put('etc/hangar/secrets/telegram.token', '1:x');
+    const cfg = server('{"channel":"both","telegram":{"chat_id":"1"},"email":{"to":"yo@example.com","from":"vps@example.com","smtp_host":"smtp.example.com","smtp_user":"vps@example.com"}}');
+    const r = await sendAlert(sys, cfg, { subject: 'prueba', lines: ['hola'] });
+    expect(r).toEqual([
+      { channel: 'telegram', ok: false, error: 'Telegram respondió 400: chat not found' },
+      { channel: 'email', ok: true },
+    ]);
+    expect(mails[0]).toMatchObject({ host: 'smtp.example.com', port: 587, secure: false, user: 'vps@example.com', password: 'clave-smtp', subject: '[hangar vps1] prueba' });
+  });
+
+  it('errores claros sin configuración y nada enviado en --dry-run', async () => {
+    env = await testEnv();
+    await expect(alertTest(env.sys, server('{"channel":"none"}'))).rejects.toThrow(/channel es none/);
+    const r = await sendAlert(env.sys, server('{"channel":"telegram","telegram":{"chat_id":"1"}}'), { subject: 'x', lines: [] });
+    expect(r[0]!.error).toMatch(/falta el token/);
+    let called = false;
+    const dry = { ...env.sys, dryRun: true, net: fakeNet({ fetch: (async () => ((called = true), new Response(''))) as unknown as typeof fetch }) };
+    expect(await sendAlert(dry, server('{"channel":"telegram","telegram":{"chat_id":"1"}}'), { subject: 'x', lines: [] })).toEqual([{ channel: 'telegram', ok: true }]);
+    expect(called).toBe(false);
+  });
+});
+
+const SERVER_YML = `schema_version: 1
+server:
+  name: vps1
+  admin_user: ubuntu
+  email: a@example.com
+  timezone: UTC
+certs:
+  mode: letsencrypt
+dns:
+  check: false
+alerts:
+  channel: telegram
+  telegram:
+    chat_id: "1"
+`;
+const API = `name: api-tienda
+type: api
+environments:
+  prod:
+    domain: api.tienda.cl
+    database: tienda
+  qa:
+    domain: qa-api.tienda.cl
+    database: tienda_qa
+`;
+
+async function setup(): Promise<TestEnv> {
+  const t = await testEnv();
+  await t.put('etc/hangar/server.yml', SERVER_YML);
+  await t.put('etc/hangar/apps/api-tienda.yml', API);
+  await updateState(t.sys, (s) => {
+    s.units['api-tienda-prod'] = { port: 3001, current: '20261201-120000-abc1234', database: 'tienda', created_at: '2026-11-01T00:00:00Z', last_deploy: { release: '20261201-120000-abc1234', at: '2026-12-01T12:00:00Z', result: 'ok', origin: 'ci', actor: 'x' } };
+    s.units['api-tienda-qa'] = { port: 3002, paused: true, current: '20261201-120000-abc1234' };
+  });
+  return t;
+}
+
+const pm2 = (procs: { name: string; status: string; restarts: number }[]) =>
+  JSON.stringify(procs.map((p) => ({ name: p.name, pid: 1, monit: { cpu: 3, memory: 50 * 1048576 }, pm2_env: { status: p.status, restart_time: p.restarts } })));
+
+describe('doctor', () => {
+  it('df y meminfo', () => {
+    expect(parseDf('Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 100 85 15 85% /\n/dev/sdb1 100 10 90 10% /srv\n')).toEqual([
+      { mount: '/', percent: 85 },
+      { mount: '/srv', percent: 10 },
+    ]);
+    expect(parseMeminfo('MemTotal:  1000 kB\nMemFree: 10 kB\nMemAvailable:   50 kB\n')).toEqual({ total: 1000, available: 50 });
+  });
+
+  it('disco y RAM sobre el límite son errores', async () => {
+    env = await setup();
+    env.runner.on('df', { stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 100 85 15 85% /\n/dev/sda1 100 85 15 85% /\n' });
+    await env.put('proc/meminfo', 'MemTotal: 1000 kB\nMemAvailable: 50 kB\n');
+    const r = await resourceChecks(env.sys, { memory: {} });
+    expect(r.map((c) => [c.id, c.level, c.message])).toEqual([
+      ['disk', 'error', 'disco / al 85 %'],
+      ['ram', 'error', 'RAM al 95 %'],
+    ]);
+  });
+
+  it('procesos caídos y reinicios repetidos (los en pausa no cuentan)', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    await env.put('home/apps/.nvm/versions/node/v24.11.0/bin/pm2', '');
+    await env.put('home/apps/.nvm/alias/default', '24\n');
+    env.runner.on((c) => c.args.includes('jlist'), { stdout: pm2([{ name: 'api-tienda-prod', status: 'online', restarts: 2 }]) });
+    const memory = {};
+    expect((await processChecks(env.sys, { model, memory })).map((c) => c.level)).toEqual(['ok']);
+    env.runner.on((c) => c.args.includes('jlist'), { stdout: pm2([{ name: 'api-tienda-prod', status: 'errored', restarts: 6 }]) });
+    const r = await processChecks(env.sys, { model, memory });
+    expect(r.map((c) => c.id)).toEqual(['proc-api-tienda-prod', 'restarts-api-tienda-prod']);
+    expect(r[1]!.message).toContain('se reinició 4 veces');
+  });
+
+  it('certificados por vencer y backups atrasados', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    await env.put('etc/letsencrypt/live/api-tienda-prod/fullchain.pem', 'PEM');
+    await env.put('etc/letsencrypt/live/api-tienda-qa/fullchain.pem', 'PEM');
+    env.runner.on((c) => c.args.includes('-enddate') && c.args.some((a) => a.includes('tienda-prod')), { stdout: 'notAfter=Dec 18 00:00:00 2026 GMT\n' });
+    env.runner.on((c) => c.args.includes('-enddate') && c.args.some((a) => a.includes('tienda-qa')), { stdout: 'notAfter=Mar  1 00:00:00 2027 GMT\n' });
+    const certs = await certChecks(env.sys, { model, memory: {} });
+    expect(certs.map((c) => [c.id, c.level])).toEqual([['cert-api-tienda-prod', 'error']]);
+
+    const b = await backupChecks(env.sys, { model, memory: {} });
+    expect(b.map((c) => c.id)).toEqual(['backup-api-tienda-prod']);
+    await env.put('var/lib/hangar/backups.json', JSON.stringify({ last_run: '2026-12-13T03:00:00Z', ok: false, errors: ['api-tienda@prod: mysqldump falló'], units: { 'api-tienda-prod': { at: '2026-12-13T03:00:00Z', file: 'x' } } }));
+    expect((await backupChecks(env.sys, { model, memory: {} })).map((c) => [c.id, c.message])).toEqual([['backups', 'el último backup falló: api-tienda@prod: mysqldump falló']]);
+  });
+
+  it('--alert: avisa problemas nuevos, no repite cada hora, recuerda cada día y avisa al resolverse', async () => {
+    env = await setup();
+    await env.put('etc/hangar/secrets/telegram.token', '1:abc');
+    const texts: string[] = [];
+    let now = new Date('2026-12-13T18:00:00Z');
+    const sys: Sys = { ...env.sys, now: () => now, net: fakeNet({ fetch: (async (_u: string, init: RequestInit) => (texts.push(JSON.parse(String(init.body)).text), new Response('{}'))) as unknown as typeof fetch }) };
+    const cfg = (await loadConfig(env.sys.paths)).server;
+    const bad: DoctorReport = { ok: false, checks: [{ id: 'disk', level: 'error', message: 'disco / al 91 %' }] };
+    const good: DoctorReport = { ok: true, checks: [{ id: 'disk', level: 'ok', message: 'ok' }] };
+    expect(await doctorAlert(sys, cfg, bad)).toMatchObject({ sent: true, reason: 'problemas nuevos' });
+    now = new Date('2026-12-13T19:00:00Z');
+    expect(await doctorAlert(sys, cfg, { ...bad, checks: [{ id: 'disk', level: 'error', message: 'disco / al 92 %' }] })).toMatchObject({ sent: false, reason: 'ya se avisó' });
+    now = new Date('2026-12-14T19:30:00Z');
+    expect(await doctorAlert(sys, cfg, bad)).toMatchObject({ sent: true, reason: 'recordatorio diario' });
+    expect(await doctorAlert(sys, cfg, good)).toMatchObject({ sent: true, reason: 'resuelto' });
+    expect(await doctorAlert(sys, cfg, good)).toMatchObject({ sent: false, reason: 'sin problemas' });
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toContain('✗ disco / al 91 %');
+    expect(texts[2]).toContain('todo en orden de nuevo');
+  });
+
+  it('runDoctor guarda la memoria entre ejecuciones', async () => {
+    env = await setup();
+    await runDoctor(env.sys, [async (_s, ctx) => ((ctx.memory.restarts = { x: 1 }), [])]);
+    expect(JSON.parse(await readFile(env.sys.paths.doctorStateFile, 'utf8'))).toEqual({ restarts: { x: 1 } });
+  });
+});
+
+describe('status, logs y cleanup', () => {
+  it('status: una fila por entorno con estado, puerto y release', async () => {
+    env = await setup();
+    const rows = await status(env.sys, await loadConfig(env.sys.paths));
+    expect(rows.map((r) => [r.ref, r.state, r.port, r.release])).toEqual([
+      ['api-tienda@prod', 'sin proceso', 3001, '20261201-120000-abc1234'],
+      ['api-tienda@qa', 'en pausa', 3002, '20261201-120000-abc1234'],
+    ]);
+    expect(rows[0]!.last_result).toBe('ok');
+  });
+
+  it('logs: tail de los archivos que existen, con -F al seguir', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    const u = model.apps.get('api-tienda')!.units.find((x) => x.env === 'prod')!;
+    const files = logFiles(env.sys, u);
+    expect(files.map((f) => f.kind)).toEqual(['app', 'app-error', 'nginx', 'nginx-error']);
+    for (const f of files.slice(0, 3)) {
+      await mkdir(path.dirname(f.file), { recursive: true });
+      await fsWrite(f.file, 'linea\n');
+    }
+    env.runner.on('tail', { stdout: 'linea\n' });
+    const r = await logs(env.sys, model, { app: 'api-tienda', env: 'prod' }, { lines: 20 });
+    expect(r.files).toHaveLength(3);
+    expect(env.runner.commands().at(-1)).toBe(`tail -n 20 -- ${files.slice(0, 3).map((f) => f.file).join(' ')}`);
+    await logs(env.sys, model, { app: 'api-tienda', env: 'prod' }, { follow: true, only: 'nginx' });
+    expect(env.runner.calls.at(-1)!.args).toEqual(['-n', '100', '-F', '--', files[2]!.file]);
+    expect(env.runner.calls.at(-1)!.opts.stdio).toBe('inherit');
+    await expect(logs(env.sys, model, { app: 'api-tienda', env: 'prod' }, { lines: 0 })).rejects.toThrow(/--lines/);
+  });
+
+  it('cleanup: borra temporales de más de 24 horas', async () => {
+    env = await setup();
+    const old = await env.put('var/lib/hangar/tmp/upload-viejo.tar.gz', 'x');
+    await env.put('var/lib/hangar/tmp/upload-nuevo.tar.gz', 'x');
+    const t = new Date('2026-12-12T00:00:00Z');
+    await utimes(old, t, t);
+    const r = await cleanup(env.sys, await loadConfig(env.sys.paths));
+    expect(r.tmp).toEqual(['upload-viejo.tar.gz']);
+  });
+});

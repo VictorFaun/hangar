@@ -6,6 +6,12 @@ import { InvalidInputError } from './errors';
 import { CONFIG_MIGRATIONS, type ConfigMigration, type MigrationKind } from '../../../migrations/index';
 
 export type { ConfigMigration, MigrationKind };
+export { CONFIG_MIGRATIONS };
+
+/** schema_version que alcanza un tipo de documento con estas migraciones. */
+export function targetVersion(kind: MigrationKind, migrations: readonly ConfigMigration[] = CONFIG_MIGRATIONS): number {
+  return Math.max(1, ...migrations.filter((m) => m[kind]).map((m) => m.to));
+}
 
 /** Versión de formato que escribe y entiende esta versión de hangar. */
 export const SCHEMA_VERSION: Record<MigrationKind, number> = {
@@ -26,7 +32,7 @@ export interface MigratedData<T> {
  * Rechaza documentos de una versión más nueva que la conocida.
  */
 export function migrateData<T>(kind: MigrationKind, input: T, label: string, migrations: readonly ConfigMigration[] = CONFIG_MIGRATIONS): MigratedData<T> {
-  const target = kind === 'server' ? SCHEMA_VERSION.server : kind === 'app' ? SCHEMA_VERSION.app : SCHEMA_VERSION.state;
+  const target = targetVersion(kind, migrations);
   const obj = input as Record<string, unknown>;
   const rawVersion = obj && typeof obj === 'object' ? obj.schema_version : undefined;
   const from = rawVersion === undefined ? 1 : Number(rawVersion);

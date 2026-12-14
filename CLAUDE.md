@@ -32,8 +32,8 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 ## Estado actual
 
-- Hito en curso: **M8 – Operación y mantenimiento**
-- Hitos terminados: M0, M1. M2 a M7 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m7) (Multipass no estaba instalado). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
+- Hito en curso: **M9 – Versión 1.0.0** (necesita al usuario: VPS de prueba y repos de GitHub)
+- Hitos terminados: M0, M1. M2 a M8 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m8, en ese orden: m2 deja el snapshot "instalado") porque Multipass no estaba instalado. M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 
 Al cerrar un hito: marca sus tareas con `[x]` en `docs/guia-construccion.md`, actualiza esta sección y haz commit.
 

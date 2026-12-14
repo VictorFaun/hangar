@@ -26,7 +26,10 @@ for (const entry of entries) {
     minify: false,
     sourcemap: false,
     legalComments: 'none',
-    define: { __HANGAR_VERSION__: JSON.stringify(version) },
+    define: {
+      __HANGAR_VERSION__: JSON.stringify(version),
+      __HANGAR_EXAMPLE_MIGRATION__: JSON.stringify(process.env.HANGAR_EXAMPLE_MIGRATION === '1'),
+    },
     banner: {
       js: "import { createRequire as __hangarCreateRequire } from 'node:module';\nconst require = __hangarCreateRequire(import.meta.url);",
     },

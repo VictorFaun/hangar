@@ -195,6 +195,10 @@ export interface Paths {
   locksDir: string;
   legacyDir: string;
   tmpDir: string;
+  doctorStateFile: string;
+  backupStatusFile: string;
+  toolStateFile: string;
+  infraKnownHosts: string;
 
   // /srv/apps
   srv: string;
@@ -290,6 +294,10 @@ export function createPaths(root = '/'): Paths {
     locksDir: join('var/lib/hangar/locks'),
     legacyDir: join('var/lib/hangar/legacy'),
     tmpDir: join('var/lib/hangar/tmp'),
+    doctorStateFile: join('var/lib/hangar/doctor.json'),
+    backupStatusFile: join('var/lib/hangar/backups.json'),
+    toolStateFile: join('var/lib/hangar/tool.json'),
+    infraKnownHosts: join('var/lib/hangar/known_hosts'),
 
     srv,
     appDir: (app: string) => join('srv/apps', app),

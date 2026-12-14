@@ -31,10 +31,24 @@ export interface Logger {
 
 export const silentLogger: Logger = { step() {}, info() {}, warn() {}, debug() {} };
 
+export interface MailMessage {
+  host: string;
+  port: number;
+  secure: boolean;
+  user?: string;
+  password?: string;
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+}
+
 export interface Net {
   fetch: typeof fetch;
   resolveHost(host: string): Promise<string[]>;
   localAddresses(): string[];
+  /** Envía un email por SMTP (alertas). */
+  sendMail(msg: MailMessage): Promise<void>;
 }
 
 export interface Sys {
@@ -114,6 +128,17 @@ export const realNet: Net = {
       .flat()
       .filter((i): i is NonNullable<typeof i> => Boolean(i) && !i!.internal)
       .map((i) => i.address);
+  },
+  async sendMail(msg) {
+    const { createTransport } = await import('nodemailer');
+    const transport = createTransport({
+      host: msg.host,
+      port: msg.port,
+      secure: msg.secure,
+      ...(msg.user ? { auth: { user: msg.user, pass: msg.password ?? '' } } : {}),
+      connectionTimeout: 20_000,
+    });
+    await transport.sendMail({ from: msg.from, to: msg.to, subject: msg.subject, text: msg.text });
   },
 };
 

@@ -1,8 +1,17 @@
 /** `hangar doctor`: revisiones de salud del servidor. */
 import * as fs from 'node:fs/promises';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
-import { exists, readLink, readText } from './fsx';
+import { exists, readLink, readText, writeFile } from './fsx';
+import { sendAlert, type Alert, type AlertDelivery } from './alerts';
+import { readBackupStatus } from './backups';
+import { certExpiry, certMode, certPaths } from './certs';
+import type { ResolvedEnv, ServerConfig } from './config/types';
+import { checkDomains, dnsCheckEnabled } from './dns';
 import { nginxTest } from './nginx/apply';
+import { pm2List } from './pm2';
+import { readState, type UnitState } from './state';
+import { activeVersion, latestVersion, updateSource } from './updates';
+import { compareVersions, isValidVersion } from './version';
 import { query, type Sys } from './sys';
 
 export type CheckLevel = 'ok' | 'warning' | 'error';
@@ -22,6 +31,14 @@ export type DoctorCheck = (sys: Sys, ctx: DoctorContext) => Promise<CheckResult[
 
 export interface DoctorContext {
   model?: ConfigModel;
+  /** Memoria entre ejecuciones (reinicios vistos, última alerta, última versión consultada). */
+  memory: DoctorMemory;
+}
+
+export interface DoctorMemory {
+  restarts?: Record<string, number>;
+  alerted?: { ids: string[]; at: string };
+  version_check?: { at: string; latest?: string };
 }
 
 const ok = (id: string, message: string): CheckResult => ({ id, level: 'ok', message });
@@ -101,8 +118,213 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
   return out;
 };
 
-/** Revisiones registradas. M8 agrega certificados, disco, RAM, procesos, backups y versión. */
-export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks];
+
+
+// ---------------------------------------------------------------------------
+// Memoria de doctor (/var/lib/hangar/doctor.json)
+// ---------------------------------------------------------------------------
+
+export async function readDoctorMemory(sys: Sys): Promise<DoctorMemory> {
+  const text = await readText(sys.paths.doctorStateFile);
+  if (!text?.trim()) return {};
+  try {
+    return JSON.parse(text) as DoctorMemory;
+  } catch {
+    return {};
+  }
+}
+
+async function writeDoctorMemory(sys: Sys, m: DoctorMemory): Promise<void> {
+  await writeFile(sys, sys.paths.doctorStateFile, `${JSON.stringify(m, null, 2)}\n`, { mode: 0o640 });
+}
+
+// ---------------------------------------------------------------------------
+// Revisiones de operación (plan 1.7)
+// ---------------------------------------------------------------------------
+
+export const LIMITS = { diskError: 80, diskWarning: 70, ramError: 90, ramWarning: 80, certError: 7, certWarning: 21, restarts: 3, backupHours: 26 };
+
+async function appliedUnits(sys: Sys, ctx: DoctorContext): Promise<{ u: ResolvedEnv; s: UnitState }[]> {
+  if (!ctx.model) return [];
+  const state = await readState(sys);
+  return [...ctx.model.apps.values()].flatMap((a) => a.units).flatMap((u) => (state.units[u.vhost] ? [{ u, s: state.units[u.vhost]! }] : []));
+}
+
+export const certChecks: DoctorCheck = async (sys, ctx) => {
+  if (!ctx.model) return [];
+  const mode = certMode(ctx.model.server);
+  const out: CheckResult[] = [];
+  for (const { u, s } of await appliedUnits(sys, ctx)) {
+    if (!u.domain) continue;
+    const paths = s.cert_name ? certPaths(sys, 'letsencrypt', s.cert_name) : certPaths(sys, mode, u.vhost);
+    if (!(await exists(paths.fullchain))) {
+      out.push(err(`cert-${u.vhost}`, `${u.ref}: no existe el certificado ${paths.fullchain}`));
+      continue;
+    }
+    const expiry = await certExpiry(sys, paths.fullchain);
+    if (!expiry) continue;
+    const days = Math.floor((expiry.getTime() - sys.now().getTime()) / 86_400_000);
+    if (days < LIMITS.certError) out.push(err(`cert-${u.vhost}`, `${u.ref}: el certificado vence en ${days} días (${u.domain})`));
+    else if (days < LIMITS.certWarning && mode !== 'self-signed') out.push(warn(`cert-${u.vhost}`, `${u.ref}: el certificado vence en ${days} días: revisa que certbot renueve`));
+  }
+  if (out.length === 0) out.push(ok('certs', 'certificados vigentes'));
+  return out;
+};
+
+/** Uso de disco (%) de las carpetas que importan. */
+export function parseDf(stdout: string): { mount: string; percent: number }[] {
+  return stdout
+    .split('\n')
+    .slice(1)
+    .map((l) => l.trim().split(/\s+/))
+    .filter((c) => c.length >= 6)
+    .map((c) => ({ mount: c[5]!, percent: Number(c[4]!.replace('%', '')) }))
+    .filter((d) => Number.isFinite(d.percent));
+}
+
+export function parseMeminfo(text: string): { total: number; available: number } | undefined {
+  const get = (k: string) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(text)?.[1]);
+  const total = get('MemTotal');
+  const available = get('MemAvailable');
+  return Number.isFinite(total) && Number.isFinite(available) && total > 0 ? { total, available } : undefined;
+}
+
+export const resourceChecks: DoctorCheck = async (sys) => {
+  const out: CheckResult[] = [];
+  const df = await query(sys, 'df', ['-P', '-k', '/', '/var', '/srv']);
+  const seen = new Set<string>();
+  for (const d of parseDf(df.stdout)) {
+    if (seen.has(d.mount)) continue;
+    seen.add(d.mount);
+    if (d.percent >= LIMITS.diskError) out.push(err('disk', `disco ${d.mount} al ${d.percent} %`));
+    else if (d.percent >= LIMITS.diskWarning) out.push(warn('disk', `disco ${d.mount} al ${d.percent} %`));
+  }
+  if (!out.some((c) => c.id === 'disk') && seen.size > 0) out.push(ok('disk', `disco bajo ${LIMITS.diskWarning} %`));
+  const mem = parseMeminfo((await readText(sys.paths.join('proc/meminfo'))) ?? '');
+  if (mem) {
+    const used = Math.round(((mem.total - mem.available) / mem.total) * 100);
+    if (used >= LIMITS.ramError) out.push(err('ram', `RAM al ${used} %`));
+    else if (used >= LIMITS.ramWarning) out.push(warn('ram', `RAM al ${used} %`));
+    else out.push(ok('ram', `RAM al ${used} %`));
+  }
+  return out;
+};
+
+export const processChecks: DoctorCheck = async (sys, ctx) => {
+  const units = (await appliedUnits(sys, ctx)).filter(({ u, s }) => u.type === 'api' && s.current && !s.paused);
+  if (units.length === 0) return [];
+  const procs = new Map((await pm2List(sys)).map((p) => [p.name, p]));
+  const before = ctx.memory.restarts ?? {};
+  const now: Record<string, number> = {};
+  const out: CheckResult[] = [];
+  for (const { u } of units) {
+    const p = procs.get(u.vhost);
+    if (!p) {
+      out.push(err(`proc-${u.vhost}`, `${u.ref}: el proceso ${u.vhost} no existe en PM2`));
+      continue;
+    }
+    if (p.status !== 'online') out.push(err(`proc-${u.vhost}`, `${u.ref}: el proceso está ${p.status}`));
+    now[u.vhost] = p.restarts;
+    const prev = before[u.vhost];
+    if (prev !== undefined && p.restarts - prev >= LIMITS.restarts) out.push(err(`restarts-${u.vhost}`, `${u.ref}: se reinició ${p.restarts - prev} veces desde la última revisión`));
+  }
+  ctx.memory.restarts = now;
+  if (out.length === 0) out.push(ok('processes', `${units.length} proceso(s) en línea`));
+  return out;
+};
+
+export const backupChecks: DoctorCheck = async (sys, ctx) => {
+  if (!ctx.model) return [];
+  const status = await readBackupStatus(sys);
+  const out: CheckResult[] = [];
+  if (status.ok === false) out.push(err('backups', `el último backup falló: ${status.errors.slice(0, 3).join('; ')}`));
+  if (ctx.model.server.backups?.remote && status.remote && !status.remote.ok) out.push(err('backups-remote', `la copia externa falló: ${status.remote.error ?? 'sin detalle'}`));
+  const limit = LIMITS.backupHours * 3_600_000;
+  for (const { u, s } of await appliedUnits(sys, ctx)) {
+    if (!s.database || !u.backups.daily || ctx.model.server.modules?.mysql === false) continue;
+    const last = status.units[u.vhost]?.at;
+    const since = last ? sys.now().getTime() - new Date(last).getTime() : undefined;
+    const created = s.created_at ? sys.now().getTime() - new Date(s.created_at).getTime() : Infinity;
+    if ((since === undefined && created > limit) || (since !== undefined && since > limit)) {
+      out.push(err(`backup-${u.vhost}`, `${u.ref}: sin backup diario en las últimas ${LIMITS.backupHours} horas`));
+    }
+  }
+  if (out.length === 0) out.push(ok('backups', 'backups al día'));
+  return out;
+};
+
+export const dnsChecks: DoctorCheck = async (sys, ctx) => {
+  if (!ctx.model || !dnsCheckEnabled(ctx.model.server)) return [];
+  const domains = [...new Set((await appliedUnits(sys, ctx)).flatMap(({ u }) => (u.domain ? [u.domain, ...u.aliases] : [])))];
+  if (domains.length === 0) return [];
+  const failed = (await checkDomains(sys, ctx.model.server, domains)).filter((c) => !c.ok);
+  return failed.length === 0 ? [ok('dns', `${domains.length} dominio(s) apuntan al servidor`)] : failed.map((f) => warn(`dns-${f.domain}`, `${f.domain} no apunta a este servidor (${f.addresses.join(', ') || 'sin registros'})`));
+};
+
+/** Avisa si hay una versión nueva. Consulta el origen como máximo una vez al día. */
+export const versionCheck: DoctorCheck = async (sys, ctx) => {
+  if (!ctx.model?.server.updates?.source) return [];
+  const cached = ctx.memory.version_check;
+  let latest = cached?.latest;
+  if (!cached || sys.now().getTime() - new Date(cached.at).getTime() > 86_400_000) {
+    try {
+      const source = updateSource(ctx.model);
+      latest = source ? await latestVersion(sys, source) : undefined;
+      ctx.memory.version_check = { at: sys.now().toISOString(), ...(latest ? { latest } : {}) };
+    } catch {
+      return [warn('version', 'no se pudo consultar la última versión de hangar')];
+    }
+  }
+  const active = await activeVersion(sys);
+  if (latest && isValidVersion(active) && compareVersions(latest, active) > 0) return [warn('version', `hay una versión nueva de hangar: ${latest} (activa ${active}). Revisa con hangar self-update ${latest} --check`)];
+  return [ok('version', `hangar ${active} al día`)];
+};
+
+// ---------------------------------------------------------------------------
+// Alertas de doctor (cron cada hora)
+// ---------------------------------------------------------------------------
+
+export const REALERT_HOURS = 24;
+
+export interface DoctorAlertResult {
+  sent: boolean;
+  reason: string;
+  deliveries: AlertDelivery[];
+}
+
+/**
+ * `hangar doctor --alert`: avisa si hay errores nuevos (o los mismos, una vez al día) y avisa
+ * cuando se resuelven. Así una alerta por hora no se repite mientras nada cambia.
+ */
+export async function doctorAlert(sys: Sys, server: ServerConfig, report: DoctorReport): Promise<DoctorAlertResult> {
+  const memory = await readDoctorMemory(sys);
+  const errors = report.checks.filter((c) => c.level === 'error');
+  const ids = [...new Set(errors.map((c) => c.id))].sort();
+  const prev = memory.alerted;
+  const same = prev && prev.ids.length === ids.length && prev.ids.every((id, i) => id === ids[i]);
+  const stale = prev && sys.now().getTime() - new Date(prev.at).getTime() > REALERT_HOURS * 3_600_000;
+  let alert: Alert | undefined;
+  let reason: string;
+  if (ids.length > 0 && (!same || stale)) {
+    alert = { subject: `${errors.length} problema(s)`, lines: errors.map((c) => `✗ ${c.message}`) };
+    reason = same ? 'recordatorio diario' : 'problemas nuevos';
+  } else if (ids.length === 0 && prev && prev.ids.length > 0) {
+    alert = { subject: 'todo en orden de nuevo', lines: ['Los problemas de la alerta anterior se resolvieron.'] };
+    reason = 'resuelto';
+  } else {
+    reason = ids.length > 0 ? 'ya se avisó' : 'sin problemas';
+  }
+  if (!alert) return { sent: false, reason, deliveries: [] };
+  const deliveries = await sendAlert(sys, server, alert);
+  if (!sys.dryRun && deliveries.some((d) => d.ok)) {
+    memory.alerted = { ids, at: sys.now().toISOString() };
+    await writeDoctorMemory(sys, memory);
+  }
+  return { sent: deliveries.some((d) => d.ok), reason, deliveries };
+}
+
+/** Revisiones registradas. */
+export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, backupChecks, dnsChecks, versionCheck];
 
 export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS): Promise<DoctorReport> {
   let model: ConfigModel | undefined;
@@ -111,13 +333,15 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS)
   } catch {
     model = undefined;
   }
+  const memory = await readDoctorMemory(sys);
   const results: CheckResult[] = [];
   for (const check of checks) {
     try {
-      results.push(...(await check(sys, { ...(model ? { model } : {}) })));
+      results.push(...(await check(sys, { ...(model ? { model } : {}), memory })));
     } catch (e) {
       results.push(err('doctor', `una revisión falló: ${(e as Error).message}`));
     }
   }
+  if (!sys.dryRun) await writeDoctorMemory(sys, memory);
   return { ok: !results.some((r) => r.level === 'error'), checks: results };
 }

@@ -163,7 +163,7 @@ export async function readMigrateEnv(sys: Sys, id: EnvId): Promise<Record<string
 }
 
 /** Clave pública de age derivada de secrets/backup.age.key. */
-async function ageRecipient(sys: Sys): Promise<string | undefined> {
+export async function ageRecipient(sys: Sys): Promise<string | undefined> {
   const key = sys.paths.secretFile('backup.age.key');
   const text = await readText(key).catch(() => undefined);
   if (text === undefined) return undefined;

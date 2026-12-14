@@ -21,6 +21,7 @@ export const fakeNet = (overrides: Partial<Net> = {}): Net => ({
   fetch: (async () => new Response('ok', { status: 200 })) as typeof fetch,
   resolveHost: async () => ['203.0.113.10'],
   localAddresses: () => ['203.0.113.10'],
+  sendMail: async () => {},
   ...overrides,
 });
 

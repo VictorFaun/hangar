@@ -279,14 +279,14 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M8 – Operación y mantenimiento
 
-- [ ] Backups diarios con `rclone` cifrado y retención por entorno; copias locales de `.env` cifradas con `age`
-- [ ] `hangar doctor` con alertas por email y Telegram, y `hangar alert test`
-- [ ] `hangar logs` y `status`
-- [ ] `schema_version` en `server.yml`, registros y `state.json`, y el sistema de migraciones de configuración (`migrations/`) con una migración de ejemplo probada
-- [ ] `self-update` con `--check` y `--rollback`, usando `install.sh --upgrade`; `hangar version`
-- [ ] `hangar module enable|disable` con un módulo de prueba
-- [ ] `config restore` y `backup restore --all`
-- [ ] Tareas programadas de la especificación, sección 10
+- [x] Backups diarios con `rclone` cifrado y retención por entorno; copias locales de `.env` cifradas con `age`
+- [x] `hangar doctor` con alertas por email y Telegram, y `hangar alert test`
+- [x] `hangar logs` y `status`
+- [x] `schema_version` en `server.yml`, registros y `state.json`, y el sistema de migraciones de configuración (`migrations/`) con una migración de ejemplo probada
+- [x] `self-update` con `--check` y `--rollback`, usando `install.sh --upgrade`; `hangar version`
+- [x] `hangar module enable|disable` con un módulo de prueba
+- [x] `config restore` y `backup restore --all`
+- [x] Tareas programadas de la especificación, sección 10
 
 **Listo cuando:** se recupera un servidor completo en una VM nueva solo con el repo `infra-<servidor>` y la copia externa; un `self-update` entre dos versiones locales con una migración de configuración funciona sin reiniciar apps; y un `self-update` a una versión con un error a propósito vuelve sola a la anterior.
 
