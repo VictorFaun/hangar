@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { VERSION } from '@hangar/core';
 import { registerAppCommands } from './commands/apps';
 import { registerBasicAuthCommands } from './commands/basicauth';
+import { registerCiCommands } from './commands/ci';
 import { registerConfigCommands } from './commands/config';
 import { registerDbCommands } from './commands/db';
 import { registerDeployCommands } from './commands/deploy';
@@ -29,6 +30,7 @@ registerAppCommands(program);
 registerDeployCommands(program);
 registerDbCommands(program);
 registerBasicAuthCommands(program);
+registerCiCommands(program);
 registerSystemCommands(program);
 
 await program.parseAsync(process.argv);

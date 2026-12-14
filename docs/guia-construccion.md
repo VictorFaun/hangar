@@ -267,13 +267,13 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M7 – Workflows reutilizables
 
-- [ ] `deploy-static.yml`: `build` true o false, aviso de build olvidado, verificación de `index.html`
-- [ ] `deploy-api.yml`: `npm ci`, tests y empaquetado sin `node_modules` ni `.env`
-- [ ] Tres jobs (`build`, `resolve`, `deploy`) e inputs de la especificación, sección 6
-- [ ] Uso de la llave protegida solo dentro del *environment* `production` de GitHub
-- [ ] `scripts/setup-github-repo.sh` y `hangar ci setup`, `hangar ci rotate-keys`
-- [ ] `release.yml`: paquete `.tar.gz`, `SHA256SUMS` y movimiento del tag `v1`
-- [ ] `actionlint` en `ci.yml`
+- [x] `deploy-static.yml`: `build` true o false, aviso de build olvidado, verificación de `index.html`
+- [x] `deploy-api.yml`: `npm ci`, tests y empaquetado sin `node_modules` ni `.env`
+- [x] Tres jobs (`build`, `resolve`, `deploy`) e inputs de la especificación, sección 6
+- [x] Uso de la llave protegida solo dentro del *environment* `production` de GitHub
+- [x] `scripts/setup-github-repo.sh` y `hangar ci setup`, `hangar ci rotate-keys`
+- [x] `release.yml`: paquete `.tar.gz`, `SHA256SUMS` y movimiento del tag `v1`
+- [x] `actionlint` en `ci.yml`
 
 **Listo cuando:** `actionlint` pasa, y los pasos de empaquetado y envío de cada workflow, ejecutados localmente contra la VM con el mismo comando `ssh`, despliegan los ejemplos. La ejecución real en GitHub se valida en M9.
 

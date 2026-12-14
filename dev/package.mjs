@@ -1,0 +1,65 @@
+// Arma el paquete de release (especificación 13): dist/releases/hangar-<versión>.tar.gz y SHA256SUMS.
+// Requiere `npm run build` antes (con la misma HANGAR_BUILD_VERSION). Funciona en Windows, macOS y Linux:
+// los permisos del paquete se fijan aquí y no dependen del sistema donde se arma.
+import { createHash } from 'node:crypto';
+import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { create } from 'tar';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+const version = process.env.HANGAR_BUILD_VERSION ?? pkg.version;
+if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`versión inválida: ${version}`);
+
+const built = (await readFile(path.join(root, 'dist', 'VERSION'), 'utf8').catch(() => '')).trim();
+if (built !== version) {
+  console.error(`dist/ tiene la versión "${built || 'ninguna'}" y se pide ${version}: corre antes npm run build (con HANGAR_BUILD_VERSION=${version}).`);
+  process.exit(1);
+}
+
+const name = `hangar-${version}`;
+const outDir = path.join(root, 'dist', 'releases');
+const stage = path.join(outDir, name);
+await rm(stage, { recursive: true, force: true });
+await mkdir(path.join(stage, 'bin'), { recursive: true });
+
+for (const f of ['hangar.js', 'ci-gate.js', 'package.json']) await cp(path.join(root, 'dist', f), path.join(stage, 'bin', f));
+for (const f of ['hangar', 'ci-gate']) await cp(path.join(root, 'installer', 'bin', f), path.join(stage, 'bin', f));
+for (const item of ['templates', 'schema', 'installer', 'migrations', 'CHANGELOG.md', 'LICENSE']) {
+  const src = path.join(root, item);
+  if (await stat(src).catch(() => null)) await cp(src, path.join(stage, item), { recursive: true });
+}
+await writeFile(path.join(stage, 'VERSION'), `${version}\n`);
+
+/** Ejecutables: los scripts de Bash, los lanzadores de bin/ y lo que no tiene extensión en installer/bin. */
+function isExecutable(p) {
+  const rel = p.replace(/^[^/]+\//, '');
+  return rel.endsWith('.sh') || /^(installer\/)?bin\/(hangar|ci-gate)$/.test(rel);
+}
+
+const MTIME = new Date('2000-01-01T00:00:00Z');
+const tarball = path.join(outDir, `${name}.tar.gz`);
+await create(
+  {
+    gzip: { level: 9 },
+    cwd: outDir,
+    file: tarball,
+    portable: true,
+    mtime: MTIME,
+    onWriteEntry: (entry) => {
+      entry.path = entry.path.replaceAll('\\', '/');
+      if (entry.type === 'Directory') entry.mode = 0o755;
+      else entry.mode = isExecutable(entry.path) ? 0o755 : 0o644;
+      entry.mtime = MTIME;
+      entry.uid = 0;
+      entry.gid = 0;
+    },
+  },
+  [name],
+);
+
+const sum = createHash('sha256').update(await readFile(tarball)).digest('hex');
+await writeFile(path.join(outDir, 'SHA256SUMS'), `${sum}  ${name}.tar.gz\n`);
+await rm(stage, { recursive: true, force: true });
+console.log(`Paquete: dist/release/${name}.tar.gz\nsha256: ${sum}`);

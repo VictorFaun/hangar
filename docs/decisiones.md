@@ -316,3 +316,60 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el criterio de M6 prueba una subida de 150 MB en `/api/archivos`, pero el registro de ejemplo tenía 50m.
 - Decisión: `demo-api@qa` usa `max_body_size: 200m` en `/api/archivos`. El resto de las rutas queda con el valor por defecto y responde 413.
 - Alternativas descartadas: subir el límite de todo el server (la prueba dejaría de mostrar el límite por ruta).
+
+## D-045 – Prefijo de secrets con guiones
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: la especificación arma los secrets como `<SERVIDOR>_HOST` con `server` en mayúsculas, pero GitHub no acepta guiones en los nombres de secrets y un servidor puede llamarse `vps-1`.
+- Decisión: el prefijo es el nombre del servidor en mayúsculas con todo lo que no sea letra, número o `_` cambiado por `_` (`vps-1` → `VPS_1_HOST`). El input `server` del workflow es ese prefijo en minúsculas (`server: vps_1`). `hangar ci setup` muestra el valor exacto. Para nombres sin guiones es igual a lo que dice la especificación.
+- Alternativas descartadas: agregar ya el input `secret_prefix` (la especificación lo reserva para cuando falle lo de mayúsculas) y prohibir guiones en el nombre del servidor (rompería configuraciones válidas).
+
+## D-046 – Detalles de los workflows reutilizables
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: la especificación define los tres jobs y los inputs, pero no cómo se pasan los datos, la concurrencia ni qué pasa sin destinos.
+- Decisión:
+  - `resolve` corre en paralelo con `build` y usa siempre la llave standard. `deploy` espera a los dos.
+  - Los inputs y secrets llegan a los scripts solo por variables de entorno, nunca interpolados (evita inyección de comandos). Una prueba lo verifica.
+  - SSH con `StrictHostKeyChecking=yes` y el known_hosts del secret. Si el puerto no es 22, `ci setup` da la línea `[host]:puerto`.
+  - `concurrency` en el job `deploy` por servidor, app, componente y entornos, sin cancelar el que está en curso.
+  - El paquete se pasa entre jobs como artefacto con 1 día de retención.
+  - Sin entorno destino (código 3), el workflow termina en rojo con un mensaje claro.
+  - El resultado `HANGAR_RESULT` se muestra en el resumen del job.
+  - `resolve` y `deploy` son idénticos en los dos workflows, y una prueba lo verifica.
+- Alternativas descartadas: una acción compuesta compartida (un workflow reutilizable no puede usar con certeza la misma versión de una acción local del repo hangar) y terminar en verde sin destinos (ocultaría errores de configuración).
+
+## D-047 – `setup-github-repo.sh`: qué secrets carga
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: HOST, PORT, KNOWN_HOSTS y DEPLOY_KEY pueden ser secrets de organización. Además, los revisores obligatorios de un environment requieren plan pagado en repos privados.
+- Decisión: el script siempre crea los environments `production` y `auto`, y carga cada secret solo si recibe su valor (`--host`, `--port`, `--known-hosts-file`, `--key-file`, `--protected-key-file`). Los valores entran por stdin a `gh secret set`. Al final lista lo que no cargó. Si GitHub no permite revisores, crea `production` sin ellos y avisa claramente que prod se desplegará sin aprobación. Tiene `--dry-run`.
+- Alternativas descartadas: pedir los valores de forma interactiva (no sirve para automatizar) y fallar sin revisores (dejaría el repo a medio configurar).
+
+## D-048 – `hangar ci rotate-keys`
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: hacía falta definir si la llave anterior sigue sirviendo durante un tiempo.
+- Decisión: la llave anterior se reemplaza en el acto (si se rota es porque pudo filtrarse). Los deploys en curso terminan y los siguientes necesitan el secret nuevo. Exige `--yes` o confirmación interactiva, acepta `--scope standard|protected` y tiene `--dry-run`. El par se genera en `/var/lib/hangar/tmp` y se borra. La privada solo aparece en la salida, una vez.
+- Alternativas descartadas: un período con las dos llaves válidas (deja abierta una llave posiblemente filtrada).
+
+## D-049 – Paquete de release reproducible
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: `release.yml` debe publicar `hangar-<versión>.tar.gz` y `SHA256SUMS`, y mover `v1`.
+- Decisión: `npm run package` (`dev/package.mjs`) arma el paquete en `dist/releases/` con la estructura que espera `installer/lib/tool.sh`: `bin/`, `templates/`, `schema/`, `installer/`, `migrations/`, `CHANGELOG.md` y `VERSION`. Los permisos, el dueño (0:0) y la fecha son fijos, así el checksum no depende del sistema donde se arma. `release.yml` corre lint y pruebas, publica con las notas del CHANGELOG y mueve `vX` solo si el tag es la versión estable más alta de esa mayor. Las versiones con sufijo (`-rc.1`) salen como prerelease y no mueven el tag.
+- Alternativas descartadas: `tar` del sistema (en Windows no fija permisos) y mover siempre `v1` (un parche de una versión vieja haría retroceder a todos los proyectos).
+
+## D-050 – Pruebas de los workflows
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: el criterio de M7 pide ejecutar localmente los pasos de empaquetado y envío.
+- Decisión: las pruebas leen los scripts `run:` directamente del YAML y los ejecutan con el mismo shell que GitHub (`bash -eo pipefail`, Git Bash en Windows). Las pruebas unitarias usan `ssh` y `jq` falsos. La de M7 usa `ssh` real contra la VM con las llaves de `dev/keys`. Esto encontró un error: con `bash -e`, un `ssh` fallido cortaba el paso antes de mostrar el mensaje. Ahora esos pasos usan `set +e` explícito.
+- Alternativas descartadas: `act` (requiere Docker) y copiar los scripts a archivos aparte (se desincronizan del workflow).
+
+## D-051 – Ejemplo `demo-web`
+- Fecha: 2026-12-14
+- Hito: M7
+- Contexto: la guía pide un Angular mínimo que lea `config.json`.
+- Decisión: Angular 22, sin zone.js, un solo componente con signals que lee `assets/config.json` y llama a `apiUrl`. La salida es `dist/demo-web/browser`. En la VM se despliega como `demo-proyecto/web`. Incluye `package-lock.json` para `npm ci`.
+- Alternativas descartadas: Ionic (más pesado y sin nada adicional que probar del lado de Hangar).

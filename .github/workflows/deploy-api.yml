@@ -1,0 +1,200 @@
+# Workflow reutilizable de Hangar para APIs Node (plan 1.6, especificación 6).
+# Lo llama el workflow corto de cada proyecto con `uses: <org>/hangar/.github/workflows/deploy-api.yml@v1`.
+name: Hangar deploy API
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        description: Prefijo de los secrets (nombre del servidor)
+        type: string
+        required: true
+      app:
+        description: App o proyecto
+        type: string
+        required: true
+      component:
+        description: Componente, en proyectos
+        type: string
+        default: ""
+      environment:
+        description: Entorno destino manual (vacío = el que corresponde a la rama)
+        type: string
+        default: ""
+      working_directory:
+        description: Carpeta del proyecto dentro del repo
+        type: string
+        default: "."
+      node:
+        description: Versión de Node para instalar y probar
+        type: string
+        default: "24"
+      test_command:
+        description: Pruebas antes de desplegar
+        type: string
+        default: npm test --if-present
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Pruebas
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: bash -c "$TEST_COMMAND"
+      - name: Empaquetar (sin node_modules, .git ni .env)
+        run: |
+          set -euo pipefail
+          tar --exclude=node_modules --exclude=.git --exclude=.env --exclude='.env.*' \
+            -czf "$RUNNER_TEMP/hangar-package.tar.gz" .
+          size=$(du -h "$RUNNER_TEMP/hangar-package.tar.gz" | cut -f1)
+          echo "Paquete: $size"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hangar-package
+          path: ${{ runner.temp }}/hangar-package.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      github_environment: ${{ steps.resolve.outputs.github_environment }}
+      environments: ${{ steps.resolve.outputs.environments }}
+      protected: ${{ steps.resolve.outputs.protected }}
+    steps:
+      - name: Preparar SSH
+        env:
+          PREFIX: ${{ inputs.server }}
+          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
+          KNOWN_HOSTS: ${{ secrets[format('{0}_KNOWN_HOSTS', inputs.server)] }}
+          KEY: ${{ secrets[format('{0}_DEPLOY_KEY', inputs.server)] }}
+        run: |
+          set -euo pipefail
+          for name in HOST KNOWN_HOSTS KEY; do
+            if [[ -z "${!name}" ]]; then
+              secret="${PREFIX^^}_${name/KEY/DEPLOY_KEY}"
+              echo "::error::Falta el secret $secret. Corre 'hangar ci setup' en el servidor para ver qué crear."
+              exit 1
+            fi
+          done
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/hangar_key && chmod 600 ~/.ssh/hangar_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/hangar_known_hosts
+      - name: Resolver destinos con ci-gate
+        id: resolve
+        env:
+          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
+          PORT: ${{ secrets[format('{0}_PORT', inputs.server)] }}
+          APP: ${{ inputs.app }}
+          COMPONENT: ${{ inputs.component }}
+          TARGET_ENV: ${{ inputs.environment }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # GitHub corre los pasos con bash -e: se desactiva para mostrar el error de ci-gate.
+          set +e -uo pipefail
+          unit="$APP${COMPONENT:+/$COMPONENT}"
+          request="resolve $unit $BRANCH${TARGET_ENV:+ $TARGET_ENV}"
+          echo "ci-gate: $request"
+          out=$(ssh -i ~/.ssh/hangar_key -p "${PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "deploy@$HOST" "$request" </dev/null)
+          code=$?
+          echo "$out"
+          case $code in
+            0) ;;
+            3) echo "::error::Ningún entorno de $unit despliega desde la rama $BRANCH. Revisa 'branch' en el registro o lanza el workflow con un entorno."; exit 3 ;;
+            2) echo "::error::Pedido inválido (app, componente, rama o entorno)."; exit 2 ;;
+            4) echo "::error::Prohibido: revisa que el repo del registro sea ${GITHUB_REPOSITORY}."; exit 4 ;;
+            *) echo "::error::ci-gate respondió con el código $code."; exit "$code" ;;
+          esac
+          {
+            echo "github_environment=$(jq -r .github_environment <<<"$out")"
+            echo "environments=$(jq -r .environments <<<"$out")"
+            echo "protected=$(jq -r .protected <<<"$out")"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [build, resolve]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.resolve.outputs.github_environment }}
+    concurrency:
+      group: hangar-${{ inputs.server }}-${{ inputs.app }}-${{ inputs.component }}-${{ needs.resolve.outputs.environments }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hangar-package
+          path: ${{ runner.temp }}
+      - name: Preparar SSH
+        env:
+          PREFIX: ${{ inputs.server }}
+          KNOWN_HOSTS: ${{ secrets[format('{0}_KNOWN_HOSTS', inputs.server)] }}
+          KEY_STANDARD: ${{ secrets[format('{0}_DEPLOY_KEY', inputs.server)] }}
+          KEY_PROTECTED: ${{ secrets[format('{0}_DEPLOY_KEY_PROTECTED', inputs.server)] }}
+          PROTECTED: ${{ needs.resolve.outputs.protected }}
+        run: |
+          set -euo pipefail
+          key=$KEY_STANDARD
+          if [[ $PROTECTED == true ]]; then
+            if [[ -z $KEY_PROTECTED ]]; then
+              echo "::error::Falta el secret ${PREFIX^^}_DEPLOY_KEY_PROTECTED en el environment production de este repo."
+              exit 1
+            fi
+            key=$KEY_PROTECTED
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$key" > ~/.ssh/hangar_key && chmod 600 ~/.ssh/hangar_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/hangar_known_hosts
+      - name: Enviar a ci-gate
+        env:
+          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
+          PORT: ${{ secrets[format('{0}_PORT', inputs.server)] }}
+          APP: ${{ inputs.app }}
+          COMPONENT: ${{ inputs.component }}
+          TARGET_ENV: ${{ inputs.environment }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          # GitHub corre los pasos con bash -e: se desactiva para mostrar el error de ci-gate.
+          set +e -uo pipefail
+          unit="$APP${COMPONENT:+/$COMPONENT}"
+          request="deploy $unit $COMMIT $BRANCH $REPO${TARGET_ENV:+ $TARGET_ENV}"
+          echo "ci-gate: $request"
+          ssh -i ~/.ssh/hangar_key -p "${PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "deploy@$HOST" "$request" \
+            < "$RUNNER_TEMP/hangar-package.tar.gz" | tee "$RUNNER_TEMP/hangar-out.txt"
+          code=${PIPESTATUS[0]}
+          result=$(grep '^HANGAR_RESULT ' "$RUNNER_TEMP/hangar-out.txt" | tail -n 1 | cut -d' ' -f2- || true)
+          if [[ -n $result ]]; then
+            {
+              echo "### Hangar: $unit"
+              echo
+              echo '```json'
+              jq . <<<"$result" 2>/dev/null || echo "$result"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case $code in
+            0) echo "Deploy listo." ;;
+            4) echo "::error::Prohibido: llave sin alcance para el entorno o repo distinto al del registro." ;;
+            5) echo "::error::El healthcheck falló: se volvió a la versión anterior." ;;
+            6) echo "::error::La migración falló: la versión activa sigue funcionando." ;;
+            7) echo "::error::El entorno está bloqueado por otro deploy hace más de 10 minutos." ;;
+            *) echo "::error::ci-gate respondió con el código $code." ;;
+          esac
+          exit "$code"

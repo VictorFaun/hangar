@@ -242,6 +242,8 @@ export interface Paths {
   // Usuarios
   appsHome: string;
   deployHome: string;
+  deployAuthorizedKeys: string;
+  sshHostKey: string;
 }
 
 /**
@@ -330,6 +332,8 @@ export function createPaths(root = '/'): Paths {
 
     appsHome: join('home/apps'),
     deployHome: join('home/deploy'),
+    deployAuthorizedKeys: join('home/deploy/.ssh/authorized_keys'),
+    sshHostKey: join('etc/ssh/ssh_host_ed25519_key.pub'),
   };
 }
 

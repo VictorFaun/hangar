@@ -1,0 +1,80 @@
+# Publica una versión de hangar (especificación 13): al crear un tag vX.Y.Z arma
+# hangar-X.Y.Z.tar.gz y SHA256SUMS, los sube a GitHub Releases y mueve el tag vX
+# (los proyectos usan @v1 y reciben las correcciones sin editar nada).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: npm ci
+      - name: Versión del tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag inválido: $TAG"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "major=v${version%%.*}"
+            if [[ $version == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
+          } >> "$GITHUB_OUTPUT"
+      - name: Lint y pruebas
+        run: npm run lint && npm test
+        env:
+          HANGAR_LINT_STRICT: "1"
+      - name: Build y paquete
+        env:
+          HANGAR_BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: npm run build && npm run package
+      - name: Publicar en GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          notes=$(awk -v v="$VERSION" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+          flags=()
+          if [[ $PRERELEASE == true ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "dist/releases/hangar-$VERSION.tar.gz" dist/releases/SHA256SUMS \
+            --title "hangar $VERSION" --notes "${notes:-Versión $VERSION}" "${flags[@]}"
+      - name: Mover el tag de la versión mayor
+        if: ${{ steps.version.outputs.prerelease == 'false' }}
+        env:
+          MAJOR: ${{ steps.version.outputs.major }}
+        run: |
+          set -euo pipefail
+          # Solo si es la versión estable más alta de esa mayor (un parche viejo no hace retroceder vX).
+          latest=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [[ $latest != "$GITHUB_REF_NAME" ]]; then
+            echo "$MAJOR se queda en $latest (más nueva que $GITHUB_REF_NAME)"
+            exit 0
+          fi
+          git tag -f "$MAJOR" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$MAJOR"

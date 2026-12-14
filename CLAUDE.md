@@ -32,8 +32,8 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 ## Estado actual
 
-- Hito en curso: **M7 – Workflows reutilizables**
-- Hitos terminados: M0, M1. M2 a M6 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m6) (Multipass no estaba instalado). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
+- Hito en curso: **M8 – Operación y mantenimiento**
+- Hitos terminados: M0, M1. M2 a M7 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m7) (Multipass no estaba instalado). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 
 Al cerrar un hito: marca sus tareas con `[x]` en `docs/guia-construccion.md`, actualiza esta sección y haz commit.
 
@@ -98,5 +98,6 @@ Se completan a medida que existan:
 - `npm test`: pruebas unitarias
 - `npm run test:integration`: pruebas contra la VM
 - `npm run build`: empaqueta `hangar` y `ci-gate` en `dist/`
+- `npm run package`: arma `dist/releases/hangar-<versión>.tar.gz` y `SHA256SUMS` (después de `build`)
 - `npm run lint`: ESLint, ShellCheck y actionlint
 - `npm run vm -- up | install | snapshot | restore | destroy | ssh | exec <comando>`: VM de pruebas con Multipass
