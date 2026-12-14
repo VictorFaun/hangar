@@ -134,3 +134,87 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: `/var/backups/hangar` es de root (700), pero el deploy corre como `apps` y debe tomar el snapshot previo a migrar.
 - Decisión: `/var/backups/hangar` y las carpetas de unidad y entorno quedan `root:hangar` 750; `daily/`, `weekly/` y `env/` en `root` 700; `snapshots/` en `apps:apps` 700. `apps` ya tiene acceso a esas bases por su `.env`, así que no gana acceso nuevo.
 - Alternativas descartadas: una regla de sudoers para que `apps` haga dumps como root (más superficie).
+
+## D-019 – Permisos de las carpetas de entornos
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: la especificación fija `apps:apps 750` para el entorno y lectura de `www-data` en webs, pero no las carpetas intermedias (`/srv/apps/<app>`, `/srv/apps/<proyecto>/<entorno>`) ni `shared/`.
+- Decisión: carpetas intermedias `apps:apps 711` (Nginx las atraviesa sin poder listarlas); entorno y `releases/` en `apps:apps 750` para APIs y `apps:www-data 750` para webs; `shared/` y `logs/` siempre `apps:apps 750`, también en webs.
+- Alternativas descartadas: 755 en las intermedias (permite listar apps y entornos a cualquier usuario).
+
+## D-020 – Certificado sin cortar el sitio
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el paso "vhost solo HTTP → certificado → vhost HTTPS" del plan corta HTTPS si el entorno ya tenía un vhost completo (por ejemplo al agregar un alias) o si un vhost antiguo sirve hoy el dominio.
+- Decisión: si ya hay un certificado que cubre todos los dominios (propio, el guardado en `state.json` o uno de `/etc/letsencrypt/live`), se escribe directamente el vhost final. Si hay que emitir y existe un certificado anterior propio, el paso intermedio mantiene el HTTPS con ese certificado. Si hay que emitir y un vhost antiguo (no de hangar) sirve el dominio, `apply` se detiene y explica cómo seguir. La verificación de DNS se hace solo cuando hay que emitir.
+- Alternativas descartadas: cortar HTTPS unos segundos (va contra "no cortar el servicio").
+
+## D-021 – Vhosts antiguos al migrar
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el plan (1.8) dice que `apply` reemplaza el vhost antiguo y lo guarda en `legacy/`, sin decir cómo se reconoce.
+- Decisión: se revisan las entradas de `sites-enabled` que no empiezan con `hangar-`; si alguna tiene en `server_name` un dominio o alias del entorno, se copia a `/var/lib/hangar/legacy/<archivo>` y se quita de `sites-enabled` en la misma transacción que activa el vhost nuevo (con `nginx -t` y restauración si falla). Si el archivo también sirve otros dominios, `apply` se detiene y pide separarlo, para no dejar sin servicio a otra app.
+- Alternativas descartadas: editar el archivo antiguo para quitar solo un dominio (frágil).
+
+## D-022 – Zonas `limit_req` que siguen en uso
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: `conf.d/hangar.conf` se arma con las zonas del registro. Si se quita un `rate_limit` del YAML y se aplica otra app, el vhost viejo seguiría usando una zona inexistente y `nginx -t` fallaría.
+- Decisión: además de las zonas del registro, se conservan las que aún usa algún `hangar-*.conf`, con su tasa anterior, hasta que ese vhost se reaplique.
+- Alternativas descartadas: regenerar todos los vhosts en cada `apply` (toca apps que no se pidieron).
+
+## D-023 – Contraseñas de MySQL y bases adoptadas
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el `.env` conserva `DB_PASSWORD` entre applies, pero puede faltar mientras los usuarios MySQL existen (por ejemplo, un `.env` borrado a mano).
+- Decisión: si el `.env` (o `.env.migrate`) no tiene contraseña para la base actual, se genera una y se fija con `ALTER USER`. `state.json` guarda la base (`database`) y si ya existía la primera vez que hangar la vio (`db_adopted`); una base adoptada nunca se borra, aunque se eliminen el entorno o la app (sí sus usuarios).
+- Alternativas descartadas: detectar la adopción en cada apply (después del primero, la base siempre "existe").
+
+## D-024 – `env add`: valores que no se copian
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el plan dice que `env add --from` copia la configuración; no dice qué pasa con lo que debe ser único ni con `--from` ausente.
+- Decisión: sin `--from` se copia `prod` (o el primer entorno). No se copian `domain`, `domains`, `aliases`, `port`, `protected`, `branch`, `deploy` ni `database`. El dominio se deduce cambiando el prefijo del entorno (`qa-api.x` → `demo-api.x`, `qa.x` → `demo.x`; desde prod se antepone `<entorno>-` o `<entorno>.`); si no se puede, se exige `--domain`. La base se deduce cambiando el sufijo (`tienda_qa` → `tienda_demo`). El entorno nuevo queda `deploy: manual` salvo `--branch`. `env add` también corre `apply --no-nginx` para crear el `.env` con las claves del origen sin valor; el vhost se crea con `hangar apply`. `--copy-data` se agrega en M5, con `db clone`.
+- Alternativas descartadas: copiar el bloque completo (dominios y bases repetidos, que la validación rechaza).
+
+## D-025 – Borrar entornos y apps
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: "respalda y elimina" no dice dónde quedan los respaldos ni qué pasa con el certificado o los que no se pueden borrar.
+- Decisión: antes de borrar se hace un dump a `/var/backups/hangar/<unidad>/<entorno>/removed-<fecha>.sql.gz` y una copia cifrada del `.env`; si el dump falla no se borra nada. Los respaldos se conservan. Se borran vhost (transacción con `nginx -t`), proceso PM2, certificado propio (no uno reutilizado de otra instalación), usuarios MySQL, base (salvo adoptada), `htpasswd`, carpetas y estado. `env remove` exige que quede al menos un entorno; para borrar todo está `remove`, que siempre exige `--confirm <app>` (o escribir el nombre).
+- Alternativas descartadas: borrar también los respaldos (se pierde la única copia).
+
+## D-026 – Pausar una API servida bajo la web
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: con `routing: same-domain` la API no tiene vhost propio; pausarla sola dejaría a Nginx respondiendo 502.
+- Decisión: al pausar se reescribe el vhost de la web y la ruta de la API responde 503 con un JSON `{"error":"en mantenimiento"}` y `Retry-After`. `enabled: false` en el registro equivale a una pausa permanente. `apply` respeta la pausa.
+- Alternativas descartadas: pausar siempre el proyecto completo.
+
+## D-027 – `project merge` y `split`
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el plan pide mover carpetas y renombrar procesos sin perder releases ni datos, sin más detalle.
+- Decisión: `merge` exige que las apps tengan los mismos entornos; cada app pasa a un componente llamado `api` o `web` según su tipo (o el que se indique con `--component app=nombre`), con sus `defaults` como campos del componente y sus dominios en `domains`. `split` crea una app `<proyecto>-<componente>` por componente, con dominios, referencias (`${api.url}`) y `cors_origins: auto` ya resueltos; exige dominio propio en las APIs same-domain. En ambos: la carpeta se mueve con `rename` y queda un enlace temporal en la ruta antigua; los respaldos y `htpasswd` se mueven; `state.json` se renombra conservando puerto, releases e historial; el certificado se reutiliza (`cert_name`, `cert_owned`). Cada API se borra de PM2 y arranca con el nombre y la carpeta nuevos (corte de uno o dos segundos, por tener que liberar el puerto); el vhost antiguo se quita en la misma transacción en que entra el nuevo. Las bases no cambian. Para que los enlaces `current` sobrevivan al cambio de carpeta, en M4 apuntan a `releases/<release>` de forma relativa.
+- Alternativas descartadas: un puerto temporal para la API durante el cambio (más pasos para ganar uno o dos segundos en una operación poco frecuente).
+
+## D-028 – `apply` interactivo y `vars edit`
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el plan dice que `apply` muestra el diff antes de aplicar, y que `vars edit` abre el archivo en el editor.
+- Decisión: con terminal, `apply` primero calcula los cambios en modo `--dry-run`, los muestra y pide confirmación; `--yes`, `--json` o sin terminal aplica directo (no es destructivo). `vars edit` abre solo el bloque de variables propias en un archivo temporal 600 dentro de una carpeta 700 en `/var/lib/hangar/tmp`, valida cada línea al guardar y lo borra siempre. El editor es `$VISUAL`, `$EDITOR` o `nano`, sin pasar por un shell.
+- Alternativas descartadas: editar el `.env` completo (se podría romper el bloque generado).
+
+## D-029 – Dumps de MySQL por el ejecutor de comandos
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: el dump necesita una tubería `mysqldump | gzip` hacia un archivo.
+- Decisión: se ejecuta `bash -c` con un script fijo y los datos (archivo, credenciales, base) como argumentos posicionales, con `pipefail`, `umask 077` y escritura a `.partial` + `mv`. Así pasa por el mismo ejecutor que el resto (y se puede probar), sin armar un string de shell con datos.
+- Alternativas descartadas: tuberías de Node con execa directo (fuera del ejecutor común y sin pruebas).
+
+## D-030 – Candado de entorno reentrante
+- Fecha: 2026-12-14
+- Hito: M3
+- Contexto: `project merge` toma los candados de los entornos y dentro llama a `apply`, que también los toma.
+- Decisión: `withEnvLock` es reentrante dentro del mismo proceso (recuerda los candados que ya tiene); entre procesos sigue bloqueando igual.
+- Alternativas descartadas: pasar un indicador "ya tengo el candado" por todas las funciones.

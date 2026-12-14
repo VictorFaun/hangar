@@ -7,7 +7,7 @@ import path from 'node:path';
 import { readText } from './fsx';
 import type { Sys } from './sys';
 
-const eta = new Eta({ autoEscape: false, autoTrim: [false, 'nl'], useWith: false });
+const eta = new Eta({ autoEscape: false, autoTrim: false, useWith: false });
 
 export function factoryTemplatesDir(sys: Sys): string {
   return path.join(sys.packageDir, 'templates');

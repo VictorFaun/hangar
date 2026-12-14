@@ -30,7 +30,7 @@ describe.skipIf(!hasMultipass)('M2: install.sh --fresh', () => {
     );
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('/etc/hangar/secrets 711 root:root');
-    expect(r.out).toContain('/var/lib/hangar 770 root:hangar');
+    expect(r.out).toContain('/var/lib/hangar 2770 root:hangar');
     expect(r.out).toContain('/var/lib/hangar/state.json 660 root:hangar');
     expect(r.out).toMatch(/uid=\d+\(apps\).*hangar/);
     expect(r.out).toMatch(/uid=\d+\(deploy\).*hangar/);

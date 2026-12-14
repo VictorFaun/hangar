@@ -226,12 +226,12 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M3 – Provisión de apps y entornos
 
-- [ ] `hangar apply` completo (1.3): carpetas, bases y usuarios, `.env` y `.env.migrate`, vhost HTTP, certificado, vhost HTTPS, registro en PM2
-- [ ] `--dry-run` y diff antes de aplicar
-- [ ] `hangar env add`, `env remove`, `pause`, `resume`, `remove`
-- [ ] `hangar vars` con valores ocultos y copia cifrada antes de cada cambio
-- [ ] `hangar project merge` y `split`
-- [ ] `state.json`, `audit.log` y commit automático en `/etc/hangar`
+- [x] `hangar apply` completo (1.3): carpetas, bases y usuarios, `.env` y `.env.migrate`, vhost HTTP, certificado, vhost HTTPS, registro en PM2
+- [x] `--dry-run` y diff antes de aplicar
+- [x] `hangar env add`, `env remove`, `pause`, `resume`, `remove`
+- [x] `hangar vars` con valores ocultos y copia cifrada antes de cada cambio
+- [x] `hangar project merge` y `split`
+- [x] `state.json`, `audit.log` y commit automático en `/etc/hangar`
 
 **Listo cuando:** en la VM se crean y se borran los ejemplos (app sola, web sola y proyecto) sin dejar restos, y `apply` repetido no cambia nada.
 
