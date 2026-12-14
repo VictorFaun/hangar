@@ -40,7 +40,7 @@ export interface VhostModel {
   /** Headers que se repiten en cada location que agrega los suyos. */
   headerLines: string[];
   locations: LocationBlock[];
-  /** Ruta del snippet propio (`nginx.extra`) si existe. */
+  /** Copia activa del snippet propio (`nginx.extra`), en /etc/hangar/snippets/extra/<vhost>.conf. */
   extraInclude?: string;
   root?: string;
   port?: number;
@@ -269,7 +269,7 @@ export function buildVhostModel(sys: Sys, input: VhostInput): VhostModel {
     serverLines,
     headerLines: headers,
     locations,
-    ...(u.nginx.extra ? { extraInclude: `/etc/hangar/nginx/${u.nginx.extra}` } : {}),
+    ...(u.nginx.extra ? { extraInclude: `/etc/hangar/snippets/extra/${u.vhost}.conf` } : {}),
     ...(u.type === 'static' ? { root } : {}),
     ...(input.port !== undefined ? { port: input.port } : {}),
   };
@@ -293,4 +293,9 @@ export async function renderVhost(sys: Sys, input: VhostInput): Promise<string> 
     else parts.push(await render(sys, model.type === 'api' ? 'nginx/api.conf' : 'nginx/static.conf', model));
   }
   return parts.join('\n');
+}
+
+/** Copia activa del snippet propio de un entorno. */
+export function extraSnippetFile(sys: Sys, vhost: string): string {
+  return path.join(sys.paths.activeSnippetsDir, 'extra', `${vhost}.conf`);
 }

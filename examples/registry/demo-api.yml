@@ -20,7 +20,7 @@ environments:
     nginx:
       locations:
         /api/archivos:
-          max_body_size: 50m
+          max_body_size: 200m
   demo:
     domain: demo-demo-api.{{ip}}.sslip.io
     deploy: manual

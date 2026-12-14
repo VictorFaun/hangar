@@ -18,7 +18,7 @@ import { withEnvLock } from '../lock';
 import { dbAppUser, dbMigUser, formatRef, type Ref } from '../naming';
 import { applyNginxChanges, type NginxChange } from '../nginx/apply';
 import { limitZones, renderGlobalConf, type LimitZone } from '../nginx/global';
-import { renderVhost, type MountTarget } from '../nginx/vhost';
+import { extraSnippetFile, renderVhost, type MountTarget } from '../nginx/vhost';
 import { ensureDatabase, setUserPassword } from '../mysql';
 import { APPS_USER, pm2List, startOrReload, writeEcosystem } from '../pm2';
 import { allocatePort, readState, unitState, updateState, type State } from '../state';
@@ -270,6 +270,20 @@ async function ensureHtpasswd(sys: Sys, u: ResolvedEnv): Promise<boolean> {
   return changed;
 }
 
+/**
+ * Snippet propio (`nginx.extra`): se copia a /etc/hangar/snippets/extra/<vhost>.conf dentro de la
+ * misma transacción que el vhost. Si tiene un error, `nginx -t` falla y se restaura la copia anterior,
+ * así un snippet roto nunca queda activo.
+ */
+export async function extraChanges(sys: Sys, u: ResolvedEnv): Promise<NginxChange[]> {
+  const active = extraSnippetFile(sys, u.vhost);
+  if (!u.nginx.extra) return (await exists(active)) ? [{ kind: 'file', file: active, content: null }] : [];
+  const src = sys.paths.userNginxFile(u.nginx.extra);
+  const content = await readText(src);
+  if (content === undefined) throw new HangarError(`${u.ref}: no existe el snippet ${src} (nginx.extra)`);
+  return [{ kind: 'file', file: active, content }];
+}
+
 function vhostChanges(sys: Sys, vhost: string, content: string): NginxChange[] {
   return [
     { kind: 'file', file: sys.paths.vhostFile(vhost), content },
@@ -304,6 +318,7 @@ async function applyNginx(
   const base = { unit: u, paused: ctx.paused, mounts, ...(port !== undefined ? { port } : {}) };
   const global: NginxChange = { kind: 'file', file: sys.paths.nginxGlobalConf, content: ctx.globalConf };
   let changed = await ensureHtpasswd(sys, u);
+  const extra = await extraChanges(sys, u);
 
   const legacySites = await findLegacySites(sys, domains);
   let cert = await existingCertificate(sys, req, ctx.reuseCert);
@@ -328,7 +343,7 @@ async function applyNginx(
       // al agregar un alias), se mantiene el HTTPS con ese certificado para no cortar el sitio.
       const previous = (await exists(certPaths(sys, mode, u.vhost).fullchain)) ? certPaths(sys, mode, u.vhost) : undefined;
       const step1 = await renderVhost(sys, { ...base, httpOnly: previous === undefined, ...(previous ? { cert: previous } : {}) });
-      changed = (await applyNginxChanges(sys, [global, ...vhostChanges(sys, u.vhost, step1)])) || changed;
+      changed = (await applyNginxChanges(sys, [global, ...extra, ...vhostChanges(sys, u.vhost, step1)])) || changed;
     }
   }
   if (!cert) {
@@ -344,7 +359,7 @@ async function applyNginx(
         { kind: 'file', file: sys.paths.vhostFile(ctx.replaces), content: null },
       ]
     : [];
-  changed = (await applyNginxChanges(sys, [global, ...takeover, ...replaced, ...vhostChanges(sys, u.vhost, full)])) || changed;
+  changed = (await applyNginxChanges(sys, [global, ...extra, ...takeover, ...replaced, ...vhostChanges(sys, u.vhost, full)])) || changed;
   return { cert: { name: cert.certName, action: cert.action }, legacy, changed };
 }
 

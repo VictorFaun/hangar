@@ -15,13 +15,13 @@ import { withEnvLock } from '../lock';
 import { assertName, RE, type Ref } from '../naming';
 import { databaseExists, dropDatabase, dumpDatabase } from '../mysql';
 import { applyNginxChanges, type NginxChange } from '../nginx/apply';
-import { renderVhost, type MountTarget } from '../nginx/vhost';
+import { extraSnippetFile, renderVhost, type MountTarget } from '../nginx/vhost';
 import { deleteProcess, pm2List, startOrReload, stopProcess, writeEcosystem } from '../pm2';
 import { deleteRegistry, modelWithRegistry, readRegistryDoc, validateRegistryText, writeRegistry } from '../registry';
 import { dropUnit, readState, unitState, updateState, type State } from '../state';
 import type { Sys } from '../sys';
 import { backupEnvFile, idOf, readEnvFile, setUserVar, userEntries, writeEnvFile } from '../vars';
-import { applyUnits, type ApplyReport } from './apply';
+import { applyUnits, extraChanges, type ApplyReport } from './apply';
 
 // ---------------------------------------------------------------------------
 // Confirmaciones (especificación 11)
@@ -71,7 +71,7 @@ export async function refreshVhost(sys: Sys, model: ConfigModel, u: ResolvedEnv,
   const port = us?.port;
   if (u.type === 'api' && !port) throw new HangarError(`${u.ref} no tiene puerto asignado: corre hangar apply ${u.ref}`);
   const content = await renderVhost(sys, { unit: u, cert: cert.paths, paused: isPaused(state, u), httpOnly: false, mounts, ...(port ? { port } : {}) });
-  return applyNginxChanges(sys, [{ kind: 'file', file: sys.paths.vhostFile(u.vhost), content }]);
+  return applyNginxChanges(sys, [...(await extraChanges(sys, u)), { kind: 'file', file: sys.paths.vhostFile(u.vhost), content }]);
 }
 
 /** Web que sirve una API montada (same-domain). */
@@ -216,6 +216,7 @@ export async function removeUnit(sys: Sys, model: ConfigModel, u: ResolvedEnv): 
   const changes: NginxChange[] = [
     { kind: 'link', link: sys.paths.vhostLink(u.vhost), target: null },
     { kind: 'file', file: sys.paths.vhostFile(u.vhost), content: null },
+    { kind: 'file', file: extraSnippetFile(sys, u.vhost), content: null },
   ];
   await applyNginxChanges(sys, changes);
 

@@ -32,8 +32,8 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 ## Estado actual
 
-- Hito en curso: **M6 – Nginx avanzado**
-- Hitos terminados: M0, M1. M2 a M5 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m5) (Multipass no estaba instalado). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
+- Hito en curso: **M7 – Workflows reutilizables**
+- Hitos terminados: M0, M1. M2 a M6 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m6) (Multipass no estaba instalado). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 
 Al cerrar un hito: marca sus tareas con `[x]` en `docs/guia-construccion.md`, actualiza esta sección y haz commit.
 

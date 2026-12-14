@@ -257,11 +257,11 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M6 – Nginx avanzado
 
-- [ ] Todas las opciones de la tabla de 1.4, por app, entorno y ruta (`locations`)
-- [ ] `nginx.extra` y `nginx.template` propios
-- [ ] `routing: same-domain` para proyectos
-- [ ] `noindex` y `basic_auth` en entornos que no son prod, con `hangar basic-auth set|remove`
-- [ ] Restauración automática si `nginx -t` falla
+- [x] Todas las opciones de la tabla de 1.4, por app, entorno y ruta (`locations`)
+- [x] `nginx.extra` y `nginx.template` propios
+- [x] `routing: same-domain` para proyectos
+- [x] `noindex` y `basic_auth` en entornos que no son prod, con `hangar basic-auth set|remove`
+- [x] Restauración automática si `nginx -t` falla
 
 **Listo cuando:** cada opción tiene una prueba de render y una de integración (por ejemplo, una subida de 150 MB pasa en `/api/archivos` y falla en otra ruta), y un snippet con error no deja Nginx caído.
 

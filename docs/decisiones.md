@@ -295,3 +295,24 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el plan pide `sanitize` obligatorio desde entornos protegidos y doble confirmación hacia ellos.
 - Decisión: escribir en un entorno protegido exige `--yes --confirm <app>` (o la pregunta y escribir el nombre). Desde un protegido sin `data.sanitize` se detiene salvo `--no-sanitize`. La anonimización corre en la release activa del destino o, si aún no tiene (`env add --copy-data`), en la del origen; si falla, la base destino se vacía para no dejar datos personales. Antes de restaurar o clonar se toma una copia del destino. `reset` (y `reset: daily|weekly` desde cron, que nunca toca entornos protegidos) vacía la base, aplica todas las migraciones de la release activa aunque tenga `auto: false` y corre `data.seed`.
 - Alternativas descartadas: dejar la base destino con datos sin anonimizar y solo avisar.
+
+## D-042 – Snippet `nginx.extra` con copia activa
+- Fecha: 2026-12-14
+- Hito: M6
+- Contexto: el plan pide que un snippet propio con errores no deje Nginx caído, pero si el vhost incluye directamente el archivo que edita el usuario, cualquier `nginx -t` posterior (de otra app) fallaría por ese archivo.
+- Decisión: el usuario edita `/etc/hangar/nginx/<archivo>` y `apply` lo copia a `/etc/hangar/snippets/extra/<vhost>.conf` dentro de la misma transacción del vhost. El vhost incluye solo la copia activa. Si `nginx -t` falla, se restauran la copia anterior y el vhost, y no se recarga. Si se quita `extra`, se borra la copia. Si el archivo no existe, `apply` se detiene antes de tocar Nginx.
+- Alternativas descartadas: incluir el archivo del usuario directamente (un error bloquea los cambios de todas las apps) y validar el snippet por separado (Nginx no permite probar un fragmento suelto).
+
+## D-043 – `basic-auth`: hash, contraseña y usuarios
+- Fecha: 2026-12-14
+- Hito: M6
+- Contexto: la especificación nombra `hangar basic-auth set|remove` sin definir el hash, cómo se entrega la contraseña ni el formato del usuario.
+- Decisión: el hash es SHA-512 crypt (`openssl passwd -6 -stdin`), con la contraseña por stdin y nunca en los argumentos. Mínimo 8 caracteres. Usuario `^[A-Za-z0-9._-]{1,64}$`. La CLI pide la contraseña sin mostrarla, la lee con `--password-stdin` o la genera con `--generate` (20 caracteres, se muestra una sola vez). También hay `basic-auth list`. El archivo `/etc/hangar/secrets/htpasswd/<vhost>` es root:www-data 640. No se recarga Nginx porque lee el archivo en cada petición. En un proyecto sin componente se aplica a cada vhost propio del entorno. Si el entorno no tiene `basic_auth`, se guarda el usuario con un aviso.
+- Alternativas descartadas: `htpasswd` de apache2-utils (otro paquete más), bcrypt (que Nginx lo valide depende de la versión de libcrypt del sistema) y la contraseña como argumento (queda en `ps` y en el historial).
+
+## D-044 – Subida grande del ejemplo
+- Fecha: 2026-12-14
+- Hito: M6
+- Contexto: el criterio de M6 prueba una subida de 150 MB en `/api/archivos`, pero el registro de ejemplo tenía 50m.
+- Decisión: `demo-api@qa` usa `max_body_size: 200m` en `/api/archivos`. El resto de las rutas queda con el valor por defecto y responde 413.
+- Alternativas descartadas: subir el límite de todo el server (la prueba dejaría de mostrar el límite por ruta).
