@@ -237,11 +237,11 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M4 – Releases y deploy
 
-- [ ] `ci-gate` con sus dos alcances (`standard` y `protected`), validación de repo, rama y entorno, y límite de tamaño
-- [ ] `hangar deploy`: extraer, reutilizar `node_modules`, symlink atómico, reload, healthcheck y rollback automático
-- [ ] Deploy de webs con `config.json` por entorno
-- [ ] `rollback`, `releases`, `promote` (incluido el orden API → web en proyectos)
-- [ ] Candado por entorno y limpieza según `keep_releases`
+- [x] `ci-gate` con sus dos alcances (`standard` y `protected`), validación de repo, rama y entorno, y límite de tamaño
+- [x] `hangar deploy`: extraer, reutilizar `node_modules`, symlink atómico, reload, healthcheck y rollback automático
+- [x] Deploy de webs con `config.json` por entorno
+- [x] `rollback`, `releases`, `promote` (incluido el orden API → web en proyectos)
+- [x] Candado por entorno y limpieza según `keep_releases`
 
 **Listo cuando:** desde tu PC, con `tar | ssh`, se despliegan los proyectos de ejemplo; un healthcheck que falla a propósito vuelve solo a la versión anterior; dos deploys simultáneos al mismo entorno no se pisan; y la llave `standard` no puede desplegar en `prod`.
 

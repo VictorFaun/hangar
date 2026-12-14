@@ -1,0 +1,20 @@
+name: demo-api
+type: api
+repo: mi-org/demo-api
+healthcheck: /health
+migrations:
+  tool: sql
+environments:
+  prod:
+    domain: demo-api.{{ip}}.sslip.io
+    branch: main
+    database: demo
+  qa:
+    domain: qa-demo-api.{{ip}}.sslip.io
+    branch: qa
+    database: demo_qa
+    keep_releases: 3
+    nginx:
+      locations:
+        /api/archivos:
+          max_body_size: 50m

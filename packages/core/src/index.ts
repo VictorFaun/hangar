@@ -31,3 +31,7 @@ export * from './provision/apply';
 export * from './provision/lifecycle';
 export * from './provision/vars';
 export * from './provision/project';
+export * from './deploy/extract';
+export * from './deploy/release';
+export * from './deploy/gate';
+export * from './asapps';

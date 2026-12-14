@@ -142,7 +142,7 @@ export function createSys(opts: SysOptions = {}): Sys {
     isRoot: opts.isRoot ?? isRootProcess(),
     packageDir: opts.packageDir ?? defaultPackageDir(),
     origin: opts.origin ?? 'cli',
-    actor: opts.actor ?? process.env.SUDO_USER ?? process.env.USER ?? process.env.LOGNAME ?? 'desconocido',
+    actor: opts.actor ?? process.env.HANGAR_ACTOR ?? process.env.SUDO_USER ?? process.env.USER ?? process.env.LOGNAME ?? 'desconocido',
     net: opts.net ?? realNet,
     sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };

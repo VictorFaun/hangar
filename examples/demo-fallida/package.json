@@ -1,0 +1,8 @@
+{
+  "name": "demo-fallida",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API de ejemplo cuyo /health falla a propósito, para probar el rollback automático.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" }
+}

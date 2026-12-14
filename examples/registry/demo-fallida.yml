@@ -1,0 +1,8 @@
+name: demo-fallida
+type: api
+repo: mi-org/demo-fallida
+healthcheck: /health
+environments:
+  qa:
+    domain: fallida.{{ip}}.sslip.io
+    branch: qa

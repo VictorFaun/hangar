@@ -1,0 +1,26 @@
+name: demo-proyecto
+base_domain: proyecto.{{ip}}.sslip.io
+components:
+  api:
+    type: api
+    repo: mi-org/demo-proyecto
+    healthcheck: /health
+    migrations:
+      tool: sql
+    nginx:
+      cors_origins: auto
+  web:
+    type: static
+    repo: mi-org/demo-proyecto
+    public_config:
+      apiUrl: ${api.url}
+environments:
+  prod:
+    branch: main
+    database: proyecto
+  qa:
+    branch: qa
+    database: proyecto_qa
+  demo:
+    deploy: manual
+    database: proyecto_demo

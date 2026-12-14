@@ -216,5 +216,54 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Fecha: 2026-12-14
 - Hito: M3
 - Contexto: `project merge` toma los candados de los entornos y dentro llama a `apply`, que también los toma.
-- Decisión: `withEnvLock` es reentrante dentro del mismo proceso (recuerda los candados que ya tiene); entre procesos sigue bloqueando igual.
+- Decisión: `withEnvLock` es reentrante dentro de una misma operación (recuerda con `AsyncLocalStorage` los candados de la cadena de llamadas en curso); dos operaciones concurrentes, del mismo proceso o de otro, se siguen esperando.
 - Alternativas descartadas: pasar un indicador "ya tengo el candado" por todas las funciones.
+
+## D-031 – ci-gate activa la release en el mismo proceso
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: el plan (1.6) dice que ci-gate llama a `hangar deploy` mediante una regla de sudoers; la especificación dice que el deploy completo corre como `apps` y no necesita root.
+- Decisión: ci-gate ya corre como `apps` y llama directamente a la misma función de `core` que usa `hangar deploy`. No hay una segunda regla de sudoers. `hangar deploy`, `rollback` y `promote` llamados como root se vuelven a ejecutar como `apps` con `runuser` (así las releases y PM2 son siempre de `apps`); el usuario original queda en la auditoría (`HANGAR_ACTOR`).
+- Alternativas descartadas: sudoers de `apps` a root para `hangar deploy` (más superficie, y el deploy no necesita root).
+
+## D-032 – Extracción de paquetes
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: la especificación pide rechazar rutas absolutas, `..`, enlaces que salgan de la release y dispositivos, sin decir cómo.
+- Decisión: hangar lee el `.tar.gz` entrada por entrada (librería `tar`, sin extraer con ella) y escribe cada una tras validarla: rutas relativas sin `..`, sin `\` ni unidades de Windows; enlaces simbólicos relativos que resuelven dentro de la release; enlaces duros solo a archivos ya extraídos de la release; nunca se escribe a través de un enlace del mismo paquete; cualquier otro tipo (dispositivos, FIFO) se rechaza. Archivos 644 (755 si eran ejecutables, sin setuid), carpetas 755. Límites: 500 MB comprimido, 4 GB descomprimido, 300.000 entradas. Un paquete vacío o que no es `.tar.gz` se rechaza. Ante cualquier rechazo la release a medias se borra y el código es 2.
+- Alternativas descartadas: `tar` del sistema con opciones de seguridad (difieren entre versiones y no validan enlaces duros ni la escritura a través de enlaces).
+
+## D-033 – Entorno explícito con otra rama
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: con `entorno` explícito, su `branch` debe coincidir con la rama; no se dice qué código devolver si no coincide.
+- Decisión: código 4 (prohibido), porque el pedido es válido pero no está permitido desde esa rama. Sin ningún destino por rama es 3.
+- Alternativas descartadas: 2 (el pedido está bien formado) o 3 (sí hay un destino).
+
+## D-034 – Estructura de la release y dependencias
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: faltaba fijar cómo se enlazan `shared/` y cuándo se reutiliza `node_modules`.
+- Decisión: `current` apunta a `releases/<release>` y, en APIs, la release tiene `.env → ../../shared/.env` y `logs → ../../shared/logs`, todos relativos (sobreviven a `promote` y a `project merge/split`). `node_modules` se reutiliza con `cp -al` si `package-lock.json` y la versión de Node (guardada en `.hangar-node` dentro de la release) son iguales a los de la activa; si no, `npm ci --omit=dev`. Sin `package-lock.json` se usa `npm install --omit=dev` con un aviso.
+- Alternativas descartadas: enlaces absolutos (se rompen al mover carpetas).
+
+## D-035 – Healthchecks
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: el plan fija 30 segundos para APIs y "responde 200" para webs, sin cubrir `basic_auth`, `allow_ips`, entornos pausados o sin vhost.
+- Decisión: APIs: hasta 30 intentos, uno por segundo, a `http://127.0.0.1:<puerto><healthcheck>`, exigiendo 200. Webs: hasta 5 intentos con `curl --resolve <dominio>:443:127.0.0.1 https://<dominio>/`, aceptando 200, más 401 con `basic_auth` y 403 con `allow_ips`. Un entorno pausado o sin vhost (`apply --no-nginx`) se activa sin comprobar, con un aviso. Si falla la primera release de un entorno (no hay anterior), se quita `current` y el proceso.
+- Alternativas descartadas: exigir 200 siempre (las webs protegidas nunca pasarían).
+
+## D-036 – promote y rollback
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: faltaba definir cómo llega la release al entorno destino y cómo se confirma un destino protegido desde la CLI.
+- Decisión: `promote` copia la release completa (sin enlaces duros: cada entorno escribe su `config.json`) a `releases/<misma-release>.partial` y la renombra; si el destino ya la tiene, la reutiliza. Promover a un destino protegido exige confirmación interactiva o `--yes`. En proyectos va API por API y después las webs; si una falla, el resto no se toca. `rollback` sin release elige la anterior registrada en `state.json` o la más reciente anterior a la activa, y también pasa el healthcheck.
+- Alternativas descartadas: `--confirm <app>` también en promote (es para operaciones destructivas).
+
+## D-037 – Proyectos de ejemplo mínimos
+- Fecha: 2026-12-14
+- Hito: M4
+- Contexto: la guía describe `demo-api` con Express; los ejemplos deben ser fáciles de mantener y desplegarse en la VM.
+- Decisión: `demo-api` y `demo-fallida` usan `node:http` (la única dependencia es `mysql2`, para que `/health` revise la base y se pruebe `npm ci`). `demo-web-prebuilt` es HTML y JS sin framework. Los registros de ejemplo usan `{{ip}}`, que las pruebas reemplazan por la IP de la VM. `demo-web` con Angular llega en M7, con los workflows.
+- Alternativas descartadas: Express (una dependencia más sin probar nada nuevo de Hangar).
