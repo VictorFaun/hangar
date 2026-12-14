@@ -247,11 +247,11 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 
 ### M5 – Migraciones y datos
 
-- [ ] `migrations.tool`: `command`, `sql` (con la tabla `_hangar_migrations`) y `none`
-- [ ] Snapshot antes de migrar y retención de los últimos 5
-- [ ] `hangar migrate` con `--status`, y `auto: false` por entorno
-- [ ] `db backup`, `restore`, `clone` (con `sanitize` obligatorio desde entornos protegidos) y `reset` con `seed`
-- [ ] `reset: daily` programado
+- [x] `migrations.tool`: `command`, `sql` (con la tabla `_hangar_migrations`) y `none`
+- [x] Snapshot antes de migrar y retención de los últimos 5
+- [x] `hangar migrate` con `--status`, y `auto: false` por entorno
+- [x] `db backup`, `restore`, `clone` (con `sanitize` obligatorio desde entornos protegidos) y `reset` con `seed`
+- [x] `reset: daily` programado
 
 **Listo cuando:** una migración fallida deja la versión activa funcionando y avisa con el comando de restauración; un clon de prod a qa queda anonimizado; y demo vuelve a sus datos de ejemplo cada noche.
 

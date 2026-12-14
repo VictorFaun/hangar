@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { deployCommand, InvalidInputError, listReleases, loadConfig, parseEnvRef, parseRef, promote, reexecAsApps, rollback, shouldReexecAsApps, type DeployResult } from '@hangar/core';
+import { deployCommand, InvalidInputError, listReleases, migrationHook, loadConfig, parseEnvRef, parseRef, promote, reexecAsApps, rollback, shouldReexecAsApps, type DeployResult } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { confirm, isInteractive } from '../prompt';
 import { action } from '../run';
@@ -23,7 +23,7 @@ export function registerDeployCommands(program: Command): void {
       action(async (refText: string, release: string, _o: unknown, cmd: Command) => {
         if (shouldReexecAsApps()) return reexecAsApps();
         const { sys, out } = cliSys(cmd.optsWithGlobals<Opts>());
-        const r = await deployCommand(sys, await loadConfig(sys.paths), parseEnvRef(refText), release);
+        const r = await deployCommand(sys, await loadConfig(sys.paths), parseEnvRef(refText), release, { beforeActivate: migrationHook(sys) });
         out.result(r, () => summary(r));
         return 0;
       }),
@@ -88,7 +88,7 @@ export function registerDeployCommands(program: Command): void {
           return reexecAsApps();
         }
         const { sys, out } = cliSys(g);
-        const results = await promote(sys, await loadConfig(sys.paths), ref, g.from, g.to, { yes });
+        const results = await promote(sys, await loadConfig(sys.paths), ref, g.from, g.to, { yes, beforeActivate: migrationHook(sys) });
         out.result(results, () => results.map(summary).join('\n'));
         return 0;
       }),

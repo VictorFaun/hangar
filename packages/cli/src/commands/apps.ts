@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Command } from 'commander';
 import {
   apply,
+  dbClone,
   envAdd,
   envList,
   envRemove,
@@ -134,10 +135,12 @@ export function registerAppCommands(program: Command): void {
     .option('--domain <dominio...>', 'dominio (app sola) o <componente>=<dominio> (proyecto)')
     .option('--branch <rama>', 'despliega con cada push a esta rama (si no, deploy manual)')
     .option('--database <base>', 'nombre de la base (si no, se deduce)')
+    .option('--copy-data', 'copia los datos del entorno de origen (anonimizados con data.sanitize)')
+    .option('--no-sanitize', 'con --copy-data: no anonimiza (solo si los datos no son personales)')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
     .action(
       action(async (app: string, envName: string, _o: unknown, cmd: Command) => {
-        const g = cmd.optsWithGlobals<DryRun & { from?: string; domain?: string[]; branch?: string; database?: string }>();
+        const g = cmd.optsWithGlobals<DryRun & { from?: string; domain?: string[]; branch?: string; database?: string; copyData?: boolean; sanitize?: boolean }>();
         const { sys, out } = cliSys(g);
         const model = await loadConfig(sys.paths);
         const r = await envAdd(sys, model, parseRef(app).app, envName, {
@@ -146,6 +149,10 @@ export function registerAppCommands(program: Command): void {
           ...(g.branch ? { branch: g.branch } : {}),
           ...(g.database ? { database: g.database } : {}),
         });
+        if (g.copyData && !g.dryRun) {
+          const cloned = await dbClone(sys, await loadConfig(sys.paths), { app: parseRef(app).app }, r.from, envName, { yes: true, noSanitize: g.sanitize === false });
+          for (const c of cloned) out.info(`Datos copiados: ${c.from} → ${c.to}${c.sanitized ? ' (anonimizados)' : ''}`);
+        }
         out.result(r, () => {
           const lines = [`Entorno creado: ${r.refs.join(', ')}`];
           if (r.copiedKeys.length > 0) lines.push(`Variables copiadas sin valor: ${r.copiedKeys.join(', ')}`, `Complétalas con hangar vars edit <ref> y luego corre hangar apply ${app}@${envName}.`);

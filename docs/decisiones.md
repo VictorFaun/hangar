@@ -267,3 +267,31 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: la guía describe `demo-api` con Express; los ejemplos deben ser fáciles de mantener y desplegarse en la VM.
 - Decisión: `demo-api` y `demo-fallida` usan `node:http` (la única dependencia es `mysql2`, para que `/health` revise la base y se pruebe `npm ci`). `demo-web-prebuilt` es HTML y JS sin framework. Los registros de ejemplo usan `{{ip}}`, que las pruebas reemplazan por la IP de la VM. `demo-web` con Angular llega en M7, con los workflows.
 - Alternativas descartadas: Express (una dependencia más sin probar nada nuevo de Hangar).
+
+## D-038 – `auto: false`: el deploy queda en espera
+- Fecha: 2026-12-14
+- Hito: M5
+- Contexto: el plan dice que con `auto: false` "el deploy espera a que corras hangar migrate", sin decir qué pasa con la release.
+- Decisión: si hay migraciones pendientes (o, con `tool: command`, si no se puede saber), la release queda subida sin activar y ci-gate termina con código 6 y las instrucciones. `hangar migrate <ref>` trabaja sobre la release más nueva subida (o `--release`): toma el snapshot, aplica y, si esa release no estaba activa, la activa con su healthcheck. `--status` muestra aplicadas y pendientes (con `tool: command`, la salida de `status_command`).
+- Alternativas descartadas: activar el código sin migrar (el healthcheck fallaría o, peor, la app correría contra un esquema viejo).
+
+## D-039 – Ejecutor SQL y comandos del registro
+- Fecha: 2026-12-14
+- Hito: M5
+- Contexto: faltaba fijar el formato de `_hangar_migrations`, el orden y cómo se corren `command`, `sanitize` y `seed`.
+- Decisión: `_hangar_migrations(name, checksum SHA-256, applied_at UTC)`; los `.sql` de `migrations.dir` se aplican en orden alfabético, uno por llamada a `mysql` con el usuario `_mig` (credenciales en un archivo temporal 600, SQL por stdin), y se registran después de aplicarse. Si una falla, el error dice cuáles alcanzaron a aplicarse y el comando para volver al snapshot. Los comandos del registro (`migrations.command`, `status_command`, `data.sanitize`, `data.seed`) corren como `apps` en la carpeta de la release con `bash -c` (el texto es configuración del administrador, nunca datos de CI), con el `.env` y las `vars` del entorno y las credenciales `DB_*` del usuario de migraciones. Con `tool: command` siempre se toma el snapshot, porque no se sabe si hay pendientes.
+- Alternativas descartadas: un archivo SQL entero en una sola transacción (MySQL hace commit implícito con DDL, no protege nada).
+
+## D-040 – Snapshots y respaldos manuales
+- Fecha: 2026-12-14
+- Hito: M5
+- Contexto: "retención de los últimos 5" no dice si incluye otros dumps.
+- Decisión: todos los dumps a demanda van a `snapshots/` con prefijo por tipo: `pre-<release>` (antes de migrar), `manual-<fecha>` (`db backup`), `pre-restore-<fecha>` y `pre-clone-<fecha>` (copias de seguridad automáticas). Se conservan los últimos 5 de cada prefijo. Como `apps` el dump usa el usuario `_mig`; como root, el socket.
+- Alternativas descartadas: una sola cuenta de 5 para todo (un par de `db backup` borraría el snapshot previo a la última migración).
+
+## D-041 – Reglas de `db clone`, `restore` y `reset`
+- Fecha: 2026-12-14
+- Hito: M5
+- Contexto: el plan pide `sanitize` obligatorio desde entornos protegidos y doble confirmación hacia ellos.
+- Decisión: escribir en un entorno protegido exige `--yes --confirm <app>` (o la pregunta y escribir el nombre). Desde un protegido sin `data.sanitize` se detiene salvo `--no-sanitize`. La anonimización corre en la release activa del destino o, si aún no tiene (`env add --copy-data`), en la del origen; si falla, la base destino se vacía para no dejar datos personales. Antes de restaurar o clonar se toma una copia del destino. `reset` (y `reset: daily|weekly` desde cron, que nunca toca entornos protegidos) vacía la base, aplica todas las migraciones de la release activa aunque tenga `auto: false` y corre `data.seed`.
+- Alternativas descartadas: dejar la base destino con datos sin anonimizar y solo avisar.

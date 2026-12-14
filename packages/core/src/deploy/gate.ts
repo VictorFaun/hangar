@@ -12,6 +12,7 @@ import { RE, releaseName } from '../naming';
 import type { Sys } from '../sys';
 import { VERSION } from '../version';
 import { idOf } from '../vars';
+import { migrationHook } from '../data/migrations';
 import { extractPackage, PackageError, receivePackage } from './extract';
 import { activateRelease, type DeployOptions, type DeployResult } from './release';
 
@@ -165,7 +166,7 @@ export async function runGate(sys: Sys, scope: Scope, commandText: string | unde
         io.write(`→ ${u.ref}: extrayendo ${release}\n`);
         const ex = await extractPackage(pkg, sys.paths.releaseDir(idOf(u), release));
         io.write(`  ${ex.files} entradas, ${(ex.bytes / 1024 / 1024).toFixed(1)} MB\n`);
-        const r = await activateRelease(sys, u, release, { meta, ...(hooks.beforeActivate ? { beforeActivate: hooks.beforeActivate } : {}) });
+        const r = await activateRelease(sys, u, release, { meta, beforeActivate: hooks.beforeActivate ?? migrationHook(sys) });
         results.push(r);
         await audit(sys, 'deploy', { ref: u.ref, release, commit: req.commit, branch: req.branch, scope }, 'ok');
       } catch (err) {

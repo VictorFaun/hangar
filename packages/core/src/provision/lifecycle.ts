@@ -451,6 +451,7 @@ function isGeneratedDomain(doc: Document, env: string, u: ResolvedEnv): boolean 
 
 export interface EnvAddReport {
   refs: string[];
+  from: string;
   apply?: ApplyReport;
   copiedKeys: string[];
 }
@@ -474,7 +475,7 @@ export async function envAdd(sys: Sys, model: ConfigModel, name: string, env: st
     // En --dry-run el registro no se escribió: el modelo se arma en memoria.
     const next = sys.dryRun ? modelWithRegistry(model, name, text) : await loadConfig(sys.paths);
     const units = findUnits(next, { app: name, env });
-    const report: EnvAddReport = { refs: units.map((u) => u.ref), copiedKeys: [] };
+    const report: EnvAddReport = { refs: units.map((u) => u.ref), from, copiedKeys: [] };
     if (!opts.noApply) {
       report.apply = await applyUnits(sys, next, units, { noNginx: true });
       // Claves de las variables propias del entorno de origen, con valor vacío (plan 1.5).

@@ -4,6 +4,9 @@ repo: mi-org/demo-api
 healthcheck: /health
 migrations:
   tool: sql
+data:
+  sanitize: npm run db:sanitize
+  seed: npm run db:seed
 environments:
   prod:
     domain: demo-api.{{ip}}.sslip.io
@@ -18,3 +21,8 @@ environments:
       locations:
         /api/archivos:
           max_body_size: 50m
+  demo:
+    domain: demo-demo-api.{{ip}}.sslip.io
+    deploy: manual
+    database: demo_demo
+    reset: daily

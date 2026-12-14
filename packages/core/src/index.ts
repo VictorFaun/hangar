@@ -35,3 +35,5 @@ export * from './deploy/extract';
 export * from './deploy/release';
 export * from './deploy/gate';
 export * from './asapps';
+export * from './data/migrations';
+export * from './data/db';

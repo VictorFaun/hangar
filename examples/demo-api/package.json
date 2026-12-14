@@ -6,7 +6,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:sanitize": "node scripts/db.js sanitize",
+    "db:seed": "node scripts/db.js seed"
   },
   "dependencies": {
     "mysql2": "^3.26.6"

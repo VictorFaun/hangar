@@ -167,3 +167,21 @@ export async function emptyDatabase(sys: Sys, database: string): Promise<void> {
   );
 }
 
+
+/**
+ * Ejecuta SQL con un usuario de la app (por ejemplo el de migraciones). El SQL va por stdin
+ * y las credenciales en un archivo temporal 600.
+ */
+export async function sqlAs(sys: Sys, creds: Credentials, database: string, sql: string, opts: { user?: string; timeoutMs?: number } = {}): Promise<string[][]> {
+  return withDefaultsFile(sys, creds, async (auth) => {
+    const r = await sys.runner.run('mysql', [...auth, '--batch', '--skip-column-names', database], {
+      input: sql,
+      ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+    });
+    if (r.exitCode !== 0) throw new HangarError(r.stderr.trim() || 'error de MySQL');
+    return r.stdout
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => l.split('\t'));
+  });
+}
