@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load';
 import { exists } from '../src/fsx';
 import { defaultDatabase, newApp, renderNewApp, saveRegistryEdit, type NewAppSpec } from '../src/newapp';
+import { previewNewApp, previewRegistry } from '../src/preview';
 import { testEnv, type TestEnv } from './helpers';
 
 let env: TestEnv;
@@ -108,5 +109,41 @@ describe('hangar edit', () => {
     await expect(saveRegistryEdit(env.sys, after, 'api-tienda', edited.replace('name: api-tienda', 'name: otro-nombre'))).rejects.toThrow(/no coincide con el archivo/);
     expect(await readFile(file, 'utf8')).toBe(edited);
     await expect(saveRegistryEdit(env.sys, after, 'no-existe', 'x')).rejects.toThrow(/hangar new no-existe/);
+  });
+});
+
+describe('vista previa del registro (panel, nivel 3)', () => {
+  it('muestra lo que haría apply y el DNS sin escribir nada', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    const r = await previewNewApp(env.sys, model, API);
+    expect(r.text).toContain('name: api-tienda');
+    expect(r.applyError).toBeUndefined();
+    expect(r.changes.length).toBeGreaterThan(0);
+    expect(r.changes.some((c) => c.target.includes('api-tienda'))).toBe(true);
+    expect(r.dns.map((d) => [d.domain, d.ok])).toEqual([
+      ['api.tienda.cl', true],
+      ['demo-api.tienda.cl', true],
+      ['qa-api.tienda.cl', true],
+    ]);
+    expect(r.ip).toBe('203.0.113.10');
+    expect(r.domainsChanged).toBe(true);
+    expect(await exists(env.sys.paths.appFile('api-tienda'))).toBe(false);
+    expect(env.sys.changes).toEqual([]);
+  });
+
+  it('marca los dominios que no apuntan al servidor y si una edición cambia dominios', async () => {
+    env = await setup();
+    env.sys.net.resolveHost = async (d: string) => (d.startsWith('qa-') ? ['198.51.100.7'] : ['203.0.113.10']);
+    await newApp(env.sys, await loadConfig(env.sys.paths), API);
+    const model = await loadConfig(env.sys.paths);
+    await expect(previewNewApp(env.sys, model, API)).rejects.toThrow(/ya existe/);
+    const text = await readFile(env.sys.paths.appFile('api-tienda'), 'utf8');
+    const same = await previewRegistry(env.sys, model, 'api-tienda', text.replace('healthcheck: /health', 'healthcheck: /salud'));
+    expect(same.domainsChanged).toBe(false);
+    expect(same.dns.find((d) => d.domain === 'qa-api.tienda.cl')).toMatchObject({ ok: false, addresses: ['198.51.100.7'] });
+    const moved = await previewRegistry(env.sys, model, 'api-tienda', text.replace('qa-api.tienda.cl', 'pruebas-api.tienda.cl'));
+    expect(moved.domainsChanged).toBe(true);
+    await expect(previewRegistry(env.sys, model, 'api-tienda', text.replace('type: api', 'type: nada'))).rejects.toThrow(/no es válido/);
   });
 });

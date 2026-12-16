@@ -39,7 +39,8 @@ export interface LogStream {
 
 /** Ejecuta hangar. La implementación real usa sudo; las pruebas y el modo demo, otra. */
 export interface HangarRunner {
-  json<T>(args: string[], actor: PanelActor): Promise<T>;
+  /** `input` va por la entrada estándar: secretos y registros nunca van en los argumentos. */
+  json<T>(args: string[], actor: PanelActor, input?: string): Promise<T>;
   stream(args: string[], actor: PanelActor, onLine: (line: string) => void): LogStream;
 }
 
@@ -51,8 +52,8 @@ export class SudoHangarRunner implements HangarRunner {
     return { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C.UTF-8', HANGAR_ACTOR: actor.username, HANGAR_ACTOR_IP: actor.ip };
   }
 
-  async json<T>(args: string[], actor: PanelActor): Promise<T> {
-    const r = await execa('sudo', ['-n', this.bin, ...args, '--json'], { env: this.env(actor), extendEnv: false, reject: false, timeout: 600_000, stdin: 'ignore' });
+  async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
+    const r = await execa('sudo', ['-n', this.bin, ...args, '--json'], { env: this.env(actor), extendEnv: false, reject: false, timeout: 600_000, ...(input !== undefined ? { input } : { stdin: 'ignore' as const }) });
     if (r.exitCode !== 0) {
       const msg = String(r.stderr).split('\n').filter((l) => l.startsWith('error')).pop()?.replace(/^error( inesperado)?: /, '') ?? 'hangar falló';
       throw new HangarCallError(msg, r.exitCode ?? 1);
@@ -115,6 +116,75 @@ export interface MigrateStatusRow {
   output?: string;
   applied: { name: string; applied_at?: string }[];
   pending: string[];
+}
+
+/** Formulario del asistente de nueva app (plan 2.2). */
+export interface NewAppInput {
+  name: string;
+  type: 'api' | 'static';
+  repo: string;
+  environments: { name: string; domain: string; branch?: string }[];
+  migrations?: 'none' | 'sql' | 'command';
+  migrationsCommand?: string;
+}
+
+export interface EnvAddInput {
+  from?: string;
+  /** Dominio (app sola) o `<componente>=<dominio>` (proyecto). */
+  domains?: string[];
+  branch?: string;
+  copyData?: boolean;
+}
+
+/** Comando de migraciones propio: texto simple, sin saltos de línea ni caracteres de shell. */
+const MIGRATIONS_COMMAND = /^[A-Za-z0-9 ._:/=@+-]{1,200}$/;
+const BACKUP_NAME = /^[A-Za-z0-9._-]+\.sql\.gz$/;
+
+/** Validaciones que panel-api hace antes de pedir el código TOTP. */
+export function assertEnvKey(key: string): void {
+  if (!RE.envKey.test(key)) throw new InvalidInputError(`nombre de variable inválido: "${key}"`);
+}
+
+export function assertBackupName(file: string): void {
+  if (!BACKUP_NAME.test(file)) throw new InvalidInputError(`nombre de respaldo inválido: "${file}"`);
+}
+/** Tope del registro que manda el panel (un registro real pesa unos pocos KB). */
+const MAX_REGISTRY = 64 * 1024;
+
+function domain(s: string): string {
+  if (!RE.hostname.test(s)) throw new InvalidInputError(`dominio inválido: "${s}"`);
+  return s;
+}
+
+/** Valida el formulario del asistente y arma los argumentos de `hangar new` (sin el modo). */
+export function newAppArgs(i: NewAppInput): string[] {
+  name(i.name, 'app');
+  if (i.type !== 'api' && i.type !== 'static') throw new InvalidInputError('tipo inválido: usa api o static');
+  if (!RE.repo.test(i.repo)) throw new InvalidInputError(`repo inválido: "${i.repo}" (usa owner/repo)`);
+  if (i.environments.length === 0 || i.environments.length > 10) throw new InvalidInputError('indica entre 1 y 10 entornos');
+  const args = ['new', i.name, '--type', i.type, '--repo', i.repo];
+  for (const e of i.environments) {
+    name(e.name, 'entorno');
+    domain(e.domain);
+    if (e.branch !== undefined && !RE.branch.test(e.branch)) throw new InvalidInputError(`rama inválida: "${e.branch}"`);
+    args.push('--env', `${e.name}=${e.domain}${e.branch ? `:${e.branch}` : ''}`);
+  }
+  if (i.type === 'api') {
+    const m = i.migrations ?? 'sql';
+    if (!['none', 'sql', 'command'].includes(m)) throw new InvalidInputError('migraciones inválidas: usa none, sql o command');
+    args.push('--migrations', m);
+    if (m === 'command') {
+      if (!i.migrationsCommand || !MIGRATIONS_COMMAND.test(i.migrationsCommand)) throw new InvalidInputError('comando de migraciones inválido');
+      args.push('--migrations-command', i.migrationsCommand);
+    }
+  }
+  return args;
+}
+
+function registry(text: string): string {
+  if (typeof text !== 'string' || text.length === 0) throw new InvalidInputError('el registro está vacío');
+  if (Buffer.byteLength(text) > MAX_REGISTRY) throw new InvalidInputError('el registro es demasiado grande');
+  return text;
 }
 
 export interface AuditFilter {
@@ -220,6 +290,102 @@ export class PanelHangar {
   /** Backup inmediato de la base del entorno (queda en snapshots/). */
   dbBackup(a: PanelActor, ref: EnvRef): Promise<{ file: string }> {
     return this.runner.json(['db', 'backup', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  // -------------------------------------------------------------------------- nivel 3 (admin)
+
+  /** Claves del .env con los valores ocultos (hangar nunca devuelve valores secretos). */
+  varsList(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['vars', 'list', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  /** Fija una variable. El valor va por la entrada estándar: no queda en ps ni en los logs de sudo. */
+  varsSet(a: PanelActor, ref: EnvRef, key: string, value: string): Promise<unknown> {
+    if (!RE.envKey.test(key)) throw new InvalidInputError(`nombre de variable inválido: "${key}"`);
+    if (typeof value !== 'string' || /[\r\n\0]/.test(value) || value.length > 4096) throw new InvalidInputError('el valor no puede tener saltos de línea ni pasar de 4096 caracteres');
+    return this.runner.json(['vars', 'set', panelRef(ref.app, ref.env, ref.component), key, '--stdin'], a, value);
+  }
+
+  varsUnset(a: PanelActor, ref: EnvRef, key: string): Promise<unknown> {
+    if (!RE.envKey.test(key)) throw new InvalidInputError(`nombre de variable inválido: "${key}"`);
+    return this.runner.json(['vars', 'unset', panelRef(ref.app, ref.env, ref.component), key], a);
+  }
+
+  /** Restaura un backup o snapshot. En un entorno protegido hay que repetir el nombre de la app. */
+  dbRestore(a: PanelActor, ref: EnvRef, snapshot: string, confirmApp?: string): Promise<unknown> {
+    if (!BACKUP_NAME.test(snapshot)) throw new InvalidInputError(`nombre de respaldo inválido: "${snapshot}"`);
+    const args = ['db', 'restore', panelRef(ref.app, ref.env, ref.component), '--snapshot', snapshot];
+    args.push(...(confirmApp !== undefined ? ['--confirm', name(confirmApp, 'app')] : ['--yes']));
+    return this.runner.json(args, a);
+  }
+
+  /** Copia datos entre entornos, siempre anonimizados con data.sanitize. */
+  dbClone(a: PanelActor, app: string, from: string, to: string, component?: string, confirmApp?: string): Promise<unknown> {
+    if (from === to) throw new InvalidInputError('el origen y el destino son el mismo entorno');
+    const args = ['db', 'clone', panelRef(app, undefined, component), '--from', name(from, 'entorno'), '--to', name(to, 'entorno')];
+    args.push(...(confirmApp !== undefined ? ['--confirm', name(confirmApp, 'app')] : ['--yes']));
+    return this.runner.json(args, a);
+  }
+
+  /** Vista previa del asistente: registro, cambios de apply y estado del DNS. */
+  previewNewApp(a: PanelActor, i: NewAppInput): Promise<unknown> {
+    return this.runner.json([...newAppArgs(i), '--preview'], a);
+  }
+
+  /** Crea el registro y, con `applyNow`, aplica la app. */
+  newApp(a: PanelActor, i: NewAppInput, applyNow: boolean): Promise<unknown> {
+    return this.runner.json([...newAppArgs(i), ...(applyNow ? ['--apply'] : []), '--yes'], a);
+  }
+
+  registryText(a: PanelActor, app: string): Promise<{ app: string; text: string }> {
+    return this.runner.json(['edit', name(app, 'app'), '--print'], a);
+  }
+
+  previewEdit(a: PanelActor, app: string, text: string): Promise<{ changes: unknown[]; domainsChanged: boolean }> {
+    return this.runner.json(['edit', name(app, 'app'), '--stdin', '--preview'], a, registry(text));
+  }
+
+  /** Guarda el registro editado (hangar lo valida) y lo aplica. */
+  saveEdit(a: PanelActor, app: string, text: string): Promise<unknown> {
+    return this.runner.json(['edit', name(app, 'app'), '--stdin', '--yes'], a, registry(text));
+  }
+
+  /** Aplica una app o un entorno (crea carpetas, vhost, base y certificado). */
+  apply(a: PanelActor, app: string, env?: string): Promise<unknown> {
+    return this.runner.json(['apply', panelRef(app, env), '--yes'], a);
+  }
+
+  /** Agrega un entorno copiando la configuración de otro. Con `dryRun`, solo lo muestra. */
+  envAdd(a: PanelActor, app: string, env: string, i: EnvAddInput, dryRun: boolean): Promise<unknown> {
+    const args = ['env', 'add', name(app, 'app'), name(env, 'entorno')];
+    if (i.from !== undefined) args.push('--from', name(i.from, 'entorno'));
+    for (const d of i.domains ?? []) {
+      const eq = d.indexOf('=');
+      if (eq >= 0) {
+        if (!RE.component.test(d.slice(0, eq))) throw new InvalidInputError(`componente inválido: "${d.slice(0, eq)}"`);
+        domain(d.slice(eq + 1));
+      } else domain(d);
+      args.push('--domain', d);
+    }
+    if (i.branch !== undefined) {
+      if (!RE.branch.test(i.branch)) throw new InvalidInputError(`rama inválida: "${i.branch}"`);
+      args.push('--branch', i.branch);
+    }
+    if (i.copyData) args.push('--copy-data');
+    if (dryRun) args.push('--dry-run');
+    return this.runner.json(args, a);
+  }
+
+  /** Quita un entorno (hangar lo respalda antes). En uno protegido hay que repetir el nombre. */
+  envRemove(a: PanelActor, app: string, env: string, confirmApp?: string): Promise<unknown> {
+    const args = ['env', 'remove', panelRef(app, env)];
+    if (confirmApp !== undefined) args.push('--confirm', name(confirmApp, 'app'));
+    return this.runner.json([...args, '--yes'], a);
+  }
+
+  /** Quita la app con todos sus entornos, tras respaldar. */
+  removeApp(a: PanelActor, app: string): Promise<unknown> {
+    return this.runner.json(['remove', name(app, 'app'), '--confirm', app], a);
   }
 
   /** Logs en vivo: las últimas `lines` líneas y lo que llegue después. */

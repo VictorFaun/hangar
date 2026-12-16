@@ -113,3 +113,34 @@ export interface ActionResult<T = unknown> {
   ok: boolean;
   result: T;
 }
+
+export interface VarsList {
+  ref: string;
+  vars: { key: string; source: 'hangar' | 'usuario'; value: string }[];
+  registry: string[];
+}
+
+export interface PlannedChange {
+  action: string;
+  target: string;
+  detail?: string;
+  diff?: string;
+}
+
+export interface RegistryPreview {
+  app: string;
+  changes: PlannedChange[];
+  dns: { domain: string; ok: boolean; addresses: string[] }[];
+  ip?: string;
+  domainsChanged: boolean;
+  applyError?: string;
+}
+
+export interface NewAppInput {
+  name: string;
+  type: 'api' | 'static';
+  repo: string;
+  environments: { name: string; domain: string; branch?: string }[];
+  migrations?: 'none' | 'sql' | 'command';
+  migrationsCommand?: string;
+}

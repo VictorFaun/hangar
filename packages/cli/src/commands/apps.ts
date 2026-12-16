@@ -8,6 +8,7 @@ import {
   envAdd,
   envList,
   envRemove,
+  ForbiddenError,
   getApp,
   InvalidInputError,
   loadConfig,
@@ -32,7 +33,7 @@ import {
   type Sys,
   type UnitAction,
 } from '@hangar/core';
-import { cliSys, type GlobalOptions } from '../context';
+import { cliSys, fromPanel, readStdin, type GlobalOptions } from '../context';
 import { ask, confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 
@@ -157,6 +158,7 @@ export function registerAppCommands(program: Command): void {
     .action(
       action(async (app: string, envName: string, _o: unknown, cmd: Command) => {
         const g = cmd.optsWithGlobals<DryRun & { from?: string; domain?: string[]; branch?: string; database?: string; copyData?: boolean; sanitize?: boolean }>();
+        if (fromPanel() && g.sanitize === false) throw new ForbiddenError('el panel siempre anonimiza los datos copiados');
         const { sys, out } = cliSys(g);
         const model = await loadConfig(sys.paths);
         const r = await envAdd(sys, model, parseRef(app).app, envName, {
@@ -267,14 +269,18 @@ export function registerAppCommands(program: Command): void {
   vars
     .command('set')
     .argument('<ref>', '<app>@<entorno>')
-    .argument('<asignaciones...>', 'CLAVE=valor')
+    .argument('<asignaciones...>', 'CLAVE=valor, o solo CLAVE con --stdin')
+    .option('--stdin', 'lee el valor de la única CLAVE de la entrada estándar (no queda en el historial ni en los logs de sudo)')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
     .description('Agrega o cambia variables y recarga la API')
     .action(
       action(async (refText: string, pairs: string[], _o: unknown, cmd: Command) => {
-        const { sys, out } = cliSys(cmd.optsWithGlobals<DryRun>());
+        const g = cmd.optsWithGlobals<DryRun & { stdin?: boolean }>();
+        const { sys, out } = cliSys(g);
         const model = await loadConfig(sys.paths);
-        const r = await varsSet(sys, model, parseEnvRef(refText), pairs);
+        if (g.stdin && (pairs.length !== 1 || pairs[0]?.includes('='))) throw new InvalidInputError('con --stdin indica una sola CLAVE, sin =valor');
+        const assignments = g.stdin ? [`${pairs[0]}=${await readStdin()}`] : pairs;
+        const r = await varsSet(sys, model, parseEnvRef(refText), assignments);
         out.result(r, () => (r.changed ? `Guardado: ${r.keys.join(', ')}${r.reloaded ? ' (API recargada)' : ''}` : 'Sin cambios.'));
         return 0;
       }),

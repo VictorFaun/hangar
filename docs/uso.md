@@ -395,7 +395,17 @@ hangar module disable panel     # nunca borra datos
 
 ## Panel web (vista previa)
 
-El panel muestra el estado del servidor y de las apps, los releases, el historial de deploys, las migraciones, los logs en vivo, los backups y la auditoría. Desde el detalle de un entorno también puedes reiniciar, pausar y reanudar, volver a una release anterior, promover a otro entorno, aplicar migraciones, sacar un backup y reiniciar la base de un entorno no protegido. Cada acción pide confirmación, muestra el comando de `hangar` que va a correr y queda en la auditoría con tu usuario y tu IP. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
+El panel muestra el estado del servidor y de las apps, los releases, el historial de deploys, las migraciones, los logs en vivo, los backups y la auditoría. Desde el detalle de un entorno también puedes reiniciar, pausar y reanudar, volver a una release anterior, promover a otro entorno, aplicar migraciones, sacar un backup y reiniciar la base de un entorno no protegido. Cada acción pide confirmación, muestra el comando de `hangar` que va a correr y queda en la auditoría con tu usuario y tu IP.
+
+Con el rol `admin` también puedes administrar sin terminal:
+
+- **Nueva app** (botón en la barra lateral): un asistente en tres pasos (la app, los entornos y una revisión). La revisión comprueba el DNS de cada dominio y muestra el registro y todo lo que se va a crear. Si un dominio todavía no apunta al servidor, te dice qué registro A agregar y no deja crear la app hasta que lo vuelvas a comprobar.
+- **Configuración**: editas el registro de la app (Nginx incluido), ves el diff con **Ver cambios** y lo aplicas con **Guardar y aplicar**.
+- **Variables**: los valores nunca se muestran; solo se reemplazan. El valor viaja por la entrada estándar de `hangar` y nunca queda en los argumentos ni en los logs de sudo.
+- **Base de datos**: restaurar un respaldo y copiar datos desde otro entorno, siempre anonimizados.
+- **Entornos**: crear uno nuevo (con revisión previa) o quitar uno, y eliminar la app. Antes de borrar, hangar respalda las bases.
+
+Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorno o la app pide además escribir su nombre. Editar el registro pide el código solo si el cambio toca dominios. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
 
 1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
 2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.

@@ -19,3 +19,8 @@ muestra las secciones entre la versión activa y la nueva.
 - Acciones en el panel (rol operador): reiniciar, pausar, reanudar, volver a una release, promover,
   migrar, backup inmediato y reset de bases no protegidas, con confirmación, código TOTP para
   promover a un entorno protegido, y tema claro u oscuro.
+- Administración en el panel (rol admin, con código TOTP): asistente de nueva app con revisión de
+  DNS y vista previa, edición del registro con diff, variables de solo escritura, restaurar y
+  copiar bases, y crear o quitar entornos y apps. Nuevo diseño del panel.
+- `hangar new --preview`, `hangar edit --print | --stdin` y `hangar vars set --stdin`, para usar
+  sin terminal.

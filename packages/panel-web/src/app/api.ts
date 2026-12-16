@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { Dialogs } from './ui/dialogs';
-import type { AppGroup, AuditEntry, BackupList, EnvDetail, Me, MigrateStatus, PanelEvent, Role, SystemInfo } from './types';
+import type { AppGroup, AuditEntry, BackupList, EnvDetail, Me, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, SystemInfo, VarsList } from './types';
 
 const RANK: Record<Role, number> = { lector: 0, operador: 1, admin: 2 };
 
@@ -103,17 +103,29 @@ export class Api {
    * Acción del panel (POST). Si el servidor pide confirmar con TOTP (428), muestra el diálogo,
    * confirma el código y reintenta una vez. Devuelve undefined si la persona cancela.
    */
-  async act<T = unknown>(url: string, body: object = {}, reason = 'Esta acción necesita tu código TOTP.'): Promise<T | undefined> {
+  act<T = unknown>(url: string, body: object = {}, reason = 'Esta acción necesita tu código TOTP.'): Promise<T | undefined> {
+    return this.send<T>('POST', url, body, reason);
+  }
+
+  /** Como act, con cualquier método (PUT, PATCH, DELETE). */
+  async send<T = unknown>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body: object = {}, reason = 'Esta acción necesita tu código TOTP.'): Promise<T | undefined> {
+    const call = () => firstValueFrom(this.http.request<T>(method, url, { body }));
     try {
-      return await firstValueFrom(this.http.post<T>(url, body));
+      return await call();
     } catch (e) {
       if (!(e instanceof HttpErrorResponse) || e.status !== 428) throw e;
       const code = await this.dialogs.totp(reason);
       if (!code) return undefined;
       await firstValueFrom(this.http.post('/api/auth/reauth', { code }));
-      return await firstValueFrom(this.http.post<T>(url, body));
+      return await call();
     }
   }
+
+  // nivel 3 (admin): lecturas y vistas previas, sin cambios
+  vars = (app: string, env: string, component?: string) => this.get<VarsList>(`/api/apps/${unitPath(app, env, component)}/vars`);
+  registry = (app: string) => this.get<{ app: string; text: string }>(`/api/registry/${enc(app)}`);
+  previewEdit = (app: string, text: string) => firstValueFrom(this.http.post<RegistryPreview>(`/api/registry/${enc(app)}/preview`, { text }));
+  previewNew = (input: NewAppInput) => firstValueFrom(this.http.post<RegistryPreview & { text: string }>('/api/apps/preview', input));
 }
 
 const enc = encodeURIComponent;

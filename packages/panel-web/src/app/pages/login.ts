@@ -10,7 +10,7 @@ import { Icon } from '../ui/icon';
     <div class="split">
       <aside class="brandside">
         <div class="logo">
-          <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f5b642" /><path d="M6 21 16 9l10 12h-4l-6-7-6 7z" fill="#1b2440" /><rect x="9" y="22.5" width="14" height="2.5" rx="1" fill="#1b2440" /></svg>
+          <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a48bff" /><stop offset="1" stop-color="#6a43e8" /></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)" /><path d="M6 21 16 9l10 12h-4l-6-7-6 7z" fill="#fff" /><rect x="9" y="22.5" width="14" height="2.5" rx="1" fill="#fff" opacity=".75" /></svg>
           <span>Hangar</span>
         </div>
         <div class="pitch">
@@ -68,15 +68,15 @@ import { Icon } from '../ui/icon';
   `,
   styles: `
     .split { min-height: 100vh; display: grid; grid-template-columns: minmax(380px, 0.9fr) 1.1fr; }
-    .brandside { background: radial-gradient(900px 500px at 0% 0%, #2a3a6b 0%, transparent 60%), radial-gradient(700px 500px at 100% 100%, rgba(245, 182, 66, 0.16) 0%, transparent 60%), #141b31; color: #c3cbdd; padding: 40px 44px; display: flex; flex-direction: column; }
+    .brandside { background: radial-gradient(900px 600px at 0% 0%, #7c5cff 0%, transparent 60%), radial-gradient(700px 500px at 100% 100%, rgba(255, 140, 190, 0.35) 0%, transparent 60%), #3a1fa8; color: #e4dcff; padding: 40px 44px; display: flex; flex-direction: column; }
     .logo { display: flex; align-items: center; gap: 12px; color: #fff; font-weight: 700; font-size: 19px; }
     .pitch { margin: auto 0; max-width: 400px; }
     .pitch h2 { color: #fff; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 680; }
-    .pitch p { font-size: 15px; line-height: 1.55; margin: 12px 0 26px; color: #aab4ca; }
+    .pitch p { font-size: 15px; line-height: 1.55; margin: 12px 0 26px; color: #d4c9ff; }
     .pitch ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-    .pitch li { display: flex; align-items: center; gap: 10px; color: #d6dcea; }
-    .pitch li hangar-icon { color: var(--accent); }
-    .by { font-size: 12px; color: #6f7a92; }
+    .pitch li { display: flex; align-items: center; gap: 10px; color: #f1ecff; }
+    .pitch li hangar-icon { color: #ffd166; }
+    .by { font-size: 12px; color: #b9a9ff; }
     .formside { display: grid; place-items: center; padding: 32px; background: var(--bg); }
     .box { width: 360px; max-width: 100%; }
     .step { font-size: 12px; font-weight: 600; color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 18%, transparent); padding: 2px 8px; border-radius: 999px; }

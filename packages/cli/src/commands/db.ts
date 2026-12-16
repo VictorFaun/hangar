@@ -114,6 +114,7 @@ export function registerDbCommands(program: Command): void {
         const g = cmd.optsWithGlobals<Opts & { from: string; to: string; sanitize?: boolean }>();
         const ref = parseRef(refText);
         if (ref.env) throw new InvalidInputError('db clone recibe la app sin entorno: usa --from y --to');
+        if (fromPanel() && g.sanitize === false) throw new ForbiddenError('el panel siempre anonimiza los datos copiados');
         const { sys, out } = cliSys(g);
         const model = await loadConfig(sys.paths);
         const c = await confirmData(g, ref.app, `¿Reemplazar los datos de ${ref.app}@${g.to} con los de ${g.from}?`, async () => model.apps.get(ref.app)?.units.some((u) => u.env === g.to && u.protected) ?? false);

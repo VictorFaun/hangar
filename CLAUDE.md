@@ -32,7 +32,7 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 ## Estado actual
 
-- Etapa 2 (panel) empezada antes de tiempo por pedido del usuario (D-067): P1, P2 y P3 con el código terminado (panel-api, panel-web con tema claro y oscuro, módulo `panel`, `hangar panel user`, comandos `deploys`, `system`, `audit` y `backup list`, y acciones del nivel 2); falta probarlos en un servidor con Tailscale. Siguiente: P4 (administración). `npm run panel:demo` abre el panel con datos de ejemplo
+- Etapa 2 (panel) empezada antes de tiempo por pedido del usuario (D-067): P1 a P4 con el código terminado (panel-api, panel-web con tema claro y oscuro, módulo `panel`, `hangar panel user`, comandos `deploys`, `system`, `audit` y `backup list`, acciones del nivel 2 y administración del nivel 3); falta probarlos en un servidor con Tailscale. Siguiente: P5 (pruebas de seguridad). `npm run panel:demo` abre el panel con datos de ejemplo
 - Hito en curso: **M9 – Versión 1.0.0**. Hecho: `hangar new` y `edit`, modo VPS de las pruebas de integración, README, `docs/uso.md`, `docs/pruebas-vps.md`, `docs/m9-prueba.md` y versión 1.0.0 en `package.json`. Falta (necesita al usuario): VPS de prueba, repos de GitHub, `v1.0.0-rc.1`, checklist y tag `v1.0.0`
 - Hitos terminados: M0, M1. M2 a M8 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m8, en ese orden: m2 deja el snapshot "instalado") porque el PC del usuario no tiene la virtualización activada (se pueden correr en un VPS: `docs/pruebas-vps.md`). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 

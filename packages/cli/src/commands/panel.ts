@@ -1,17 +1,11 @@
 import type { Command } from 'commander';
 import QRCode from 'qrcode';
 import { audited, ForbiddenError, InvalidInputError, openPanelStore, ROLES, type PanelRole, type Sys } from '@hangar/core';
-import { cliSys, type GlobalOptions } from '../context';
+import { cliSys, type GlobalOptions, readStdin } from '../context';
 import { askHidden, confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 
 type Opts = GlobalOptions & { role?: string; passwordStdin?: boolean; yes?: boolean };
-
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const c of process.stdin) chunks.push(Buffer.from(c as Buffer));
-  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
-}
 
 /** Contraseña por --password-stdin o preguntada dos veces sin mostrarla. */
 async function password(g: Opts): Promise<string> {

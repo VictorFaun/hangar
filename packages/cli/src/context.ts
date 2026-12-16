@@ -25,6 +25,13 @@ export function cliContext(opts: GlobalOptions): CliContext {
 /** panel-api corre como el usuario "panel" y llama a hangar con sudo (plan 2.1). */
 export const fromPanel = (): boolean => process.env.SUDO_USER === 'panel';
 
+/** Entrada estándar completa, sin el salto de línea final (secretos y registros que manda el panel). */
+export async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(Buffer.from(c as Buffer));
+  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+}
+
 function origin(): Origin {
   if (fromPanel()) return 'panel';
   return process.env.HANGAR_ORIGIN === 'cron' ? 'cron' : 'cli';

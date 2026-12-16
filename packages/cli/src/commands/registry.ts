@@ -9,6 +9,8 @@ import {
   modelWithRegistry,
   newApp,
   openEditor,
+  previewNewApp,
+  previewRegistry,
   parseRef,
   registryText,
   renderNewApp,
@@ -17,7 +19,7 @@ import {
   type NewAppSpec,
   type NewEnvSpec,
 } from '@hangar/core';
-import { cliSys } from '../context';
+import { cliSys, readStdin } from '../context';
 import { ask, confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 import { applyWithPreview, type DryRun } from './apps';
@@ -29,6 +31,28 @@ interface NewOptions extends DryRun {
   migrations?: string;
   migrationsCommand?: string;
   apply?: boolean;
+  preview?: boolean;
+}
+
+/** `hangar edit --stdin`: el panel manda el registro completo; sin terminal ni editor. */
+async function editFromStdin({ sys, out }: ReturnType<typeof cliSys>, app: string, g: DryRun & { apply?: boolean; preview?: boolean }): Promise<number> {
+  await registryText(sys, app);
+  const text = await readStdin();
+  const model = await loadConfig(sys.paths);
+  if (g.preview || g.dryRun) {
+    const r = await previewRegistry(sys, model, app, text);
+    out.result(r, () => (r.changes.length ? r.changes.map((c) => `  · ${c.action}: ${c.target}${c.diff ? `\n${c.diff}` : ''}`).join('\n') : 'Sin cambios.'));
+    return 0;
+  }
+  if (!g.yes) throw new InvalidInputError('con --stdin usa --preview para ver los cambios o --yes para guardarlos');
+  const saved = await saveRegistryEdit(sys, model, app, text);
+  if (!saved.changed || g.apply === false) {
+    out.result(saved, () => (saved.changed ? `Registro de ${app} guardado.` : 'Sin cambios.'));
+    return 0;
+  }
+  const report = await apply(sys, await loadConfig(sys.paths), { app });
+  out.result({ ...saved, report }, () => `Registro de ${app} guardado y aplicado.`);
+  return 0;
 }
 
 /** `<entorno>=<dominio>[:<rama>]`. Sin rama, el entorno es de deploy manual. */
@@ -89,6 +113,7 @@ export function registerRegistryCommands(program: Command): void {
     .option('--migrations <modo>', 'api: none, sql o command')
     .option('--migrations-command <comando>', 'con --migrations command, por ejemplo "npm run migrate"')
     .option('--apply', 'aplica la app después de crear el registro')
+    .option('--preview', 'muestra el registro, los cambios que haría apply y el estado del DNS, sin escribir nada')
     .option('--dry-run', 'muestra el registro sin escribirlo')
     .option('-y, --yes', 'no pide confirmación')
     .action(
@@ -97,6 +122,11 @@ export function registerRegistryCommands(program: Command): void {
         const ctx = cliSys(g);
         const { sys, out } = ctx;
         const interactive = !g.json && isInteractive();
+        if (g.preview) {
+          const r = await previewNewApp(sys, await loadConfig(sys.paths), specFromOptions(name, g));
+          out.result(r, () => [r.text, ...r.changes.map((c) => `  · ${c.action}: ${c.target}`), ...r.dns.filter((d) => !d.ok).map((d) => `  ! ${d.domain} no apunta a este servidor`)].join('\n'));
+          return 0;
+        }
         const spec = interactive ? await wizard(name, g) : specFromOptions(name, g);
         const text = renderNewApp(spec);
         if (interactive && !g.yes && !g.dryRun) {
@@ -108,6 +138,12 @@ export function registerRegistryCommands(program: Command): void {
         }
         const model = await loadConfig(sys.paths);
         const r = await newApp(sys, model, spec);
+        if (g.json && !g.dryRun) {
+          // Un solo documento JSON: el registro creado y, con --apply, el resultado de apply.
+          const report = g.apply ? await apply(sys, await loadConfig(sys.paths), parseRef(name)) : undefined;
+          out.result({ ...r, ...(report ? { report } : {}) }, () => r.file);
+          return 0;
+        }
         out.result(r, () =>
           [
             g.dryRun ? `Se escribiría ${r.file}:\n\n${r.text}` : `Registro creado: ${r.file}`,
@@ -134,11 +170,21 @@ export function registerRegistryCommands(program: Command): void {
     .option('--no-apply', 'solo guarda el registro, sin aplicar')
     .option('--dry-run', 'valida y muestra lo que cambiaría sin guardar')
     .option('-y, --yes', 'aplica sin pedir confirmación')
+    .option('--print', 'muestra el registro actual')
+    .option('--stdin', 'lee el registro nuevo de la entrada estándar (con --preview o --yes)')
+    .option('--preview', 'con --stdin: muestra lo que cambiaría, sin guardar')
     .action(
       action(async (name: string, _o: unknown, cmd: Command) => {
-        const g = cmd.optsWithGlobals<DryRun & { apply?: boolean }>();
+        const g = cmd.optsWithGlobals<DryRun & { apply?: boolean; print?: boolean; stdin?: boolean; preview?: boolean }>();
         const ctx = cliSys(g);
         const { sys, out } = ctx;
+        if (g.print) {
+          const app = parseRef(name).app;
+          const text = await registryText(sys, app);
+          out.result({ app, text }, () => text);
+          return 0;
+        }
+        if (g.stdin) return editFromStdin(ctx, parseRef(name).app, g);
         if (!isInteractive()) throw new InvalidInputError('edit necesita una terminal; edita /etc/hangar/apps/<app>.yml y corre hangar validate y hangar apply');
         const app = parseRef(name).app;
         const original = await registryText(sys, app);

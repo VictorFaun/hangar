@@ -3,6 +3,7 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
+import { renderNewApp } from '@hangar/core';
 import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo } from '@hangar/core';
 
 const DAY = 86_400_000;
@@ -30,6 +31,8 @@ interface DemoUnit {
   ago: number;
   result: DeployRecord['result'];
   branch?: string;
+  /** Creada en la demo: todavía sin releases ni deploys. */
+  fresh?: boolean;
 }
 
 const UNITS: DemoUnit[] = [
@@ -58,15 +61,46 @@ interface UnitChanges {
   pending: string[];
 }
 
+/** Diff de líneas (LCS), suficiente para registros de unas decenas de líneas. */
+export function lineDiff(a: string, b: string): string {
+  const x = a.split('\n');
+  const y = b.split('\n');
+  const t: number[][] = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) t[i]![j] = x[i] === y[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      out.push(`  ${x[i]}`);
+      i++;
+      j++;
+    } else if (j < y.length && (i >= x.length || t[i]![j + 1]! >= t[i + 1]![j]!)) out.push(`+ ${y[j++]}`);
+    else out.push(`- ${x[i++]}`);
+  }
+  return out.join('\n');
+}
+
+const domainsOf = (text: string) => [...text.matchAll(/^\s*(?:domain|[a-z][a-z0-9]*):\s*([a-z0-9-]+(?:\.[a-z0-9-]+)+)\s*$/gm)].map((m) => m[1]!).sort();
+
+type DemoVar = { key: string; source: 'hangar' | 'usuario'; value: string };
+
 export class DemoHangarRunner implements HangarRunner {
   private readonly units = UNITS.map((u) => ({ ...u }));
+  private readonly registries = new Map<string, string>();
+  private readonly vars = new Map<string, DemoVar[]>();
+  private readonly dnsSeen = new Set<string>();
   private readonly changes = new Map<string, UnitChanges>();
   private readonly snapshots: BackupFile[] = [];
   private readonly log: AuditEntry[] = [];
   /** Las releases se calculan desde un instante fijo: sus nombres no cambian mientras corre. */
   private readonly t0: Date;
 
-  constructor(private readonly now: () => Date = () => new Date()) {
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    /** Pausa de las respuestas (ms), para ver el estado "trabajando"; 0 en las pruebas. */
+    private readonly pace = { read: 60, action: 900 },
+  ) {
     this.t0 = now();
   }
 
@@ -90,6 +124,7 @@ export class DemoHangarRunner implements HangarRunner {
   /** Historial generado (sin lo hecho en la demo). */
   private baseDeploys(u: DemoUnit): DeployRecord[] {
     const out: DeployRecord[] = [];
+    if (u.fresh) return out;
     let ago = u.ago;
     for (let i = 0; i < 8; i++) {
       const sha = SHAS[(i + u.ref.length) % SHAS.length]!;
@@ -122,7 +157,7 @@ export class DemoHangarRunner implements HangarRunner {
     const list = this.baseDeploys(u)
       .filter((d) => d.result === 'ok' || d.result === 'reverted')
       .slice(0, 5);
-    const current = this.ch(u.ref).current ?? (list[0]!.result === 'reverted' ? list[1]!.release : list[0]!.release);
+    const current = this.ch(u.ref).current ?? (list[0]?.result === 'reverted' ? list[1]?.release : list[0]?.release);
     return list.map((d) => ({
       release: d.release,
       date: `${d.at.slice(0, 10)} ${d.at.slice(11, 19)} UTC`,
@@ -133,7 +168,7 @@ export class DemoHangarRunner implements HangarRunner {
   }
 
   private currentRelease(ref: string): string {
-    return this.releases(ref).find((r) => r.current)!.release;
+    return this.releases(ref).find((r) => r.current)?.release ?? '';
   }
 
   private status(app?: string): StatusRow[] {
@@ -146,11 +181,10 @@ export class DemoHangarRunner implements HangarRunner {
           type: u.type,
           domain: u.domain,
           ...(u.port ? { port: u.port } : {}),
-          release: this.currentRelease(u.ref),
+          ...(this.currentRelease(u.ref) ? { release: this.currentRelease(u.ref) } : {}),
           state: u.state,
           ...(u.cpu !== undefined && u.state === 'online' ? { cpu: u.cpu, memory_mb: u.mem, restarts: u.restarts } : {}),
-          last_deploy: last?.at ?? iso(this.t0, u.ago),
-          last_result: last?.result ?? u.result,
+          ...(last || !u.fresh ? { last_deploy: last?.at ?? iso(this.t0, u.ago), last_result: last?.result ?? u.result } : {}),
         };
       });
   }
@@ -242,7 +276,7 @@ export class DemoHangarRunner implements HangarRunner {
     c.records.unshift({ release: rel, commit: rel.slice(-7), ...(u.branch ? { branch: u.branch } : {}), at: this.now().toISOString(), result: 'ok', origin: 'panel', actor: `panel:${actor.username}`, duration_ms: 4_200, kind, ...(from ? { message: `desde ${from}` } : {}) });
   }
 
-  private act(args: string[], actor: PanelActor): unknown {
+  private act(args: string[], actor: PanelActor, input?: string): unknown {
     const [cmd, a1, a2] = args;
     switch (cmd) {
       case 'rollback': {
@@ -295,9 +329,26 @@ export class DemoHangarRunner implements HangarRunner {
         return { ref: a1, ran, ...(ran.length ? { snapshot: 'pre-migración' } : {}) };
       }
       case 'db': {
+        if (a1 === 'clone') {
+          const from = args[args.indexOf('--from') + 1]!;
+          const to = args[args.indexOf('--to') + 1]!;
+          const targets = this.units.filter((x) => x.type === 'api' && (x.ref === `${a2}@${to}` || (x.ref.startsWith(`${a2}/`) && x.ref.endsWith(`@${to}`))));
+          if (targets.length === 0) throw new HangarCallError(`${a2} no tiene una base en ${to}`, 3);
+          if (to === 'prod' && !args.includes('--confirm')) throw new HangarCallError(`${a2}@prod es protegido: confirma con --confirm`, 4);
+          this.record(actor, 'db clone', { app: a2, from, to });
+          return targets.map((x) => ({ from: x.ref.replace(`@${to}`, `@${from}`), to: x.ref, sanitized: true }));
+        }
         const ref = a2!;
         const u = this.unit(ref);
         if (u.type !== 'api') throw new HangarCallError(`${ref} no tiene base de datos`, 2);
+        if (a1 === 'restore') {
+          const snap = args[args.indexOf('--snapshot') + 1]!;
+          if (ref.endsWith('@prod') && !args.includes('--confirm')) throw new HangarCallError(`${ref} es protegido: confirma con --confirm`, 4);
+          const safety = `pre-restore-${this.now().toISOString().replace(/[-:]/g, '').slice(0, 15)}.sql.gz`;
+          this.snapshots.unshift({ ref: u.ref, kind: 'snapshot', file: safety, size: 2_200_000, at: this.now().toISOString() });
+          this.record(actor, 'db restore', { ref, snapshot: snap });
+          return { ref, restored: snap, safety };
+        }
         if (a1 === 'reset') {
           if (ref.endsWith('@prod')) throw new HangarCallError(`${ref} es protegido`, 4);
           this.record(actor, 'db reset', { ref });
@@ -310,16 +361,241 @@ export class DemoHangarRunner implements HangarRunner {
         return { ref, file };
       }
       default:
+        return this.admin(args, actor, input);
+    }
+  }
+
+  // ------------------------------------------------------------------------ nivel 3
+
+  private appUnits(app: string): DemoUnit[] {
+    return this.units.filter((u) => u.ref.startsWith(`${app}@`) || u.ref.startsWith(`${app}/`));
+  }
+
+  private registry(app: string): string {
+    const saved = this.registries.get(app);
+    if (saved) return saved;
+    const units = this.appUnits(app);
+    if (units.length === 0) throw new HangarCallError(`no existe el registro de "${app}"`, 3);
+    if (units.some((u) => u.ref.includes('/'))) {
+      const envs = [...new Set(units.map((u) => u.ref.split('@')[1]!))];
+      const comps = [...new Set(units.map((u) => u.ref.split('@')[0]!.split('/')[1]!))];
+      const envUnits = (e: string) => units.filter((u) => u.ref.endsWith(`@${e}`));
+      return [
+        'schema_version: 1',
+        `name: ${app}`,
+        'components:',
+        ...comps.flatMap((c) => {
+          const any = units.find((u) => u.ref.startsWith(`${app}/${c}@`))!;
+          return [`  ${c}:`, `    type: ${any.type}`, `    repo: mi-org/${app}-${c}`, ...(any.type === 'api' ? ['    healthcheck: /health', '    migrations:', '      tool: sql'] : ['    spa: true'])];
+        }),
+        'environments:',
+        ...envs.flatMap((e) => {
+          const branch = envUnits(e).find((u) => u.branch)?.branch;
+          return [
+            `  ${e}:`,
+            ...(e === 'prod' ? ['    protected: true'] : []),
+            '    domains:',
+            ...envUnits(e).map((u) => `      ${u.ref.split('@')[0]!.split('/')[1]}: ${u.domain}`),
+            ...(branch ? [`    branch: ${branch}`] : ['    deploy: manual']),
+          ];
+        }),
+        '',
+      ].join('\n');
+    }
+    const first = units[0]!;
+    return renderNewApp({
+      name: app,
+      type: first.type,
+      repo: `mi-org/${app}`,
+      environments: units.map((u) => ({ name: u.ref.split('@')[1]!, domain: u.domain, ...(u.branch ? { branch: u.branch } : {}) })),
+      ...(first.type === 'api' ? { migrations: 'sql' as const } : {}),
+    });
+  }
+
+  private varsOf(ref: string): DemoVar[] {
+    const u = this.unit(ref);
+    if (u.type !== 'api') throw new HangarCallError(`${ref} es una web estática: no tiene .env`, 2);
+    let v = this.vars.get(u.ref);
+    if (!v) {
+      const env = u.ref.split('@')[1]!;
+      const db = u.ref.split('@')[0]!.replace(/[/-]/g, '_') + (env === 'prod' ? '' : `_${env}`);
+      v = [
+        { key: 'NODE_ENV', source: 'hangar', value: 'production' },
+        { key: 'APP_ENV', source: 'hangar', value: env },
+        { key: 'PORT', source: 'hangar', value: String(u.port) },
+        { key: 'APP_URL', source: 'hangar', value: `https://${u.domain}` },
+        { key: 'DB_HOST', source: 'hangar', value: '127.0.0.1' },
+        { key: 'DB_NAME', source: 'hangar', value: db },
+        { key: 'DB_USER', source: 'hangar', value: `${db}_app`.slice(0, 32) },
+        { key: 'DB_PASSWORD', source: 'hangar', value: '••••••' },
+        { key: 'JWT_SECRET', source: 'usuario', value: '••••••' },
+        { key: 'STRIPE_KEY', source: 'usuario', value: '••••••' },
+        { key: 'SMTP_PASSWORD', source: 'usuario', value: env === 'prod' ? '••••••' : '(vacío)' },
+      ];
+      this.vars.set(u.ref, v);
+    }
+    return v;
+  }
+
+  /** En la demo, el DNS de los dominios qa y dev "propaga" al segundo intento. */
+  private dns(domains: string[]): { domain: string; ok: boolean; addresses: string[] }[] {
+    return domains.map((d) => {
+      const late = /^(qa|dev)[.-]/.test(d) && !this.dnsSeen.has(d);
+      this.dnsSeen.add(d);
+      return { domain: d, ok: !late, addresses: late ? [] : ['203.0.113.10'] };
+    });
+  }
+
+  private applyChanges(app: string, envs: { name: string; domain: string }[], type: 'api' | 'static'): { action: string; target: string; detail?: string; diff?: string }[] {
+    return envs.flatMap((e) => {
+      const vhost = `${e.name}-${app}`;
+      const body = type === 'api' ? '    location / { proxy_pass http://127.0.0.1:<puerto>; }' : `    root /var/www/${app}/${e.name}/current;`;
+      return [
+        { action: 'mkdir', target: `/var/www/${app}/${e.name}/releases` },
+        { action: 'write', target: `/etc/nginx/sites-available/${vhost}.conf`, detail: e.domain, diff: ['+ server {', `+     server_name ${e.domain};`, '+     include /etc/hangar/snippets/tls.conf;', `+ ${body}`, '+ }'].join('\n') },
+        { action: 'symlink', target: `/etc/nginx/sites-enabled/${vhost}.conf` },
+        ...(type === 'api'
+          ? [
+              { action: 'sql', target: `CREATE DATABASE ${app.replace(/-/g, '_')}${e.name === 'prod' ? '' : `_${e.name}`}` },
+              { action: 'write', target: `/var/www/${app}/${e.name}/shared/.env`, detail: 'variables generadas por hangar (600)' },
+            ]
+          : []),
+        { action: 'exec', target: `certbot certonly --webroot -d ${e.domain}` },
+      ];
+    });
+  }
+
+  private admin(args: string[], actor: PanelActor, input: string | undefined): unknown {
+    const [cmd, a1, a2] = args;
+    const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+    const many = (n: string) => args.flatMap((x, i) => (x === n ? [args[i + 1]!] : []));
+    switch (cmd) {
+      case 'vars': {
+        const ref = a2!;
+        const list = this.varsOf(ref);
+        if (a1 === 'list') return { ref, vars: list, registry: [] };
+        const key = args[3]!;
+        const row = list.find((v) => v.key === key);
+        if (row?.source === 'hangar' && key !== 'DB_PASSWORD') throw new HangarCallError(`${key} la maneja hangar: no se puede cambiar`, 2);
+        if (a1 === 'set') {
+          if (row) row.value = '••••••';
+          else list.push({ key, source: 'usuario', value: '••••••' });
+          this.record(actor, 'vars set', { ref, keys: [key] });
+          return { ref, keys: [key], changed: true, reloaded: true };
+        }
+        if (!row) return { ref, missing: [key], changed: false, reloaded: false };
+        list.splice(list.indexOf(row), 1);
+        this.record(actor, 'vars unset', { ref, keys: [key] });
+        return { ref, missing: [], changed: true, reloaded: true };
+      }
+      case 'new': {
+        const envs = many('--env').map((e) => {
+          const [name, rest] = e.split('=') as [string, string];
+          const [domain, branch] = rest.split(':') as [string, string | undefined];
+          return { name, domain, ...(branch ? { branch } : {}) };
+        });
+        const type = opt('--type') as 'api' | 'static';
+        const mc = opt('--migrations-command');
+        const spec = { name: a1!, type, repo: opt('--repo')!, environments: envs, ...(type === 'api' ? { migrations: (opt('--migrations') ?? 'sql') as 'sql', ...(mc ? { migrationsCommand: mc } : {}) } : {}) };
+        if (this.appUnits(a1!).length > 0) throw new HangarCallError(`ya existe el registro de "${a1}"`, 4);
+        const used = envs.find((e) => this.units.some((u) => u.domain === e.domain));
+        if (used) throw new HangarCallError(`el dominio ${used.domain} ya lo usa otra app`, 2);
+        const text = renderNewApp(spec);
+        if (args.includes('--preview')) {
+          return { app: a1, text, changes: this.applyChanges(a1!, envs, type), dns: this.dns(envs.map((e) => e.domain)), ip: '203.0.113.10', domainsChanged: true };
+        }
+        let port = Math.max(...this.units.map((u) => u.port ?? 3000)) + 1;
+        for (const e of envs) {
+          this.units.push({ ref: `${a1}@${e.name}`, type, domain: e.domain, ...(type === 'api' ? { port: port++ } : {}), state: args.includes('--apply') ? 'sin release' : 'sin aplicar', ago: 0, result: 'ok', fresh: true, ...(e.branch ? { branch: e.branch } : {}) });
+        }
+        this.registries.set(a1!, text);
+        this.record(actor, 'new', { app: a1, type, envs: envs.map((e) => e.name) });
+        if (args.includes('--apply')) this.record(actor, 'apply', { ref: a1 });
+        return { app: a1, file: `/etc/hangar/apps/${a1}.yml`, text, changed: true };
+      }
+      case 'edit': {
+        const app = a1!;
+        const before = this.registry(app);
+        if (args.includes('--print')) return { app, text: before };
+        const text = input ?? '';
+        const nameLine = text.split('\n').some((l) => l.trim() === `name: ${app}`);
+        if (!nameLine) throw new HangarCallError(`el registro resultante no es válido:\n  apps/${app}.yml: name no coincide con el archivo`, 2);
+        const badType = text.split('\n').find((l) => /^\s*type:/.test(l) && !/type:\s*(api|static)\s*$/.test(l));
+        if (badType) throw new HangarCallError(`el registro resultante no es válido:\n  apps/${app}.yml: type debe ser api o static`, 2);
+        const domainsChanged = domainsOf(text).join(' ') !== domainsOf(before).join(' ');
+        if (args.includes('--preview')) {
+          if (text === before) return { app, changes: [], dns: [], domainsChanged: false };
+          const changes = [
+            { action: 'write', target: `/etc/hangar/apps/${app}.yml`, diff: lineDiff(before, text) },
+            ...this.appUnits(app).map((u) => ({ action: 'write', target: `/etc/nginx/sites-available/${u.ref.split('@')[1]}-${app}.conf`, detail: 'vhost regenerado' })),
+            { action: 'exec', target: 'nginx -t && systemctl reload nginx' },
+          ];
+          return { app, changes, dns: this.dns(domainsOf(text)), ip: '203.0.113.10', domainsChanged };
+        }
+        if (text === before) return { app, changed: false };
+        this.registries.set(app, text);
+        this.record(actor, 'edit', { app });
+        this.record(actor, 'apply', { app });
+        return { app, changed: true, report: { units: [], changed: true } };
+      }
+      case 'apply': {
+        const [app, env] = a1!.split('@') as [string, string | undefined];
+        for (const u of this.appUnits(app)) if ((!env || u.ref.endsWith(`@${env}`)) && u.state === 'sin aplicar') u.state = 'sin release';
+        this.record(actor, 'apply', { ref: a1 });
+        return { units: [], changed: true };
+      }
+      case 'env': {
+        if (a1 === 'add') {
+          const app = a2!;
+          const env = args[3]!;
+          const from = opt('--from') ?? 'prod';
+          const src = this.appUnits(app).filter((u) => u.ref.endsWith(`@${from}`));
+          if (src.length === 0) throw new HangarCallError(`${app} no tiene el entorno ${from}`, 3);
+          if (this.appUnits(app).some((u) => u.ref.endsWith(`@${env}`))) throw new HangarCallError(`${app} ya tiene el entorno ${env}`, 2);
+          const domains = many('--domain');
+          const refs = src.map((u) => u.ref.replace(`@${from}`, `@${env}`));
+          const copiedKeys = src.some((u) => u.type === 'api') ? ['JWT_SECRET', 'STRIPE_KEY', 'SMTP_PASSWORD'] : [];
+          if (args.includes('--dry-run')) return { refs, from, copiedKeys, dryRun: true };
+          let port = Math.max(...this.units.map((u) => u.port ?? 3000)) + 1;
+          const branch = opt('--branch');
+          for (const u of src) {
+            const comp = u.ref.split('@')[0]!.split('/')[1];
+            const d = (comp ? domains.find((x) => x.startsWith(`${comp}=`))?.split('=')[1] : domains[0]) ?? `${env}-${u.domain}`;
+            this.units.push({ ref: u.ref.replace(`@${from}`, `@${env}`), type: u.type, domain: d, ...(u.type === 'api' ? { port: port++ } : {}), state: 'sin release', ago: 0, result: 'ok', fresh: true, ...(branch ? { branch } : {}) });
+          }
+          this.registries.delete(app);
+          this.record(actor, 'env add', { app, env, from });
+          return { refs, from, copiedKeys };
+        }
+        const ref = a2!;
+        const [app, env] = ref.split('@') as [string, string];
+        const gone = this.appUnits(app).filter((u) => u.ref.endsWith(`@${env}`));
+        if (gone.length === 0) throw new HangarCallError(`${app} no tiene el entorno ${env}`, 3);
+        if (env === 'prod' && opt('--confirm') !== app) throw new HangarCallError(`${ref} es protegido: confirma con --confirm ${app}`, 4);
+        for (const u of gone) this.units.splice(this.units.indexOf(u), 1);
+        this.registries.delete(app);
+        this.record(actor, 'env remove', { ref });
+        return { removed: gone.map((u) => u.ref), backups: gone.filter((u) => u.type === 'api').map((u) => `/var/backups/hangar/removed/${u.ref.replace(/[@/]/g, '-')}.sql.gz`) };
+      }
+      case 'remove': {
+        const gone = this.appUnits(a1!);
+        if (gone.length === 0) throw new HangarCallError(`no existe "${a1}"`, 3);
+        for (const u of gone) this.units.splice(this.units.indexOf(u), 1);
+        this.registries.delete(a1!);
+        this.record(actor, 'remove', { app: a1 });
+        return { removed: gone.map((u) => u.ref), backups: [`/var/backups/hangar/removed/${a1}.tar.gz`] };
+      }
+      default:
         throw new Error(`demo: comando no simulado: ${cmd}`);
     }
   }
 
-  async json<T>(args: string[], actor: PanelActor): Promise<T> {
+  async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
     const [cmd, a1] = args;
     const reads = ['system', 'status', 'releases', 'deploys', 'show', 'audit'];
-    const isRead = reads.includes(cmd!) || (cmd === 'backup' && a1 === 'list') || (cmd === 'migrate' && args.includes('--status'));
+    const isRead = reads.includes(cmd!) || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (cmd === 'vars' && a1 === 'list');
     // Las acciones tardan un poco, para ver el estado "trabajando" en la interfaz.
-    await new Promise((r) => setTimeout(r, isRead ? 60 : 900));
+    await new Promise((r) => setTimeout(r, isRead ? this.pace.read : this.pace.action));
     const data: unknown = (() => {
       switch (cmd) {
         case 'system':
@@ -337,7 +613,7 @@ export class DemoHangarRunner implements HangarRunner {
         case 'audit':
           return this.audit(args);
         default:
-          return this.act(args, actor);
+          return this.act(args, actor, input);
       }
     })();
     return data as T;

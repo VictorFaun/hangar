@@ -9,6 +9,10 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import {
   HangarCallError,
   HangarError,
+  assertBackupName,
+  assertEnvKey,
+  newAppArgs,
+  type NewAppInput,
   PANEL_LIMITS,
   PanelStore,
   panelRef,
@@ -370,6 +374,161 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
       return { ok: true, result: await opts.hangar.promote(actor(req), req.params.app, from, to, component) };
     },
   );
+
+  // -------------------------------------------------------------------------- nivel 3 (admin)
+
+  const admin = { config: { role: 'admin' as const } };
+  const str = (max: number) => ({ type: 'string', maxLength: max }) as const;
+  /** Exige el nombre de la app escrito a mano (plan 2.3: "pide TOTP y el nombre"). */
+  const typedName = (req: FastifyRequest<{ Body: { confirm?: string } }>, reply: FastifyReply, app: string): boolean => {
+    if (req.body?.confirm === app) return true;
+    void reply.code(400).send({ error: `escribe el nombre de la app (${app}) para confirmar` });
+    return false;
+  };
+
+  const varsH = async (req: FastifyRequest<{ Params: EnvParams }>) => opts.hangar.varsList(actor(req), refOf(req.params));
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/vars', admin, varsH);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/:component/vars', admin, varsH);
+
+  type VarParams = EnvParams & { key: string };
+  const varBody = { type: 'object', required: ['value'], additionalProperties: false, properties: { value: str(4096) } } as const;
+  const setVarH = async (req: FastifyRequest<{ Params: VarParams; Body: { value: string } }>, reply: FastifyReply) => {
+    panelRef(req.params.app, req.params.env, req.params.component);
+    assertEnvKey(req.params.key);
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.varsSet(actor(req), refOf(req.params), req.params.key, req.body.value) };
+  };
+  const unsetVarH = async (req: FastifyRequest<{ Params: VarParams }>, reply: FastifyReply) => {
+    panelRef(req.params.app, req.params.env, req.params.component);
+    assertEnvKey(req.params.key);
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.varsUnset(actor(req), refOf(req.params), req.params.key) };
+  };
+  app.put<{ Params: VarParams; Body: { value: string } }>('/api/apps/:app/:env/vars/:key', { ...admin, schema: { body: varBody } }, setVarH);
+  app.put<{ Params: VarParams; Body: { value: string } }>('/api/apps/:app/:env/:component/vars/:key', { ...admin, schema: { body: varBody } }, setVarH);
+  app.delete<{ Params: VarParams }>('/api/apps/:app/:env/vars/:key', admin, unsetVarH);
+  app.delete<{ Params: VarParams }>('/api/apps/:app/:env/:component/vars/:key', admin, unsetVarH);
+
+  const restoreBody = { type: 'object', required: ['snapshot'], additionalProperties: false, properties: { snapshot: str(200), confirm: str(40) } } as const;
+  const restoreH = async (req: FastifyRequest<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>, reply: FastifyReply) => {
+    const { app: a, env, component } = req.params;
+    panelRef(a, env, component);
+    assertBackupName(req.body.snapshot);
+    const prot = await isProtected(req, a, env, component);
+    if (prot && !typedName(req, reply, a)) return reply;
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.dbRestore(actor(req), refOf(req.params), req.body.snapshot, prot ? a : undefined) };
+  };
+  app.post<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>('/api/apps/:app/:env/db/restore', { ...admin, schema: { body: restoreBody } }, restoreH);
+  app.post<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>('/api/apps/:app/:env/:component/db/restore', { ...admin, schema: { body: restoreBody } }, restoreH);
+
+  app.post<{ Params: { app: string }; Body: { from: string; to: string; component?: string; confirm?: string } }>(
+    '/api/apps/:app/db/clone',
+    { ...admin, schema: { body: { type: 'object', required: ['from', 'to'], additionalProperties: false, properties: { from: str(40), to: str(40), component: str(40), confirm: str(40) } } } },
+    async (req, reply) => {
+      const { from, to, component } = req.body;
+      panelRef(req.params.app, from, component);
+      panelRef(req.params.app, to, component);
+      const prot = await isProtected(req, req.params.app, to, component);
+      if (prot && !typedName(req, reply, req.params.app)) return reply;
+      if (needsReauth(req, reply)) return reply;
+      return { ok: true, result: await opts.hangar.dbClone(actor(req), req.params.app, from, to, component, prot ? req.params.app : undefined) };
+    },
+  );
+
+  // Asistente de nueva app (plan 2.2) y edición del registro.
+  const newAppProps = {
+    name: str(40),
+    type: { type: 'string', enum: ['api', 'static'] },
+    repo: str(200),
+    environments: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 10,
+      items: { type: 'object', required: ['name', 'domain'], additionalProperties: false, properties: { name: str(40), domain: str(253), branch: str(100) } },
+    },
+    migrations: { type: 'string', enum: ['none', 'sql', 'command'] },
+    migrationsCommand: str(200),
+  } as const;
+  const newAppRequired = ['name', 'type', 'repo', 'environments'];
+  app.post<{ Body: NewAppInput }>('/api/apps/preview', { ...admin, schema: { body: { type: 'object', required: newAppRequired, additionalProperties: false, properties: newAppProps } } }, async (req) =>
+    opts.hangar.previewNewApp(actor(req), req.body),
+  );
+  app.post<{ Body: NewAppInput & { apply?: boolean } }>(
+    '/api/apps',
+    { ...admin, schema: { body: { type: 'object', required: newAppRequired, additionalProperties: false, properties: { ...newAppProps, apply: { type: 'boolean' } } } } },
+    async (req, reply) => {
+      const { apply: applyNow, ...input } = req.body;
+      newAppArgs(input);
+      if (needsReauth(req, reply)) return reply;
+      return { ok: true, result: await opts.hangar.newApp(actor(req), input, applyNow !== false) };
+    },
+  );
+
+  app.get<{ Params: { app: string } }>('/api/registry/:app', admin, async (req) => opts.hangar.registryText(actor(req), req.params.app));
+  const registryBody = { type: 'object', required: ['text'], additionalProperties: false, properties: { text: str(64 * 1024) } } as const;
+  app.post<{ Params: { app: string }; Body: { text: string } }>('/api/registry/:app/preview', { ...admin, bodyLimit: 256 * 1024, schema: { body: registryBody } }, async (req) =>
+    opts.hangar.previewEdit(actor(req), req.params.app, req.body.text),
+  );
+  app.patch<{ Params: { app: string }; Body: { text: string } }>('/api/apps/:app', { ...admin, bodyLimit: 256 * 1024, schema: { body: registryBody } }, async (req, reply) => {
+    // Plan 2.3: pide TOTP si el cambio toca dominios (lo dice la vista previa de hangar).
+    const preview = await opts.hangar.previewEdit(actor(req), req.params.app, req.body.text);
+    if (preview.domainsChanged && needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.saveEdit(actor(req), req.params.app, req.body.text) };
+  });
+
+  app.post<{ Params: { app: string }; Body: { env?: string } | undefined }>(
+    '/api/apps/:app/apply',
+    { ...admin, schema: { body: { type: 'object', additionalProperties: false, properties: { env: str(40) } } } },
+    async (req) => ({ ok: true, result: await opts.hangar.apply(actor(req), req.params.app, req.body?.env || undefined) }),
+  );
+
+  type EnvBody = { name: string; from?: string; domains?: string[]; branch?: string; copyData?: boolean; dryRun?: boolean };
+  app.post<{ Params: { app: string }; Body: EnvBody }>(
+    '/api/apps/:app/environments',
+    {
+      ...admin,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['name'],
+          additionalProperties: false,
+          properties: { name: str(40), from: str(40), domains: { type: 'array', maxItems: 10, items: str(270) }, branch: str(100), copyData: { type: 'boolean' }, dryRun: { type: 'boolean' } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { name: envName, dryRun, ...rest } = req.body;
+      panelRef(req.params.app, envName);
+      const input = { ...(rest.from ? { from: rest.from } : {}), ...(rest.domains?.length ? { domains: rest.domains } : {}), ...(rest.branch ? { branch: rest.branch } : {}), ...(rest.copyData ? { copyData: true } : {}) };
+      if (dryRun) return { ok: true, result: await opts.hangar.envAdd(actor(req), req.params.app, envName, input, true) };
+      if (needsReauth(req, reply)) return reply;
+      const added = await opts.hangar.envAdd(actor(req), req.params.app, envName, input, false);
+      // El registro ya quedó creado: si apply falla (por ejemplo, el DNS), se informa y se reintenta después.
+      try {
+        return { ok: true, result: { added, applied: await opts.hangar.apply(actor(req), req.params.app, envName) } };
+      } catch (e) {
+        if (!(e instanceof HangarError)) throw e;
+        return { ok: true, result: { added, applyError: e.message } };
+      }
+    },
+  );
+
+  const confirmBody = { type: 'object', required: ['confirm'], additionalProperties: false, properties: { confirm: str(40) } } as const;
+  app.delete<{ Params: { app: string; env: string }; Body: { confirm: string } }>('/api/apps/:app/:env', { ...admin, schema: { body: confirmBody } }, async (req, reply) => {
+    const { app: a, env } = req.params;
+    panelRef(a, env);
+    if (!typedName(req, reply, a)) return reply;
+    if (needsReauth(req, reply)) return reply;
+    const prot = await isProtected(req, a, env);
+    return { ok: true, result: await opts.hangar.envRemove(actor(req), a, env, prot ? a : undefined) };
+  });
+  app.delete<{ Params: { app: string }; Body: { confirm: string } }>('/api/apps/:app', { ...admin, schema: { body: confirmBody } }, async (req, reply) => {
+    panelRef(req.params.app);
+    if (!typedName(req, reply, req.params.app)) return reply;
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.removeApp(actor(req), req.params.app) };
+  });
 
   app.get<{ Querystring: { app?: string } }>('/api/backups', async (req) => opts.hangar.backups(actor(req), req.query.app || undefined));
 

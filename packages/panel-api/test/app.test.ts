@@ -15,11 +15,11 @@ const secrets: Record<string, string> = {};
 
 /** Runner que registra las llamadas y responde con el demo. */
 class SpyRunner implements HangarRunner {
-  calls: { args: string[]; actor: PanelActor }[] = [];
-  private readonly demo = new DemoHangarRunner(now);
-  json<T>(args: string[], actor: PanelActor): Promise<T> {
-    this.calls.push({ args, actor });
-    return this.demo.json<T>(args, actor);
+  calls: { args: string[]; actor: PanelActor; input?: string }[] = [];
+  private readonly demo = new DemoHangarRunner(now, { read: 0, action: 0 });
+  json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
+    this.calls.push({ args, actor, ...(input !== undefined ? { input } : {}) });
+    return this.demo.json<T>(args, actor, input);
   }
   stream(args: string[], actor: PanelActor, onLine: (l: string) => void) {
     this.calls.push({ args, actor });
@@ -237,6 +237,96 @@ describe('panel-api', () => {
       expect(runner.calls.some((c) => c.args[0] === 'db')).toBe(false);
       expect((await post(app, op, '/api/apps/api-tienda/demo/db/reset')).statusCode).toBe(200);
       expect(runner.calls.at(-1)!.args).toEqual(['db', 'reset', 'api-tienda@demo', '--yes']);
+    });
+  });
+
+  describe('nivel 3: administración', () => {
+    type App = Awaited<ReturnType<typeof setup>>['app'];
+    const send = async (app: App, who: { session: string; csrf: string }, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, payload?: object) =>
+      app.inject({ method, url, cookies: { '__Host-hangar_session': who.session }, headers: { 'x-csrf-token': who.csrf, 'sec-fetch-site': 'same-origin' }, ...(payload ? { payload } : {}) });
+    const get = (app: App, who: { session: string }, url: string) => app.inject({ url, cookies: { '__Host-hangar_session': who.session } });
+    const reauth = async (app: App, who: { session: string; csrf: string }, user: string) => {
+      advance(1);
+      const code = hotp(base32Decode(secrets[user]!), totpCounter(clock));
+      expect((await send(app, who, 'POST', '/api/auth/reauth', { code })).statusCode).toBe(200);
+    };
+
+    it('solo el admin ve las variables, y fijar una pide TOTP y manda el valor por stdin', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await get(app, op, '/api/apps/api-tienda/prod/vars')).statusCode).toBe(403);
+      expect((await send(app, op, 'PUT', '/api/apps/api-tienda/prod/vars/STRIPE_KEY', { value: 'x' })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const list = (await get(app, ana, '/api/apps/api-tienda/prod/vars')).json() as { vars: { key: string; value: string }[] };
+      expect(list.vars.find((v) => v.key === 'STRIPE_KEY')!.value).toBe('••••••');
+      expect((await send(app, ana, 'PUT', '/api/apps/api-tienda/prod/vars/STRIPE_KEY', { value: 'sk_live_123' })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'PUT', '/api/apps/api-tienda/prod/vars/STRIPE_KEY', { value: 'sk_live_123' })).statusCode).toBe(200);
+      const call = runner.calls.at(-1)!;
+      expect(call.args).toEqual(['vars', 'set', 'api-tienda@prod', 'STRIPE_KEY', '--stdin']);
+      expect(call.input).toBe('sk_live_123');
+      expect(JSON.stringify(runner.calls.map((c) => c.args))).not.toContain('sk_live_123');
+      expect((await send(app, ana, 'PUT', '/api/apps/api-tienda/prod/vars/MAL%20NOMBRE', { value: 'x' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'DELETE', '/api/apps/api-tienda/prod/vars/SMTP_PASSWORD')).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['vars', 'unset', 'api-tienda@prod', 'SMTP_PASSWORD']);
+    });
+
+    it('restaurar en un entorno protegido pide el nombre y el código', async () => {
+      const { app, runner } = await setup();
+      const ana = await login(app, 'ana');
+      const snap = '20261216.sql.gz';
+      expect((await send(app, ana, 'POST', '/api/apps/api-tienda/prod/db/restore', { snapshot: snap })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/apps/api-tienda/prod/db/restore', { snapshot: snap, confirm: 'api-tienda' })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/apps/api-tienda/prod/db/restore', { snapshot: snap, confirm: 'api-tienda' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['db', 'restore', 'api-tienda@prod', '--snapshot', snap, '--confirm', 'api-tienda']);
+      expect((await send(app, ana, 'POST', '/api/apps/api-tienda/qa/db/restore', { snapshot: '../../etc/shadow' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/apps/api-tienda/db/clone', { from: 'prod', to: 'qa' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['db', 'clone', 'api-tienda', '--from', 'prod', '--to', 'qa', '--yes']);
+    });
+
+    it('asistente: vista previa sin cambios, crear pide TOTP, y editar pide TOTP solo si toca dominios', async () => {
+      const { app, runner } = await setup();
+      const ana = await login(app, 'ana');
+      const spec = { name: 'reservas', type: 'api', repo: 'mi-org/reservas', environments: [{ name: 'prod', domain: 'api.reservas.cl', branch: 'main' }, { name: 'qa', domain: 'qa-api.reservas.cl', branch: 'qa' }] };
+      const pre = (await send(app, ana, 'POST', '/api/apps/preview', spec)).json() as { text: string; changes: unknown[]; dns: { ok: boolean }[] };
+      expect(pre.text).toContain('name: reservas');
+      expect(pre.changes.length).toBeGreaterThan(0);
+      expect(pre.dns.map((d) => d.ok)).toEqual([true, false]);
+      expect((await send(app, ana, 'POST', '/api/apps', { ...spec, repo: 'x;rm -rf' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/apps', spec)).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/apps', spec)).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['new', 'reservas', '--type', 'api', '--repo', 'mi-org/reservas', '--env', 'prod=api.reservas.cl:main', '--env', 'qa=qa-api.reservas.cl:qa', '--migrations', 'sql', '--apply', '--yes']);
+      const { text } = (await get(app, ana, '/api/registry/reservas')).json() as { text: string };
+      advance(10);
+      const same = text.replace('healthcheck: /health', 'healthcheck: /salud');
+      expect((await send(app, ana, 'POST', '/api/registry/reservas/preview', { text: same })).json()).toMatchObject({ domainsChanged: false });
+      expect((await send(app, ana, 'PATCH', '/api/apps/reservas', { text: same })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)).toMatchObject({ args: ['edit', 'reservas', '--stdin', '--yes'], input: same });
+      const moved = same.replace('qa-api.reservas.cl', 'pruebas-api.reservas.cl');
+      expect((await send(app, ana, 'PATCH', '/api/apps/reservas', { text: moved })).statusCode).toBe(428);
+      expect((await send(app, ana, 'PATCH', '/api/apps/reservas', { text: moved.replace('name: reservas', 'name: otra') })).statusCode).toBe(400);
+    });
+
+    it('crear y quitar entornos y apps pide TOTP y el nombre escrito', async () => {
+      const { app, runner } = await setup();
+      const ana = await login(app, 'ana');
+      const dry = (await send(app, ana, 'POST', '/api/apps/web-tienda/environments', { name: 'demo', from: 'qa', domains: ['demo.tienda.cl'], dryRun: true })).json();
+      expect(dry).toMatchObject({ ok: true, result: { refs: ['web-tienda@demo'] } });
+      expect((await send(app, ana, 'POST', '/api/apps/web-tienda/environments', { name: 'demo', from: 'qa', domains: ['demo.tienda.cl'] })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/apps/web-tienda/environments', { name: 'demo', from: 'qa', domains: ['demo.tienda.cl'] })).json()).toMatchObject({ ok: true, result: { added: { refs: ['web-tienda@demo'] } } });
+      expect(runner.calls.at(-1)!.args).toEqual(['apply', 'web-tienda@demo', '--yes']);
+      expect((await send(app, ana, 'DELETE', '/api/apps/web-tienda/demo', { confirm: 'otra' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'DELETE', '/api/apps/web-tienda/demo', { confirm: 'web-tienda' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['env', 'remove', 'web-tienda@demo', '--yes']);
+      expect((await send(app, ana, 'DELETE', '/api/apps/web-tienda/prod', { confirm: 'web-tienda' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['env', 'remove', 'web-tienda@prod', '--confirm', 'web-tienda', '--yes']);
+      expect((await send(app, ana, 'DELETE', '/api/apps/landing', { confirm: 'landing' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['remove', 'landing', '--confirm', 'landing']);
+      advance(10);
+      expect((await send(app, ana, 'DELETE', '/api/apps/web-tienda', { confirm: 'web-tienda' })).statusCode).toBe(428);
     });
   });
 });

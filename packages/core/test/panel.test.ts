@@ -169,8 +169,9 @@ describe('regla de sudoers del panel', () => {
   it('cada llamada del panel calza con la regla, y nada más pasa', async () => {
     const calls: string[] = [];
     const runner: HangarRunner = {
-      json: async <T,>(args: string[]) => {
+      json: async <T,>(args: string[], _a: unknown, input?: string) => {
         calls.push([BIN, ...args, '--json'].join(' '));
+        if (input !== undefined) inputs.push(input);
         return [] as T;
       },
       stream: (args: string[]) => {
@@ -178,6 +179,7 @@ describe('regla de sudoers del panel', () => {
         return { stop: () => undefined, done: Promise.resolve() };
       },
     };
+    const inputs: string[] = [];
     const h = new PanelHangar(runner);
     const a = { username: 'ana', ip: '100.64.0.2' };
     await h.system(a);
@@ -202,11 +204,42 @@ describe('regla de sudoers del panel', () => {
     await h.migrate(a, r);
     await h.dbReset(a, r);
     await h.dbBackup(a, r);
+    // nivel 3
+    await h.varsList(a, r);
+    await h.varsSet(a, r, 'DB_PASSWORD', 's3cr3t $(id) ; x');
+    await h.varsUnset(a, r, 'OLD_KEY');
+    await h.dbRestore(a, r, 'pre-migrate-20261215-101500.sql.gz');
+    await h.dbRestore(a, { app: 'tienda', env: 'prod' }, 'tienda_prod-20261216.sql.gz', 'tienda');
+    await h.dbClone(a, 'tienda', 'prod', 'qa');
+    await h.dbClone(a, 'clinica', 'qa', 'prod', 'api', 'clinica');
+    const spec = { name: 'tienda', type: 'api' as const, repo: 'org/tienda-api', environments: [{ name: 'prod', domain: 'api.tienda.cl', branch: 'main' }, { name: 'qa', domain: 'qa-api.tienda.cl' }], migrations: 'command' as const, migrationsCommand: 'npm run migrate' };
+    await h.previewNewApp(a, spec);
+    await h.newApp(a, spec, true);
+    await h.newApp(a, { ...spec, type: 'static', migrations: undefined }, false);
+    await h.registryText(a, 'tienda');
+    await h.previewEdit(a, 'tienda', 'name: tienda\n');
+    await h.saveEdit(a, 'tienda', 'name: tienda\n');
+    await h.apply(a, 'tienda', 'qa');
+    await h.envAdd(a, 'tienda', 'demo', { from: 'qa', domains: ['demo.tienda.cl'], branch: 'demo', copyData: true }, true);
+    await h.envAdd(a, 'clinica', 'demo', { domains: ['api=demo-api.clinica.cl', 'web=demo.clinica.cl'] }, false);
+    await h.envRemove(a, 'tienda', 'demo');
+    await h.envRemove(a, 'tienda', 'prod', 'tienda');
+    await h.removeApp(a, 'tienda');
+    // El secreto va por stdin, nunca en los argumentos.
+    expect(calls.some((c) => c.includes('s3cr3t'))).toBe(false);
+    expect(inputs).toContain('s3cr3t $(id) ; x');
+    expect(() => h.varsSet(a, r, 'A B', 'x')).toThrow(/variable inválido/);
+    expect(() => h.varsSet(a, r, 'A', 'x\ny')).toThrow(/saltos de línea/);
+    expect(() => h.dbRestore(a, r, '../../etc/shadow')).toThrow(/respaldo inválido/);
+    expect(() => h.newApp(a, { ...spec, repo: 'x; rm' }, false)).toThrow(/repo inválido/);
+    expect(() => h.newApp(a, { ...spec, environments: [{ name: 'prod', domain: 'a b' }] }, false)).toThrow(/dominio inválido/);
+    expect(() => h.newApp(a, { ...spec, migrationsCommand: 'npm run x && curl evil' }, false)).toThrow(/comando de migraciones/);
+    expect(() => h.envAdd(a, 'tienda', 'demo', { domains: ['../x'] }, true)).toThrow(/dominio inválido/);
     expect(() => h.rollback(a, r, '../x')).toThrow(/release inválida/);
     expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);
     const patterns = await sudoersPatterns();
     for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
-    for (const bad of [`${BIN} env remove tienda@prod --json`, `${BIN} vars set tienda@prod A=1 --json`, `${BIN} self-update --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`]) {
+    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} self-update --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`]) {
       expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
     }
   });

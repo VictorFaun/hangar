@@ -334,13 +334,15 @@ Empieza cuando `v1.0.0` está instalada y estable. Se prueba en la misma VM, con
 
 ### P4 – Nivel 3: administración
 
-- [ ] Asistente de nueva app o proyecto con vista previa del diff
-- [ ] Edición de configuración y de Nginx
-- [ ] Variables de solo escritura, restaurar y clonar bases
-- [ ] Crear y quitar entornos
-- [ ] Reautenticación con TOTP en acciones sensibles
+- [x] Asistente de nueva app o proyecto con vista previa del diff
+- [x] Edición de configuración y de Nginx
+- [x] Variables de solo escritura, restaurar y clonar bases
+- [x] Crear y quitar entornos
+- [x] Reautenticación con TOTP en acciones sensibles
 
 **Listo cuando:** se puede crear, operar y borrar el proyecto de ejemplo completo sin usar la terminal.
+
+*Estado: código terminado, con pruebas de los comandos exactos, de la regla de sudoers y de los permisos de cada ruta, y probado en modo demo. El asistente crea apps sueltas; un proyecto (web + API) se arma con dos apps y `hangar project merge`, o editando el registro en el panel. Falta recorrer el criterio con el proyecto de ejemplo en un servidor (D-079 a D-082).*
 
 ### P5 – Pruebas de seguridad
 

@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorText, Session, unitPath } from '../api';
 import { ago, duration, envOrder, KIND_TEXT, ORIGIN_TEXT, releaseParts, resultTone, RESULT_TEXT, stateTone, when } from '../format';
@@ -6,9 +7,13 @@ import type { AppGroup, EnvDetail, MigrateStatus } from '../types';
 import { Dialogs } from '../ui/dialogs';
 import { Icon } from '../ui/icon';
 import { Toasts } from '../ui/toasts';
+import { DatabasePanel } from './detail/database';
+import { EnvironmentsPanel } from './detail/environments';
+import { RegistryEditor } from './detail/registry';
+import { VarsPanel } from './detail/vars';
 import { LogsView } from './logs';
 
-type Tab = 'releases' | 'deploys' | 'migrations' | 'logs' | 'config';
+type Tab = 'resumen' | 'releases' | 'deploys' | 'migrations' | 'logs' | 'vars' | 'database' | 'config' | 'environments';
 
 const CONFIG_TEXT: Record<string, string> = {
   type: 'Tipo',
@@ -29,141 +34,66 @@ const CONFIG_TEXT: Record<string, string> = {
 
 @Component({
   selector: 'hangar-app-detail',
-  imports: [RouterLink, LogsView, Icon],
+  imports: [RouterLink, NgTemplateOutlet, LogsView, Icon, VarsPanel, DatabasePanel, RegistryEditor, EnvironmentsPanel],
   template: `
     <header class="topbar">
       <div class="titles">
-        <div class="crumbs"><a routerLink="/">Inicio</a><hangar-icon name="chevron" [size]="12" /><span>{{ app() }}</span></div>
-        <h1 class="title">
-          {{ app() }}
-          @if (group()?.project) {
-            <span class="tag project">proyecto</span>
-          }
-          @if (isProtected()) {
-            <span class="tag lock" title="Entorno protegido: las acciones delicadas piden confirmación extra"><hangar-icon name="lock" [size]="12" />protegido</span>
-          }
-        </h1>
-      </div>
-      @if (components().length > 1) {
-        <div class="segmented" aria-label="Componente">
-          @for (c of components(); track c) {
-            <a [routerLink]="[]" [queryParams]="{ unit: c }" queryParamsHandling="merge" [class.active]="c === component()">{{ c }}</a>
-          }
-        </div>
-      }
-      <div class="segmented" aria-label="Entorno">
-        @for (e of envs(); track e.env) {
-          <a [routerLink]="[]" [queryParams]="{ env: e.env, unit: component() }" queryParamsHandling="merge" [class.active]="e.env === currentEnv()">
-            <span class="dot {{ e.tone }}"></span>{{ e.env }}
-          </a>
-        }
+        <div class="crumbs"><a routerLink="/apps">Apps</a><hangar-icon name="chevron" [size]="12" /><span>{{ app() }}</span></div>
       </div>
     </header>
 
     <div class="page">
-      @if (error()) {
-        <div class="error-box">{{ error() }}</div>
-      }
-
-      @if (detail(); as d) {
-        <div class="facts">
-          <div class="card fact">
-            <span class="label">Estado</span>
-            @if (d.status; as st) {
-              <span class="fact-main"><span class="pill {{ stateTone(st.state) }}">{{ st.state }}</span></span>
-              <a class="fact-sub link" [href]="'https://' + st.domain" target="_blank" rel="noopener noreferrer">{{ st.domain }} <hangar-icon name="external" [size]="12" /></a>
+      <section class="card hero">
+        <span class="thumb lg {{ group()?.project ? 'project' : isApi() ? 'api' : 'static' }}">{{ app().slice(0, 1).toUpperCase() }}</span>
+        <div class="hero-text">
+          <h1 class="title">
+            {{ app() }}
+            @if (group()?.project) {
+              <span class="tag project">proyecto</span>
             }
-          </div>
-          <div class="card fact">
-            <span class="label">Release activa</span>
-            <span class="fact-main mono">{{ rel(d.status?.release).sha || '—' }}</span>
-            <span class="fact-sub">{{ rel(d.status?.release).date }} @if (activeRelease()?.branch) {· {{ activeRelease()!.branch }}}</span>
-          </div>
-          <div class="card fact">
-            <span class="label">Último deploy</span>
-            <span class="fact-main">{{ ago(d.status?.last_deploy) }}</span>
-            <span class="fact-sub"><span class="pill plain {{ resultTone(d.status?.last_result) }}">{{ resultText[d.status?.last_result ?? 'ok'] }}</span></span>
-          </div>
-          <div class="card fact">
-            <span class="label">{{ d.status?.type === 'api' ? 'Proceso' : 'Tipo' }}</span>
-            @if (d.status?.cpu !== undefined) {
-              <span class="fact-main num">{{ d.status!.cpu }}% <small>CPU</small> · {{ d.status!.memory_mb }} <small>MB</small></span>
-              <span class="fact-sub">puerto {{ d.status!.port }} · {{ d.status!.restarts }} reinicios</span>
-            } @else if (d.status?.type === 'api') {
-              <span class="fact-main faint">detenido</span>
-              <span class="fact-sub">puerto {{ d.status!.port }}</span>
-            } @else {
-              <span class="fact-main">Web estática</span>
-              <span class="fact-sub">Nginx sirve los archivos</span>
+            @if (isProtected()) {
+              <span class="tag lock" title="Entorno protegido: las acciones delicadas piden confirmación extra"><hangar-icon name="lock" [size]="12" />protegido</span>
+            }
+          </h1>
+          @if (detail()?.status; as st) {
+            <div class="hero-sub">
+              <span class="pill {{ stateTone(st.state) }}">{{ st.state }}</span>
+              <a [href]="'https://' + st.domain" target="_blank" rel="noopener noreferrer">{{ st.domain }} <hangar-icon name="external" [size]="12" /></a>
+              <span class="faint">· {{ isApi() ? 'API Node' : 'Web estática' }}</span>
+            </div>
+          }
+        </div>
+        <div class="selectors">
+          @if (components().length > 1) {
+            <div class="segmented" aria-label="Componente">
+              @for (c of components(); track c) {
+                <a [routerLink]="[]" [queryParams]="{ unit: c }" queryParamsHandling="merge" [class.active]="c === component()">{{ c }}</a>
+              }
+            </div>
+          }
+          <div class="segmented" aria-label="Entorno">
+            @for (e of envs(); track e.env) {
+              <a [routerLink]="[]" [queryParams]="{ env: e.env, unit: component() }" queryParamsHandling="merge" [class.active]="e.env === currentEnv()">
+                <span class="dot {{ e.tone }}"></span>{{ e.env }}
+              </a>
             }
           </div>
         </div>
+      </section>
 
-        @if (session.can('operador')) {
-          <div class="actions card">
-            <span class="label act-label">Acciones</span>
-            @if (isApi()) {
-              <button (click)="restart()" [disabled]="!!busy() || !isOnline()">
-                @if (busy() === 'restart') {<span class="spinner"></span>} @else {<hangar-icon name="restart" />}
-                Reiniciar
-              </button>
-            }
-            @if (isPaused()) {
-              <button (click)="resume()" [disabled]="!!busy()">
-                @if (busy() === 'resume') {<span class="spinner"></span>} @else {<hangar-icon name="play" />}
-                Reanudar
-              </button>
-            } @else {
-              <button (click)="pause()" [disabled]="!!busy()">
-                @if (busy() === 'pause') {<span class="spinner"></span>} @else {<hangar-icon name="pause" />}
-                Pausar
-              </button>
-            }
-            @if (isApi()) {
-              <button (click)="migrate()" [disabled]="!!busy() || !pendingCount()">
-                @if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" />}
-                Migrar
-                @if (pendingCount()) {
-                  <span class="count">{{ pendingCount() }}</span>
-                }
-              </button>
-              <button (click)="backup()" [disabled]="!!busy()">
-                @if (busy() === 'backup') {<span class="spinner"></span>} @else {<hangar-icon name="save" />}
-                Backup ahora
-              </button>
-            }
-            <span class="spacer"></span>
-            @if (promoteTargets().length) {
-              <div class="menu-wrap">
-                <button (click)="menuOpen.set(!menuOpen())" [disabled]="!!busy()" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()">
-                  @if (busy() === 'promote') {<span class="spinner"></span>} @else {<hangar-icon name="arrowUp" />}
-                  Promover a…
-                </button>
-                @if (menuOpen()) {
-                  <div class="menu card" role="menu">
-                    <span class="menu-title">La release de {{ currentEnv() }} pasa a:</span>
-                    @for (t of promoteTargets(); track t) {
-                      <button class="ghost" role="menuitem" (click)="promote(t)"><span class="tag env-{{ t }}">{{ t }}</span>@if (t === 'prod') {<span class="faint lockinfo"><hangar-icon name="lock" [size]="12" /> pide TOTP</span>}</button>
-                    }
-                  </div>
-                }
-              </div>
-            }
-            @if (isApi() && !isProtected()) {
-              <button class="danger-ghost" (click)="reset()" [disabled]="!!busy()">
-                @if (busy() === 'reset') {<span class="spinner"></span>} @else {<hangar-icon name="wipe" />}
-                Reiniciar base
-              </button>
-            }
-          </div>
-        } @else {
-          <div class="readonly"><hangar-icon name="shield" [size]="14" /> Solo lectura: tu rol es lector.</div>
-        }
+      @if (error()) {
+        <div class="error-box gap">{{ error() }}</div>
+      }
 
-        <nav class="tabs">
+      <div class="layout">
+        <nav class="subnav card" aria-label="Secciones">
           @for (t of tabs(); track t.id) {
+            @if (t.group) {
+              <span class="sub-group">{{ t.group }}</span>
+            }
             <a [routerLink]="[]" [queryParams]="{ tab: t.id }" queryParamsHandling="merge" [class.active]="t.id === currentTab()">
-              {{ t.label }}
+              <hangar-icon [name]="t.icon" [size]="18" />
+              <span>{{ t.label }}</span>
               @if (t.count) {
                 <span class="count">{{ t.count }}</span>
               }
@@ -171,170 +101,303 @@ const CONFIG_TEXT: Record<string, string> = {
           }
         </nav>
 
-        @switch (currentTab()) {
-          @case ('releases') {
-            <div class="card">
-              <table class="grid">
-                <thead>
-                  <tr>
-                    <th>Release</th>
-                    <th>Fecha</th>
-                    <th>Commit</th>
-                    <th>Rama</th>
-                    <th>Origen</th>
-                    <th class="r"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (r of d.releases; track r.release) {
-                    <tr [class.current]="r.current">
-                      <td class="mono">{{ r.release }}</td>
-                      <td class="nowrap">{{ r.date }}</td>
-                      <td class="mono">{{ r.commit ?? '—' }}</td>
-                      <td>{{ r.branch ?? '—' }}</td>
-                      <td class="muted">{{ r.promoted_from ? 'promovida desde ' + r.promoted_from : 'deploy' }}</td>
-                      <td class="r">
-                        @if (r.current) {
-                          <span class="pill ok">activa</span>
-                        } @else if (session.can('operador')) {
-                          <button class="sm" (click)="rollback(r.release)" [disabled]="!!busy()">
-                            @if (busy() === 'rollback:' + r.release) {<span class="spinner"></span>} @else {<hangar-icon name="undo" [size]="14" />}
-                            Volver a esta
+        <section class="content">
+          @if (detail(); as d) {
+            @switch (currentTab()) {
+              @case ('resumen') {
+                <div class="facts">
+                  <div class="card fact">
+                    <span class="label">Release activa</span>
+                    <span class="fact-main mono">{{ rel(d.status?.release).sha || '—' }}</span>
+                    <span class="fact-sub">{{ rel(d.status?.release).date }} @if (activeRelease()?.branch) {· {{ activeRelease()!.branch }}}</span>
+                  </div>
+                  <div class="card fact">
+                    <span class="label">Último deploy</span>
+                    <span class="fact-main">{{ d.status?.last_deploy ? ago(d.status?.last_deploy) : '—' }}</span>
+                    @if (d.status?.last_result) {
+                      <span class="fact-sub"><span class="pill plain {{ resultTone(d.status?.last_result) }}">{{ resultText[d.status!.last_result!] }}</span></span>
+                    }
+                  </div>
+                  <div class="card fact">
+                    <span class="label">{{ isApi() ? 'Proceso' : 'Tipo' }}</span>
+                    @if (d.status?.cpu !== undefined) {
+                      <span class="fact-main num">{{ d.status!.cpu }}% <small>CPU</small> · {{ d.status!.memory_mb }} <small>MB</small></span>
+                      <span class="fact-sub">puerto {{ d.status!.port }} · {{ d.status!.restarts }} reinicios</span>
+                    } @else if (isApi()) {
+                      <span class="fact-main faint">detenido</span>
+                      <span class="fact-sub">puerto {{ d.status!.port }}</span>
+                    } @else {
+                      <span class="fact-main">Web estática</span>
+                      <span class="fact-sub">Nginx sirve los archivos</span>
+                    }
+                  </div>
+                  <div class="card fact">
+                    <span class="label">Deploy</span>
+                    <span class="fact-main">{{ d.config['branch'] ? 'automático' : 'manual' }}</span>
+                    <span class="fact-sub">@if (d.config['branch']) {<hangar-icon name="branch" [size]="13" /> {{ d.config['branch'] }}} @else {sin rama}</span>
+                  </div>
+                </div>
+
+                @if (session.can('operador')) {
+                  <div class="card actions">
+                    <div class="card-head"><h2>Acciones rápidas</h2><span class="hint">Cada una muestra el comando de hangar antes de correrlo</span></div>
+                    <div class="act-grid">
+                      @if (isApi()) {
+                        <button class="act" (click)="restart()" [disabled]="!!busy() || !isOnline()">
+                          <span class="act-ic">@if (busy() === 'restart') {<span class="spinner"></span>} @else {<hangar-icon name="restart" [size]="20" />}</span>
+                          <span class="act-t">Reiniciar</span><span class="act-d">Recarga el proceso</span>
+                        </button>
+                      }
+                      @if (isPaused()) {
+                        <button class="act" (click)="resume()" [disabled]="!!busy()">
+                          <span class="act-ic">@if (busy() === 'resume') {<span class="spinner"></span>} @else {<hangar-icon name="play" [size]="20" />}</span>
+                          <span class="act-t">Reanudar</span><span class="act-d">Vuelve a levantarlo</span>
+                        </button>
+                      } @else {
+                        <button class="act" (click)="pause()" [disabled]="!!busy()">
+                          <span class="act-ic">@if (busy() === 'pause') {<span class="spinner"></span>} @else {<hangar-icon name="pause" [size]="20" />}</span>
+                          <span class="act-t">Pausar</span><span class="act-d">Página de mantenimiento</span>
+                        </button>
+                      }
+                      @if (isApi()) {
+                        <button class="act" (click)="migrate()" [disabled]="!!busy() || !pendingCount()">
+                          <span class="act-ic">@if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" [size]="20" />}</span>
+                          <span class="act-t">Migrar @if (pendingCount()) {<span class="count">{{ pendingCount() }}</span>}</span><span class="act-d">{{ pendingCount() ? 'Hay pendientes' : 'Al día' }}</span>
+                        </button>
+                        <button class="act" (click)="backup()" [disabled]="!!busy()">
+                          <span class="act-ic">@if (busy() === 'backup') {<span class="spinner"></span>} @else {<hangar-icon name="save" [size]="20" />}</span>
+                          <span class="act-t">Backup ahora</span><span class="act-d">Dump de la base</span>
+                        </button>
+                      }
+                      @if (promoteTargets().length) {
+                        <div class="menu-wrap">
+                          <button class="act" (click)="menuOpen.set(!menuOpen())" [disabled]="!!busy()" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()">
+                            <span class="act-ic">@if (busy() === 'promote') {<span class="spinner"></span>} @else {<hangar-icon name="arrowUp" [size]="20" />}</span>
+                            <span class="act-t">Promover a…</span><span class="act-d">Sin recompilar</span>
                           </button>
-                        }
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr><td colspan="6" class="empty">Este entorno todavía no tiene releases.</td></tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <p class="hint">El servidor guarda las últimas releases para volver a una anterior sin pasar por CI. Los deploys nuevos entran solo por CI.</p>
-          }
-          @case ('deploys') {
-            <div class="card">
-              <table class="grid">
-                <thead>
-                  <tr>
-                    <th>Cuándo</th>
-                    <th>Tipo</th>
-                    <th>Release</th>
-                    <th>Rama</th>
-                    <th>Por</th>
-                    <th class="r">Duración</th>
-                    <th>Resultado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of d.deploys; track x.at + x.release) {
-                    <tr [class.row-warn]="resultTone(x.result) === 'warn'" [class.row-bad]="resultTone(x.result) === 'bad'">
-                      <td class="nowrap" [title]="when(x.at)">{{ ago(x.at) }}</td>
-                      <td class="nowrap"><hangar-icon [name]="kindIcon(x.kind)" [size]="14" class="faint" /> {{ kindText[x.kind ?? 'deploy'] }}</td>
-                      <td class="nowrap"><span class="mono">{{ rel(x.release).sha }}</span><span class="faint"> {{ rel(x.release).date }}</span></td>
-                      <td>{{ x.branch ?? '—' }}</td>
-                      <td class="nowrap"><span class="tag">{{ originText[x.origin] ?? x.origin }}</span><span class="muted"> {{ x.actor }}</span></td>
-                      <td class="r num nowrap">{{ duration(x.duration_ms) }}</td>
-                      <td>
-                        <span class="pill {{ resultTone(x.result) }}">{{ resultText[x.result] ?? x.result }}</span>
-                        @if (x.message) {
-                          <div class="msg">{{ x.message }}</div>
-                        }
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr><td colspan="7" class="empty">Sin deploys registrados.</td></tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-          @case ('migrations') {
-            @if (migs(); as m) {
-              <div class="migs">
-                <div class="card">
-                  <div class="card-head"><h2>Pendientes</h2><span class="hint">release {{ rel(m.release).sha }} · {{ m.tool }}</span></div>
-                  @for (p of m.pending; track p) {
-                    <div class="mig pending"><span class="dot warn"></span><span class="mono">{{ p }}</span></div>
-                  } @empty {
-                    <div class="empty small">{{ m.unknown ? (m.output ?? 'La herramienta no informa su estado.') : 'Sin migraciones pendientes.' }}</div>
-                  }
-                </div>
-                <div class="card">
-                  <div class="card-head"><h2>Aplicadas</h2><span class="hint">{{ m.applied.length }}</span></div>
-                  @for (a of m.applied.slice().reverse(); track a.name) {
-                    <div class="mig"><hangar-icon name="check" [size]="14" class="ok-ic" /><span class="mono">{{ a.name }}</span><span class="faint">{{ when(a.applied_at) }}</span></div>
-                  } @empty {
-                    <div class="empty small">Ninguna todavía.</div>
-                  }
-                </div>
-              </div>
-              <p class="hint">Migrar toma antes un snapshot de la base (queda en Backups) y aplica lo pendiente de la release activa.</p>
-            } @else {
-              <p class="loading"><span class="spinner"></span> Cargando migraciones…</p>
-            }
-          }
-          @case ('logs') {
-            <hangar-logs [path]="path()" />
-          }
-          @case ('config') {
-            <div class="card config">
-              <dl>
-                @for (e of configEntries(); track e.key) {
-                  <dt>{{ configText[e.key] ?? e.key }}</dt>
-                  <dd [class.mono]="e.mono">{{ e.value }}</dd>
+                          @if (menuOpen()) {
+                            <div class="menu card" role="menu">
+                              <span class="menu-title">La release de {{ currentEnv() }} pasa a:</span>
+                              @for (t of promoteTargets(); track t) {
+                                <button class="ghost" role="menuitem" (click)="promote(t)"><span class="tag env-{{ t }}">{{ t }}</span>@if (t === 'prod') {<span class="faint lockinfo"><hangar-icon name="lock" [size]="12" /> pide TOTP</span>}</button>
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                      @if (isApi() && !isProtected()) {
+                        <button class="act act-danger" (click)="reset()" [disabled]="!!busy()">
+                          <span class="act-ic">@if (busy() === 'reset') {<span class="spinner"></span>} @else {<hangar-icon name="wipe" [size]="20" />}</span>
+                          <span class="act-t">Reiniciar base</span><span class="act-d">Datos de ejemplo</span>
+                        </button>
+                      }
+                    </div>
+                  </div>
+                } @else {
+                  <div class="readonly"><hangar-icon name="shield" [size]="14" /> Solo lectura: tu rol es lector.</div>
                 }
-              </dl>
+
+                <div class="card section">
+                  <div class="card-head"><h2>Deploys recientes</h2><a [routerLink]="[]" [queryParams]="{ tab: 'deploys' }" queryParamsHandling="merge">Ver todos</a></div>
+                  <ng-container *ngTemplateOutlet="deploysTable; context: { list: d.deploys.slice(0, 5) }" />
+                </div>
+              }
+              @case ('releases') {
+                <div class="card">
+                  <div class="card-head"><h2>Releases en el servidor</h2><span class="hint">Volver a una anterior no pasa por CI ni recompila</span></div>
+                  <table class="grid">
+                    <thead>
+                      <tr><th>Release</th><th>Fecha</th><th>Commit</th><th>Rama</th><th>Origen</th><th class="r"></th></tr>
+                    </thead>
+                    <tbody>
+                      @for (r of d.releases; track r.release) {
+                        <tr [class.current]="r.current">
+                          <td class="mono">{{ r.release }}</td>
+                          <td class="nowrap">{{ r.date }}</td>
+                          <td class="mono">{{ r.commit ?? '—' }}</td>
+                          <td>{{ r.branch ?? '—' }}</td>
+                          <td class="muted">{{ r.promoted_from ? 'promovida desde ' + r.promoted_from : 'deploy' }}</td>
+                          <td class="r">
+                            @if (r.current) {
+                              <span class="pill ok">activa</span>
+                            } @else if (session.can('operador')) {
+                              <button class="sm" (click)="rollback(r.release)" [disabled]="!!busy()">
+                                @if (busy() === 'rollback:' + r.release) {<span class="spinner"></span>} @else {<hangar-icon name="undo" [size]="14" />}
+                                Volver a esta
+                              </button>
+                            }
+                          </td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="6" class="empty">Este entorno todavía no tiene releases: el primer deploy llega por CI.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              @case ('deploys') {
+                <div class="card">
+                  <div class="card-head"><h2>Historial de deploys</h2><span class="hint">Los deploys nuevos entran solo por CI</span></div>
+                  <ng-container *ngTemplateOutlet="deploysTable; context: { list: d.deploys }" />
+                </div>
+              }
+              @case ('migrations') {
+                @if (migs(); as m) {
+                  <div class="migs">
+                    <div class="card">
+                      <div class="card-head"><h2>Pendientes</h2><span class="hint">release {{ rel(m.release).sha }} · {{ m.tool }}</span></div>
+                      @for (p of m.pending; track p) {
+                        <div class="mig pending"><span class="dot warn"></span><span class="mono">{{ p }}</span></div>
+                      } @empty {
+                        <div class="empty small">{{ m.unknown ? (m.output ?? 'La herramienta no informa su estado.') : 'Sin migraciones pendientes.' }}</div>
+                      }
+                      @if (m.pending.length && session.can('operador')) {
+                        <div class="mig-act"><button class="primary" (click)="migrate()" [disabled]="!!busy()">@if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" />} Aplicar {{ m.pending.length }}</button></div>
+                      }
+                    </div>
+                    <div class="card">
+                      <div class="card-head"><h2>Aplicadas</h2><span class="hint">{{ m.applied.length }}</span></div>
+                      @for (x of m.applied.slice().reverse(); track x.name) {
+                        <div class="mig"><hangar-icon name="check" [size]="14" class="ok-ic" /><span class="mono">{{ x.name }}</span><span class="faint">{{ when(x.applied_at) }}</span></div>
+                      } @empty {
+                        <div class="empty small">Ninguna todavía.</div>
+                      }
+                    </div>
+                  </div>
+                  <p class="hint">Migrar toma antes un snapshot de la base (queda en Base de datos) y aplica lo pendiente de la release activa.</p>
+                } @else {
+                  <p class="loading"><span class="spinner"></span> Cargando migraciones…</p>
+                }
+              }
+              @case ('logs') {
+                <hangar-logs [path]="path()" />
+              }
+              @case ('vars') {
+                <hangar-vars [app]="app()" [env]="currentEnv()!" [component]="component()" [ref]="d.ref" />
+              }
+              @case ('database') {
+                <hangar-database [app]="app()" [env]="currentEnv()!" [component]="component()" [ref]="d.ref" [isProtected]="isProtected()" [envs]="envNames()" (changed)="reload()" />
+              }
+              @case ('config') {
+                <div class="card config">
+                  <div class="card-head"><h2>Configuración de {{ d.ref }}</h2><span class="hint">Lo que resolvió hangar a partir del registro</span></div>
+                  <dl>
+                    @for (e of configEntries(); track e.key) {
+                      <dt>{{ configText[e.key] ?? e.key }}</dt>
+                      <dd [class.mono]="e.mono">{{ e.value }}</dd>
+                    }
+                  </dl>
+                </div>
+                @if (session.can('admin')) {
+                  <div class="section"><hangar-registry [app]="app()" (saved)="reload()" /></div>
+                } @else {
+                  <p class="hint">Sin secretos: los valores del <span class="mono">.env</span> nunca se muestran.</p>
+                }
+              }
+              @case ('environments') {
+                <hangar-environments [app]="app()" [envs]="envInfo()" (changed)="envChanged($event)" />
+              }
+            }
+          } @else if (!error()) {
+            <div class="facts">
+              @for (i of [1, 2, 3, 4]; track i) {
+                <div class="card fact"><div class="skeleton" style="height: 56px"></div></div>
+              }
             </div>
-            <p class="hint">Sin secretos: los valores del <span class="mono">.env</span> nunca se muestran.</p>
           }
-        }
-      } @else if (!error()) {
-        <div class="facts">
-          @for (i of [1, 2, 3, 4]; track i) {
-            <div class="card fact"><div class="skeleton" style="height: 56px"></div></div>
-          }
-        </div>
-      }
+        </section>
+      </div>
     </div>
+
+    <ng-template #deploysTable let-list="list">
+      <table class="grid">
+        <thead>
+          <tr><th>Cuándo</th><th>Tipo</th><th>Release</th><th>Rama</th><th>Por</th><th class="r">Duración</th><th>Resultado</th></tr>
+        </thead>
+        <tbody>
+          @for (x of list; track x.at + x.release) {
+            <tr [class.row-warn]="resultTone(x.result) === 'warn'" [class.row-bad]="resultTone(x.result) === 'bad'">
+              <td class="nowrap" [title]="when(x.at)">{{ ago(x.at) }}</td>
+              <td class="nowrap"><hangar-icon [name]="kindIcon(x.kind)" [size]="14" class="faint" /> {{ kindText[x.kind ?? 'deploy'] }}</td>
+              <td class="nowrap"><span class="mono">{{ rel(x.release).sha }}</span><span class="faint"> {{ rel(x.release).date }}</span></td>
+              <td>{{ x.branch ?? '—' }}</td>
+              <td class="nowrap"><span class="tag">{{ originText[x.origin] ?? x.origin }}</span><span class="muted"> {{ x.actor }}</span></td>
+              <td class="r num nowrap">{{ duration(x.duration_ms) }}</td>
+              <td>
+                <span class="pill {{ resultTone(x.result) }}">{{ resultText[x.result] ?? x.result }}</span>
+                @if (x.message) {
+                  <div class="msg">{{ x.message }}</div>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="empty">Sin deploys registrados.</td></tr>
+          }
+        </tbody>
+      </table>
+    </ng-template>
   `,
   styles: `
+    .hero { display: flex; align-items: center; gap: 18px; padding: 20px 22px; }
+    .hero-text { display: grid; gap: 6px; min-width: 0; }
     .title { display: flex; align-items: center; gap: 10px; }
     .title .tag { font-size: 11.5px; }
+    .hero-sub { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+    .hero-sub a { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+    .selectors { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .gap { margin-top: 16px; }
+    .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px; margin-top: 20px; align-items: start; }
+    .subnav { padding: 10px; display: grid; gap: 2px; position: sticky; top: 84px; }
+    .sub-group { font-size: 11.5px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; padding: 12px 12px 4px; }
+    .subnav a { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; color: var(--text-2); font-weight: 600; text-decoration: none; }
+    .subnav a hangar-icon { color: var(--muted); }
+    .subnav a:hover { background: var(--surface-hover); }
+    .subnav a.active { background: var(--primary-soft); color: var(--accent-ink); }
+    .subnav a.active hangar-icon { color: var(--accent-ink); }
+    .subnav .count { margin-left: auto; }
+    .content { min-width: 0; }
     .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-    .fact { padding: 13px 16px; display: grid; gap: 5px; align-content: start; }
-    .fact-main { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
-    .fact-main.mono { font-size: 16px; }
+    .fact { padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
+    .fact-main { font-size: 19px; font-weight: 720; letter-spacing: -0.01em; }
+    .fact-main.mono { font-size: 17px; }
     .fact-main small { font-size: 12px; color: var(--muted); font-weight: 520; }
     .fact-sub { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
-    .link { color: var(--link); }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-top: 14px; }
-    .act-label { margin: 0 6px 0 4px; }
-    .spacer { flex: 1; }
-    .count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--warn-dot); color: #fff; font-weight: 650; }
-    .tabs .count { background: var(--warn-bg); color: var(--warn); }
-    .readonly { margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
+    .actions { margin-top: 16px; }
+    .act-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; padding: 16px 20px 20px; }
+    .act { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; align-items: center; justify-content: stretch; text-align: left; padding: 12px 14px; border-radius: 12px; height: 100%; width: 100%; white-space: normal; }
+    .act:hover:not(:disabled) { border-color: var(--primary); background: var(--surface); box-shadow: var(--shadow-md); }
+    .act-ic { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--accent-ink); }
+    .act-t { font-weight: 680; display: inline-flex; align-items: center; gap: 6px; }
+    .act-d { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .act.act-danger .act-ic { background: var(--bad-bg); color: var(--bad); }
+    .act.act-danger .act-t { color: var(--bad); }
+    .act.act-danger:hover:not(:disabled) { border-color: var(--bad-dot); }
+    .count { font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--warn-dot); color: #fff; font-weight: 700; }
+    .readonly { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
     .menu-wrap { position: relative; }
-    .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 220px; padding: 6px; display: grid; gap: 2px; box-shadow: var(--shadow-lg); }
+    .menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; min-width: 230px; padding: 6px; display: grid; gap: 2px; box-shadow: var(--shadow-lg); }
     .menu-title { font-size: 12px; color: var(--muted); padding: 6px 8px; }
     .menu button { justify-content: space-between; }
     .lockinfo { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; }
+    .card-head a { font-weight: 650; font-size: 13px; }
     tr.current td { background: color-mix(in srgb, var(--ok-bg) 45%, transparent); }
     .msg { font-size: 12.5px; color: var(--warn); margin-top: 4px; }
     .row-bad .msg { color: var(--bad); }
-    .hint { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; }
+    .hint { font-size: 12.5px; color: var(--muted); }
+    p.hint { margin: 10px 2px 0; }
     .migs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .mig { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--border); }
+    .mig { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
     .mig:last-child { border-bottom: 0; }
     .mig .faint { margin-left: auto; font-size: 12px; }
     .mig.pending { background: color-mix(in srgb, var(--warn-bg) 50%, transparent); }
+    .mig-act { padding: 12px 20px; }
     .ok-ic { color: var(--ok); }
     .empty.small { padding: 20px; }
     .config dl { display: grid; grid-template-columns: 220px 1fr; margin: 0; }
-    .config dt, .config dd { padding: 10px 16px; border-bottom: 1px solid var(--border); margin: 0; }
-    .config dt { color: var(--muted); font-weight: 560; }
+    .config dt, .config dd { padding: 11px 20px; border-bottom: 1px solid var(--border); margin: 0; }
+    .config dt { color: var(--muted); font-weight: 600; }
     .config dt:nth-last-child(2), .config dd:last-child { border-bottom: 0; }
-    @media (max-width: 1100px) { .facts { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 1250px) { .facts { grid-template-columns: 1fr 1fr; } .layout { grid-template-columns: 1fr; } .subnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .sub-group { display: none; } }
   `,
 })
 export class AppDetailPage {
@@ -387,17 +450,32 @@ export class AppDetailPage {
   protected readonly activeRelease = computed(() => this.detail()?.releases.find((r) => r.current));
   protected readonly pendingCount = computed(() => this.migs()?.pending.length ?? 0);
   protected readonly promoteTargets = computed(() => this.envs().map((e) => e.env).filter((e) => e !== this.currentEnv()));
-  protected readonly tabs = computed(() => [
-    { id: 'releases' as Tab, label: 'Releases', count: 0 },
-    { id: 'deploys' as Tab, label: 'Deploys', count: 0 },
-    ...(this.isApi() ? [{ id: 'migrations' as Tab, label: 'Migraciones', count: this.pendingCount() }] : []),
-    { id: 'logs' as Tab, label: 'Logs', count: 0 },
-    { id: 'config' as Tab, label: 'Configuración', count: 0 },
-  ]);
+  protected readonly tabs = computed(() => {
+    const admin = this.session.can('admin');
+    const api = this.isApi();
+    const t = (id: Tab, label: string, icon: string, count = 0, group = '') => ({ id, label, icon, count, group });
+    return [
+      t('resumen', 'Resumen', 'home'),
+      t('releases', 'Releases', 'git', 0, 'Código'),
+      t('deploys', 'Deploys', 'rocket'),
+      ...(api ? [t('migrations', 'Migraciones', 'layers', this.pendingCount())] : []),
+      t('logs', 'Logs', 'terminal', 0, 'Operación'),
+      ...(api ? [t('database', 'Base de datos', 'db')] : []),
+      ...(api && admin ? [t('vars', 'Variables', 'key')] : []),
+      t('config', 'Configuración', 'settings', 0, 'Ajustes'),
+      ...(admin ? [t('environments', 'Entornos', 'layers')] : []),
+    ];
+  });
   protected readonly currentTab = computed<Tab>(() => {
     const t = this.tab();
-    return this.tabs().some((x) => x.id === t) ? (t as Tab) : 'releases';
+    return this.tabs().some((x) => x.id === t) ? (t as Tab) : 'resumen';
   });
+  protected readonly envNames = computed(() => this.envs().map((e) => e.env));
+  protected readonly envInfo = computed(() =>
+    (this.group()?.envs ?? [])
+      .map((e) => ({ env: e.env, units: e.units.map((u) => ({ ...(/\/([a-z0-9]+)@/.exec(u.ref)?.[1] ? { component: /\/([a-z0-9]+)@/.exec(u.ref)![1] } : {}), ...(u.domain ? { domain: u.domain } : {}) })) }))
+      .sort((a, b) => envOrder(a.env) - envOrder(b.env)),
+  );
   protected readonly configEntries = computed(() =>
     Object.entries(this.detail()?.config ?? {})
       .filter(([k, v]) => k !== 'ref' && v !== undefined)
@@ -450,6 +528,15 @@ export class AppDetailPage {
         (e: unknown) => this.error.set(errorText(e)),
       );
     });
+  }
+
+  reload(): void {
+    this.reloadKey.update((n) => n + 1);
+  }
+
+  envChanged(env: string | null): void {
+    this.reload();
+    void this.router.navigate([], { queryParams: env ? { env, tab: null } : { env: null }, queryParamsHandling: 'merge' });
   }
 
   private ref(): string {

@@ -562,3 +562,31 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el usuario pidió mejorar el diseño del panel.
 - Decisión: estilos propios con variables CSS para un tema claro y uno oscuro (se recuerda en `localStorage`), íconos SVG propios en línea, diálogos y avisos propios, sin librerías de componentes ni fuentes externas, para cumplir la CSP.
 - Alternativas descartadas: Angular Material u otra librería de componentes (más peso y estilos en línea que choca con la CSP).
+
+## D-079 – Secretos y registros por la entrada estándar
+- Fecha: 2026-12-16
+- Hito: P4
+- Contexto: el panel tiene que fijar variables y guardar registros llamando a hangar por sudo, y sudo deja los argumentos en sus logs y en `ps`.
+- Decisión: se agregan `hangar vars set <ref> <CLAVE> --stdin`, `hangar edit <app> --stdin (--preview | --yes)`, `hangar edit <app> --print` y `hangar new … --preview`. El panel manda el valor o el YAML por la entrada estándar. La regla de sudoers solo permite `vars set` con `--stdin`, y hangar rechaza `CLAVE=valor` junto con `--stdin`. Con `--json`, `hangar new --apply` devuelve un solo documento con el registro y el resultado de apply.
+- Alternativas descartadas: pasar el valor en los argumentos (queda en los logs) y escribir un archivo temporal que hangar lea (más superficie y otra ruta que validar).
+
+## D-080 – Permisos y confirmaciones del nivel 3
+- Fecha: 2026-12-16
+- Hito: P4
+- Contexto: el plan 2.3 fija el rol y el TOTP de cada ruta, pero no el orden de las comprobaciones ni cómo se confirma en entornos protegidos.
+- Decisión: todas las rutas del nivel 3 son solo para admin, con el alias `HANGAR_PANEL_ADMIN` en sudoers. Primero se validan los datos, después se pide el nombre escrito (cuando corresponde) y al final el código TOTP. Así nadie gasta su código en un formulario inválido. Fijar o quitar variables, restaurar, copiar datos, crear apps o entornos y quitarlos piden TOTP. Quitar un entorno o una app pide además el nombre. Restaurar o copiar datos hacia un entorno protegido pide el nombre. Editar el registro pide TOTP solo si cambian los dominios, lo que hangar informa en la vista previa (`domainsChanged`). Hangar rechaza `--no-sanitize` cuando lo llama el panel. Crear un entorno corre `env add` y luego `apply`: si apply falla (por ejemplo, por el DNS), el entorno queda en el registro y el panel lo informa.
+- Alternativas descartadas: pedir TOTP para toda edición del registro (el plan lo limita a los dominios) y un endpoint genérico de comandos.
+
+## D-081 – Vista previa con apply en seco y DNS aparte
+- Fecha: 2026-12-16
+- Hito: P4
+- Contexto: el asistente debe mostrar qué se crea y validar el DNS, pero el `apply` en seco se corta si un dominio no apunta al servidor.
+- Decisión: `core/preview.ts` arma el modelo con el registro nuevo, consulta el DNS por separado y corre `apply` en seco con la comprobación de DNS apagada, para mostrar todos los cambios junto con el estado de cada dominio y la IP del registro A. En el asistente, el botón Crear queda desactivado mientras un dominio no apunte, salvo que se desmarque "Aplicar ahora" (solo se escribe el registro).
+- Alternativas descartadas: correr el apply en seco con DNS (no mostraría nada hasta que el DNS esté listo).
+
+## D-082 – Diseño del panel con estilo de panel de hosting
+- Fecha: 2026-12-16
+- Hito: P4
+- Contexto: el usuario pidió mejorar el diseño tomando como referencia el panel de Hostinger.
+- Decisión: se toma la estructura de ese tipo de paneles, no su marca: barra superior blanca con buscador, barra lateral blanca, acento violeta propio, tarjetas redondeadas, una tarjeta por app en la lista y un menú lateral propio dentro de cada app (Resumen, Releases, Deploys, Migraciones, Logs, Base de datos, Variables, Configuración y Entornos). Se mantienen el tema oscuro, las fuentes del sistema y ningún recurso externo (CSP). Las páginas de administración son componentes propios en `pages/detail/`, y la restauración de respaldos vive en Base de datos de cada entorno.
+- Alternativas descartadas: copiar colores, logo o textos de Hostinger (es otra marca) y una librería de componentes.
