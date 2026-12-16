@@ -4,9 +4,9 @@
  * Parte del snapshot "instalado" que deja la prueba de M2.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, Vm } from './helpers';
+import { hasTarget, Vm } from './helpers';
 
-describe.skipIf(!hasMultipass)('M3: apply, env, vars y remove en la VM', () => {
+describe.skipIf(!hasTarget)('M3: apply, env, vars y remove en la VM', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let ip = '';
   const put = async (file: string, content: string) => {

@@ -1,34 +1,154 @@
-// VM de pruebas con Multipass. Uso: npm run vm -- <comando> [args]
+// Servidor de pruebas. Uso: npm run vm -- <comando> [args]
 //
-//   up                 crea (o arranca) la VM Ubuntu 24.04 con el repo montado en /home/ubuntu/hangar
-//   install [modo]     compila y ejecuta installer/install.sh dentro de la VM (por defecto --fresh)
-//   snapshot [nombre]  detiene la VM y guarda un snapshot (por defecto "instalado")
-//   restore [nombre]   vuelve al snapshot y arranca la VM
-//   destroy            borra la VM
-//   ssh                abre una shell en la VM
-//   exec <comando...>  ejecuta un comando en la VM, en la carpeta del repo
-//   ip                 muestra la IP de la VM
+// Dos modos:
+//   - Multipass (por defecto): una VM Ubuntu 24.04 local con el repo montado.
+//   - VPS por SSH: si existe HANGAR_TEST_HOST=<ip>. Para un VPS desechable con Ubuntu 24.04 y acceso
+//     por llave como root o ubuntu. El repo se copia por SSH en vez de montarse y no hay snapshots:
+//     cuando una prueba necesita un servidor limpio, hay que reinstalar el sistema desde el panel
+//     del proveedor (ver docs/pruebas-vps.md). HANGAR_TEST_HOST2 es el segundo servidor (M8).
+//     HANGAR_TEST_KEY indica la llave privada si no es la de siempre.
+//
+//   up                 crea o arranca la VM (VPS: prepara el usuario ubuntu y copia el repo)
+//   fresh              servidor limpio (Multipass: VM nueva; VPS: comprueba que no tenga hangar)
+//   sync               VPS: vuelve a copiar el repo (Multipass: no hace nada, está montado)
+//   install [modo]     compila y ejecuta installer/install.sh (por defecto --fresh)
+//   snapshot [nombre]  guarda un snapshot (por defecto "instalado"; VPS: no hace nada)
+//   restore [nombre]   vuelve al snapshot (VPS: instala si hace falta; exige que no haya apps)
+//   destroy            borra la VM (VPS: no hace nada; se borra desde el proveedor)
+//   ssh                abre una shell
+//   exec <comando...>  ejecuta un comando en la carpeta del repo
+//   ip                 muestra la IP
 //
 // Escrito en Node para que funcione igual en Windows, macOS y Linux.
+import { Buffer } from 'node:buffer';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { create } from 'tar';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VM = process.env.HANGAR_VM_NAME ?? 'hangar';
+const VM2 = process.env.HANGAR_VM2_NAME ?? 'hangar-m8b';
 const MOUNT = '/home/ubuntu/hangar';
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+// ---------------------------------------------------------------------------- modo VPS (SSH)
+
+const SSH_MODE = Boolean(process.env.HANGAR_TEST_HOST);
+const HOST = VM === VM2 ? process.env.HANGAR_TEST_HOST2 : process.env.HANGAR_TEST_HOST;
+
+function fail(message, code = 1) {
+  console.error(message);
+  process.exit(code);
+}
+
+if (SSH_MODE) {
+  if (!HOST) fail(`Modo VPS: falta HANGAR_TEST_HOST2 con la IP del segundo servidor (para ${VM}).`, 2);
+  const m = IPV4.exec(HOST);
+  if (!m || m.slice(1).some((n) => Number(n) > 255)) fail(`HANGAR_TEST_HOST debe ser una IPv4 (los dominios de prueba usan sslip.io): "${HOST}"`, 2);
+}
+
+/** Comillas simples de shell para el lado remoto (ssh une los argumentos en una sola línea). */
+const shq = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+
+function sshArgs(user, extra = []) {
+  const key = process.env.HANGAR_TEST_KEY;
+  return [
+    '-o', 'BatchMode=yes',
+    // Servidor desechable que se reinstala: su llave de host cambia cada vez.
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'UserKnownHostsFile=/dev/null',
+    '-o', 'LogLevel=ERROR',
+    '-o', 'ConnectTimeout=15',
+    ...(key ? ['-i', key, '-o', 'IdentitiesOnly=yes'] : []),
+    ...extra,
+    `${user}@${HOST}`,
+  ];
+}
+
+/** Línea remota: entra a la carpeta del repo (si existe) y ejecuta los argumentos tal cual. */
+function remoteLine(args, cwd = MOUNT) {
+  return `cd ${shq(cwd)} 2>/dev/null || cd ~; ${args.map(shq).join(' ')}`;
+}
+
+function ssh(args, { user = 'ubuntu', input, capture = false } = {}) {
+  const r = spawnSync('ssh', [...sshArgs(user), remoteLine(args)], {
+    input,
+    stdio: [input === undefined ? 'ignore' : 'pipe', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.error && r.error.code === 'ENOENT') fail('No se encontró el cliente ssh en el PATH.', 127);
+  return r;
+}
+
+/** Asegura el usuario ubuntu con sudo y las mismas llaves que root (como en Multipass). */
+function bootstrap() {
+  if (ssh(['true'], { capture: true }).status === 0) return;
+  console.log(`Preparando ${HOST}: usuario ubuntu con sudo y las llaves de root…`);
+  const script = [
+    'set -eu',
+    'id ubuntu >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo ubuntu',
+    'install -d -m 700 -o ubuntu -g ubuntu /home/ubuntu/.ssh',
+    'install -m 600 -o ubuntu -g ubuntu /root/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys',
+    "printf 'ubuntu ALL=(ALL) NOPASSWD:ALL\\n' > /etc/sudoers.d/90-hangar-test",
+    'chmod 440 /etc/sudoers.d/90-hangar-test',
+    'visudo -cq',
+  ].join('\n');
+  const r = ssh(['bash', '-s'], { user: 'root', input: script, capture: true });
+  if (r.status !== 0) fail(`No se pudo entrar como root ni como ubuntu a ${HOST}:\n${r.stderr}`);
+  if (ssh(['true'], { capture: true }).status !== 0) fail(`El usuario ubuntu de ${HOST} sigue sin acceso por SSH.`);
+}
+
+const SKIP = new Set(['node_modules', '.git', 'coverage']);
+const SKIP_PATHS = new Set(['dev/keys', 'dev/.vm']);
+
+/** Copia el repo (con dist/) a /home/ubuntu/hangar por SSH. */
+async function sync() {
+  const chunks = [];
+  const filter = (p) => {
+    const rel = p.replaceAll('\\', '/').replace(/^\.\//, '');
+    if (rel.split('/').some((part) => SKIP.has(part))) return false;
+    return ![...SKIP_PATHS].some((s) => rel === s || rel.startsWith(`${s}/`));
+  };
+  for await (const c of create({ gzip: true, cwd: root, portable: true, filter }, ['.'])) chunks.push(Buffer.from(c));
+  const line = [
+    'set -e',
+    `sudo rm -rf ${shq(`${MOUNT}.new`)}`,
+    `mkdir -p ${shq(`${MOUNT}.new`)}`,
+    `tar -xzf - -C ${shq(`${MOUNT}.new`)} 2>/dev/null`,
+    `sudo rm -rf ${shq(MOUNT)}`,
+    `mv ${shq(`${MOUNT}.new`)} ${shq(MOUNT)}`,
+  ].join(' && ');
+  const r = spawnSync('ssh', [...sshArgs('ubuntu'), line], { input: Buffer.concat(chunks), stdio: ['pipe', 'inherit', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) fail(`No se pudo copiar el repo a ${HOST}.`);
+  console.log(`Repo copiado a ${HOST}:${MOUNT} (${Math.round(Buffer.concat(chunks).length / 1024)} KB).`);
+}
+
+/** Estado del VPS: si tiene hangar y si quedaron apps de una prueba anterior. */
+function remoteState() {
+  const r = ssh(['bash', '-c', 'test -e /opt/hangar/current && echo instalado || echo limpio; sudo ls /etc/hangar/apps 2>/dev/null | grep -c "\\.yml$" || true; sudo ls /srv/apps 2>/dev/null | wc -l'], {
+    capture: true,
+  });
+  if (r.status !== 0) fail(`No se pudo consultar ${HOST}:\n${r.stderr}`);
+  const [installed, apps, dirs] = r.stdout.trim().split('\n');
+  return { installed: installed === 'instalado', apps: Number(apps) + Number(dirs) };
+}
+
+const REINSTALL = (what) =>
+  `${HOST} ${what}: reinstala Ubuntu 24.04 desde el panel del proveedor (con tu llave SSH) y vuelve a correr la prueba. Ver docs/pruebas-vps.md.`;
+
+// ---------------------------------------------------------------------------- modo Multipass
 
 function multipass(args, { capture = false, allowFail = false } = {}) {
   const r = spawnSync('multipass', args, { stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit', encoding: 'utf8' });
   if (r.error && r.error.code === 'ENOENT') {
-    console.error('Multipass no está instalado. Instálalo desde https://multipass.run y vuelve a intentar.');
-    process.exit(127);
+    fail('Multipass no está instalado. Instálalo desde https://multipass.run, o usa un VPS de prueba con HANGAR_TEST_HOST=<ip> (ver docs/pruebas-vps.md).', 127);
   }
   if (r.status !== 0 && !allowFail) {
     if (capture) process.stderr.write(r.stderr ?? '');
-    console.error(`multipass ${args.join(' ')} falló (código ${r.status})`);
-    process.exit(r.status ?? 1);
+    fail(`multipass ${args.join(' ')} falló (código ${r.status})`, r.status ?? 1);
   }
   return r;
 }
@@ -41,12 +161,10 @@ function info() {
 }
 
 function vmIp() {
+  if (SSH_MODE) return HOST;
   const i = info();
   const ip = i?.ipv4?.[0];
-  if (!ip) {
-    console.error(`La VM ${VM} no está corriendo o no tiene IP.`);
-    process.exit(1);
-  }
+  if (!ip) fail(`La VM ${VM} no está corriendo o no tiene IP.`);
   return ip;
 }
 
@@ -55,6 +173,12 @@ function hasMount(i) {
 }
 
 async function up() {
+  if (SSH_MODE) {
+    bootstrap();
+    await sync();
+    console.log(`VPS listo. IP: ${HOST}. Repo en ${MOUNT}.`);
+    return;
+  }
   let i = info();
   if (!i) {
     console.log(`Creando la VM ${VM} (Ubuntu 24.04, 2 CPU, 4 GB, 20 GB)…`);
@@ -67,12 +191,21 @@ async function up() {
   if (!hasMount(i)) {
     console.log(`Montando ${root} en ${VM}:${MOUNT}…`);
     const r = multipass(['mount', root, `${VM}:${MOUNT}`], { allowFail: true });
-    if (r.status !== 0) {
-      console.error('No se pudo montar el repo. En Windows ejecuta antes: multipass set local.privileged-mounts=true');
-      process.exit(r.status ?? 1);
-    }
+    if (r.status !== 0) fail('No se pudo montar el repo. En Windows ejecuta antes: multipass set local.privileged-mounts=true', r.status ?? 1);
   }
   console.log(`VM lista. IP: ${vmIp()}. Repo en ${MOUNT}.`);
+}
+
+async function fresh() {
+  if (SSH_MODE) {
+    bootstrap();
+    if (remoteState().installed) fail(REINSTALL('ya tiene hangar instalado y esta prueba necesita un servidor limpio'));
+    await sync();
+    console.log(`VPS limpio. IP: ${HOST}.`);
+    return;
+  }
+  multipass(['delete', '--purge', VM], { allowFail: true });
+  await up();
 }
 
 function build() {
@@ -83,13 +216,18 @@ function build() {
 /** Ejecuta el instalador y guarda en dev/keys/ las llaves privadas que muestra una sola vez. */
 async function install(args) {
   build();
+  if (SSH_MODE) {
+    bootstrap();
+    await sync();
+  }
   const ip = vmIp();
   const mode = args.find((a) => a.startsWith('--')) ? args : ['--fresh', ...args];
-  const cmd = ['exec', VM, '--', 'sudo', 'bash', `${MOUNT}/installer/install.sh`, ...mode];
-  if (!mode.includes('--config')) cmd.push('--config', `${MOUNT}/dev/server.dev.yml`);
+  const remote = ['sudo', 'bash', `${MOUNT}/installer/install.sh`, ...mode];
+  if (!mode.includes('--config')) remote.push('--config', `${MOUNT}/dev/server.dev.yml`);
   console.log(`Instalando en ${VM} (${ip}): ${mode.join(' ')}`);
+  const [file, argv] = SSH_MODE ? ['ssh', [...sshArgs('ubuntu'), remoteLine(remote)]] : ['multipass', ['exec', VM, '--', ...remote]];
   const out = await new Promise((resolve) => {
-    const child = spawn('multipass', cmd, { stdio: ['inherit', 'pipe', 'inherit'] });
+    const child = spawn(file, argv, { stdio: ['ignore', 'pipe', 'inherit'] });
     let buf = '';
     child.stdout.on('data', (d) => {
       buf += d.toString();
@@ -106,7 +244,18 @@ async function install(args) {
       console.log(`Llave ${scope} guardada en dev/keys/deploy-${scope}`);
     }
   }
-  process.exit(out.code ?? 1);
+  return out.code ?? 1;
+}
+
+/** VPS: sin snapshots. Sirve un servidor limpio o con hangar y sin apps; si hay apps, pide reinstalar. */
+async function restoreVps() {
+  bootstrap();
+  const st = remoteState();
+  if (st.apps > 0) fail(REINSTALL(`tiene apps de una prueba anterior (${st.apps})`));
+  // Instala o actualiza al código actual (idempotente).
+  const code = await install(['--fresh']);
+  if (code !== 0) process.exit(code);
+  console.log(`${HOST} listo en el estado "instalado".`);
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -114,11 +263,24 @@ switch (command) {
   case 'up':
     await up();
     break;
+  case 'fresh':
+    await fresh();
+    break;
+  case 'sync':
+    if (SSH_MODE) {
+      bootstrap();
+      await sync();
+    }
+    break;
   case 'install':
-    await install(rest);
+    process.exit(await install(rest));
     break;
   case 'snapshot': {
     const name = rest[0] ?? 'instalado';
+    if (SSH_MODE) {
+      console.log(`Modo VPS: sin snapshots (${name}). Cada archivo de prueba parte de un servidor sin apps.`);
+      break;
+    }
     multipass(['stop', VM]);
     multipass(['snapshot', VM, '--name', name]);
     multipass(['start', VM]);
@@ -126,6 +288,10 @@ switch (command) {
     break;
   }
   case 'restore': {
+    if (SSH_MODE) {
+      await restoreVps();
+      break;
+    }
     const name = rest[0] ?? 'instalado';
     multipass(['stop', VM], { allowFail: true });
     multipass(['restore', `${VM}.${name}`, '--destructive']);
@@ -134,16 +300,26 @@ switch (command) {
     break;
   }
   case 'destroy':
+    if (SSH_MODE) {
+      console.log(`Modo VPS: ${HOST} no se borra desde aquí. Bórralo o reinstálalo desde el panel del proveedor.`);
+      break;
+    }
     multipass(['delete', '--purge', VM], { allowFail: true });
     console.log(`VM ${VM} eliminada.`);
     break;
   case 'ssh':
+    if (SSH_MODE) {
+      bootstrap();
+      spawnSync('ssh', ['-t', ...sshArgs('ubuntu')], { stdio: 'inherit' });
+      break;
+    }
     multipass(['shell', VM]);
     break;
   case 'exec': {
-    if (rest.length === 0) {
-      console.error('Uso: npm run vm -- exec <comando...>');
-      process.exit(2);
+    if (rest.length === 0) fail('Uso: npm run vm -- exec <comando...>', 2);
+    if (SSH_MODE) {
+      const r = ssh(rest);
+      process.exit(r.status ?? 1);
     }
     const r = multipass(['exec', VM, '--working-directory', MOUNT, '--', ...rest], { allowFail: true });
     process.exit(r.status ?? 1);
@@ -153,6 +329,5 @@ switch (command) {
     console.log(vmIp());
     break;
   default:
-    console.error('Uso: npm run vm -- up | install [--fresh|--adopt|--upgrade] | snapshot [nombre] | restore [nombre] | destroy | ssh | exec <comando> | ip');
-    process.exit(2);
+    fail('Uso: npm run vm -- up | fresh | sync | install [--fresh|--adopt|--upgrade] | snapshot [nombre] | restore [nombre] | destroy | ssh | exec <comando> | ip', 2);
 }

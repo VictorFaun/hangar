@@ -10,12 +10,12 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, ROOT, Vm } from './helpers';
+import { hasTarget, ROOT, Vm } from './helpers';
 
 const KEYS = path.join(ROOT, 'dev', 'keys');
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
 
-describe.skipIf(!hasMultipass || !existsSync(path.join(KEYS, 'deploy-protected')))('M5: migraciones y datos', () => {
+describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-protected')))('M5: migraciones y datos', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let ip = '';
   let broken = '';

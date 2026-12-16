@@ -9,11 +9,11 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, ROOT, Vm } from './helpers';
+import { hasTarget, ROOT, Vm } from './helpers';
 
 const KEYS = path.join(ROOT, 'dev', 'keys');
 
-describe.skipIf(!hasMultipass || !existsSync(path.join(KEYS, 'deploy-standard')))('M4: deploy con ci-gate', () => {
+describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M4: deploy con ci-gate', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let ip = '';
 

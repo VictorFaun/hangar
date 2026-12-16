@@ -3,9 +3,9 @@
  * correrlo una segunda vez no cambia nada; y --adopt sobre una VM con una app antigua la deja intacta.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, Vm } from './helpers';
+import { hasTarget, Vm } from './helpers';
 
-describe.skipIf(!hasMultipass)('M2: install.sh --fresh', () => {
+describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let first: { code: number; out: string; err: string };
 
@@ -81,7 +81,7 @@ describe.skipIf(!hasMultipass)('M2: install.sh --fresh', () => {
   });
 });
 
-describe.skipIf(!hasMultipass)('M2: install.sh --adopt sobre una app antigua', () => {
+describe.skipIf(!hasTarget)('M2: install.sh --adopt sobre una app antigua', () => {
   const vm = new Vm('hangar-adopt');
 
   beforeAll(async () => {

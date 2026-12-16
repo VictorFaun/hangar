@@ -8,14 +8,14 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, ROOT, Vm } from './helpers';
+import { hasTarget, ROOT, Vm } from './helpers';
 
 const KEYS = path.join(ROOT, 'dev', 'keys');
 /** Agrega opciones al bloque nginx de qa (el único del registro de ejemplo). */
 const qaNginx = (extra: string) => (text: string) => text.replace('    nginx:\n', `    nginx:\n${extra}`);
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
 
-describe.skipIf(!hasMultipass || !existsSync(path.join(KEYS, 'deploy-standard')))('M6: nginx avanzado', () => {
+describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M6: nginx avanzado', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let ip = '';
   let host = '';

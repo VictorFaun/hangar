@@ -7,6 +7,7 @@ import { registerConfigCommands } from './commands/config';
 import { registerDbCommands } from './commands/db';
 import { registerDeployCommands } from './commands/deploy';
 import { registerOpsCommands } from './commands/ops';
+import { registerRegistryCommands } from './commands/registry';
 import { registerSystemCommands } from './commands/system';
 
 const program = new Command();
@@ -27,6 +28,7 @@ program
   });
 
 registerConfigCommands(program);
+registerRegistryCommands(program);
 registerAppCommands(program);
 registerDeployCommands(program);
 registerDbCommands(program);

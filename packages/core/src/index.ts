@@ -47,3 +47,4 @@ export * from './modules';
 export * from './infra';
 export * from './backups';
 export * from './ops';
+export * from './newapp';

@@ -1,0 +1,112 @@
+import { readFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config/load';
+import { exists } from '../src/fsx';
+import { defaultDatabase, newApp, renderNewApp, saveRegistryEdit, type NewAppSpec } from '../src/newapp';
+import { testEnv, type TestEnv } from './helpers';
+
+let env: TestEnv;
+afterEach(async () => env?.cleanup());
+
+const SERVER = `schema_version: 1
+server:
+  name: vps1
+  admin_user: ubuntu
+  email: a@example.com
+  timezone: UTC
+certs:
+  mode: self-signed
+`;
+
+const API: NewAppSpec = {
+  name: 'api-tienda',
+  type: 'api',
+  repo: 'mi-org/api-tienda',
+  migrations: 'command',
+  migrationsCommand: 'npm run migrate',
+  environments: [
+    { name: 'prod', domain: 'api.tienda.cl', branch: 'main' },
+    { name: 'qa', domain: 'qa-api.tienda.cl', branch: 'qa' },
+    { name: 'demo', domain: 'demo-api.tienda.cl' },
+  ],
+};
+
+async function setup(): Promise<TestEnv> {
+  const t = await testEnv();
+  await t.put('etc/hangar/server.yml', SERVER);
+  return t;
+}
+
+describe('hangar new', () => {
+  it('arma el registro con bases por defecto y deploy manual sin rama', () => {
+    expect(defaultDatabase('api-tienda', 'prod')).toBe('api_tienda');
+    expect(defaultDatabase('api-tienda', 'qa')).toBe('api_tienda_qa');
+    const text = renderNewApp(API);
+    expect(text).toContain('name: api-tienda\ntype: api\nrepo: mi-org/api-tienda\nhealthcheck: /health\nmigrations:\n  tool: command\n  command: "npm run migrate"');
+    expect(text).toContain('  prod:\n    domain: api.tienda.cl\n    branch: main\n    database: api_tienda\n');
+    expect(text).toContain('  demo:\n    domain: demo-api.tienda.cl\n    deploy: manual\n    database: api_tienda_demo\n');
+    const web = renderNewApp({ name: 'web-tienda', type: 'static', repo: 'mi-org/web', environments: [{ name: 'prod', domain: 'tienda.cl', branch: 'main' }] });
+    expect(web).not.toContain('database');
+    expect(web).not.toContain('healthcheck');
+  });
+
+  it('valida cada dato antes de escribir nada', () => {
+    const bad = (patch: Partial<NewAppSpec>) => () => renderNewApp({ ...API, ...patch });
+    expect(bad({ name: 'Api_Tienda' })).toThrow(/nombre de app inválido/);
+    expect(bad({ repo: 'mi-org/api;rm -rf' })).toThrow(/repo inválido/);
+    expect(bad({ type: 'docker' as NewAppSpec['type'] })).toThrow(/tipo inválido/);
+    expect(bad({ environments: [] })).toThrow(/al menos un entorno/);
+    expect(bad({ environments: [{ name: 'prod', domain: 'no es dominio' }] })).toThrow(/dominio inválido/);
+    expect(bad({ environments: [{ name: 'prod', domain: 'a.cl', branch: '../x' }] })).toThrow(/rama inválida/);
+    expect(bad({ environments: [{ name: 'prod', domain: 'a.cl' }, { name: 'prod', domain: 'b.cl' }] })).toThrow(/repetido/);
+    expect(bad({ migrationsCommand: 'npm run migrate\nrm -rf /' })).toThrow(/una sola línea/);
+    expect(bad({ migrationsCommand: '' })).toThrow(/necesita el comando/);
+  });
+
+  it('escribe un registro válido, hace commit y no pisa uno existente', async () => {
+    env = await setup();
+    const r = await newApp(env.sys, await loadConfig(env.sys.paths), API);
+    expect(r.changed).toBe(true);
+    const model = await loadConfig(env.sys.paths);
+    expect(model.issues.filter((i) => i.level === 'error')).toEqual([]);
+    expect(model.apps.get('api-tienda')!.units.map((u) => [u.env, u.domain])).toEqual([
+      ['prod', 'api.tienda.cl'],
+      ['qa', 'qa-api.tienda.cl'],
+      ['demo', 'demo-api.tienda.cl'],
+    ]);
+    await expect(newApp(env.sys, model, API)).rejects.toThrow(/ya existe el registro/);
+  });
+
+  it('rechaza un dominio que ya usa otra app y --dry-run no escribe', async () => {
+    env = await setup();
+    await newApp(env.sys, await loadConfig(env.sys.paths), API);
+    const model = await loadConfig(env.sys.paths);
+    const clash = { ...API, name: 'otra', environments: [{ name: 'prod', domain: 'api.tienda.cl', branch: 'main' }] };
+    await expect(newApp(env.sys, model, clash)).rejects.toThrow(/no es válido/);
+    const dry = { ...env.sys, dryRun: true, changes: [] };
+    await newApp(dry, model, { ...API, name: 'web-nueva', type: 'static', environments: [{ name: 'prod', domain: 'nueva.cl', branch: 'main' }] });
+    expect(await exists(env.sys.paths.appFile('web-nueva'))).toBe(false);
+    expect(dry.changes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('hangar edit', () => {
+  it('guarda un cambio válido conservando el resto, ignora lo que no cambió y rechaza lo inválido', async () => {
+    env = await setup();
+    await newApp(env.sys, await loadConfig(env.sys.paths), API);
+    const file = env.sys.paths.appFile('api-tienda');
+    const original = await readFile(file, 'utf8');
+    const model = await loadConfig(env.sys.paths);
+    expect(await saveRegistryEdit(env.sys, model, 'api-tienda', original)).toEqual({ app: 'api-tienda', changed: false });
+
+    const edited = original.replace('    database: api_tienda_qa\n', '    database: api_tienda_qa\n    instances: 2\n');
+    expect(await saveRegistryEdit(env.sys, model, 'api-tienda', edited)).toEqual({ app: 'api-tienda', changed: true });
+    expect(await readFile(file, 'utf8')).toBe(edited);
+
+    const after = await loadConfig(env.sys.paths);
+    await expect(saveRegistryEdit(env.sys, after, 'api-tienda', edited.replace('type: api', 'type: nada'))).rejects.toThrow(/no es válido/);
+    await expect(saveRegistryEdit(env.sys, after, 'api-tienda', edited.replace('name: api-tienda', 'name: otro-nombre'))).rejects.toThrow(/no coincide con el archivo/);
+    expect(await readFile(file, 'utf8')).toBe(edited);
+    await expect(saveRegistryEdit(env.sys, after, 'no-existe', 'x')).rejects.toThrow(/hangar new no-existe/);
+  });
+});

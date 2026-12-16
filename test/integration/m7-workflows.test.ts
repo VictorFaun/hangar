@@ -8,11 +8,11 @@ import { cp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bash, bashPath, FAKE_JQ, hasCommand, loadWorkflow, runner, stepScript, type Runner, type Workflow } from '../workflows/steps';
-import { hasMultipass, ROOT, Vm } from './helpers';
+import { hasTarget, ROOT, Vm } from './helpers';
 
 const KEYS = path.join(ROOT, 'dev', 'keys');
 
-describe.skipIf(!hasMultipass || !bash || !existsSync(path.join(KEYS, 'deploy-protected')))('M7: workflows contra la VM', () => {
+describe.skipIf(!hasTarget || !bash || !existsSync(path.join(KEYS, 'deploy-protected')))('M7: workflows contra la VM', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   let ip = '';
   let knownHosts = '';

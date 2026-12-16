@@ -1,6 +1,7 @@
 /**
- * Utilidades de las pruebas de integración: ejecutan comandos dentro de la VM de Multipass.
- * Todas las pruebas se saltan si Multipass no está instalado.
+ * Utilidades de las pruebas de integración: ejecutan comandos en el servidor de prueba, que es
+ * una VM de Multipass o, con HANGAR_TEST_HOST=<ip>, un VPS desechable por SSH (dev/vm.mjs).
+ * Todas las pruebas se saltan si no hay ninguno de los dos.
  */
 import { execa, execaSync } from 'execa';
 import path from 'node:path';
@@ -9,7 +10,12 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const MOUNT = '/home/ubuntu/hangar';
 
-export const hasMultipass = (() => {
+/** Modo VPS: IP del servidor principal y del segundo (M8). */
+export const VPS_HOST = process.env.HANGAR_TEST_HOST;
+export const VPS_HOST2 = process.env.HANGAR_TEST_HOST2;
+const VM2_NAME = process.env.HANGAR_VM2_NAME ?? 'hangar-m8b';
+
+const hasMultipass = (() => {
   try {
     execaSync('multipass', ['version']);
     return true;
@@ -18,6 +24,28 @@ export const hasMultipass = (() => {
   }
 })();
 
+/** Hay un servidor de prueba (Multipass o VPS). */
+export const hasTarget = Boolean(VPS_HOST) || hasMultipass;
+
+/** Hay un segundo servidor para la recuperación de M8. */
+export const hasSecondTarget = VPS_HOST ? Boolean(VPS_HOST2) : hasMultipass;
+
+/** Comillas simples de shell para el lado remoto (ssh une los argumentos en una sola línea). */
+const shq = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+
+function sshArgs(host: string): string[] {
+  const key = process.env.HANGAR_TEST_KEY;
+  return [
+    '-o', 'BatchMode=yes',
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'UserKnownHostsFile=/dev/null',
+    '-o', 'LogLevel=ERROR',
+    '-o', 'ConnectTimeout=15',
+    ...(key ? ['-i', key, '-o', 'IdentitiesOnly=yes'] : []),
+    `ubuntu@${host}`,
+  ];
+}
+
 export interface Res {
   code: number;
   out: string;
@@ -25,7 +53,12 @@ export interface Res {
 }
 
 export class Vm {
-  constructor(readonly name: string) {}
+  /** IP del VPS en modo SSH; undefined con Multipass. */
+  readonly host: string | undefined;
+
+  constructor(readonly name: string) {
+    this.host = VPS_HOST ? (name === VM2_NAME ? VPS_HOST2 : VPS_HOST) : undefined;
+  }
 
   async npmVm(...args: string[]): Promise<Res> {
     const r = await execa(process.execPath, [path.join(ROOT, 'dev', 'vm.mjs'), ...args], {
@@ -39,8 +72,11 @@ export class Vm {
 
   /** Ejecuta un comando en la VM (lista de argumentos). */
   async exec(args: string[], opts: { input?: string; sudo?: boolean } = {}): Promise<Res> {
-    const argv = ['exec', this.name, '--working-directory', MOUNT, '--', ...(opts.sudo ? ['sudo'] : []), ...args];
-    const r = await execa('multipass', argv, { reject: false, ...(opts.input !== undefined ? { input: opts.input } : {}) });
+    const full = [...(opts.sudo ? ['sudo'] : []), ...args];
+    const [file, argv] = this.host
+      ? ['ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${full.map(shq).join(' ')}`]]
+      : ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', ...full]];
+    const r = await execa(file, argv, { reject: false, ...(opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }) });
     return { code: r.exitCode ?? 1, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
   }
 
@@ -54,6 +90,7 @@ export class Vm {
   }
 
   async ip(): Promise<string> {
+    if (this.host) return this.host;
     const r = await execa('multipass', ['info', this.name, '--format', 'json']);
     const info = JSON.parse(r.stdout).info[this.name];
     return info.ipv4[0];
@@ -63,11 +100,17 @@ export class Vm {
     await this.npmVm('destroy');
   }
 
-  /** VM nueva con el repo montado. */
+  /** Servidor limpio con el repo (VM nueva; en un VPS exige que esté recién reinstalado). */
   async fresh(): Promise<void> {
-    await this.destroy();
-    const up = await this.npmVm('up');
-    if (up.code !== 0) throw new Error(`no se pudo crear la VM ${this.name}:\n${up.out}\n${up.err}`);
+    const r = await this.npmVm('fresh');
+    if (r.code !== 0) throw new Error(`no hay un servidor limpio para ${this.name}:\n${r.out}\n${r.err}`);
+  }
+
+  /** Vuelve a copiar el repo al VPS (con Multipass está montado y no hace nada). */
+  async sync(): Promise<void> {
+    if (!this.host) return;
+    const r = await this.npmVm('sync');
+    if (r.code !== 0) throw new Error(`no se pudo copiar el repo a ${this.host}:\n${r.out}\n${r.err}`);
   }
 
   async install(...args: string[]): Promise<Res> {

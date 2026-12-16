@@ -14,13 +14,13 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasMultipass, ROOT, Vm } from './helpers';
+import { hasSecondTarget, hasTarget, ROOT, Vm } from './helpers';
 
 const KEYS = path.join(ROOT, 'dev', 'keys');
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
-/** Versiones de prueba: mayores que cualquier 0.x real del repo. */
-const V_MIGRATION = '0.90.0';
-const V_BROKEN = '0.91.0';
+/** Versiones de prueba: mayores que cualquier versión real del repo. */
+const V_MIGRATION = '99.0.0';
+const V_BROKEN = '99.1.0';
 const RELEASES = path.join(ROOT, 'dist', 'releases');
 
 async function node(script: string, env: Record<string, string> = {}): Promise<void> {
@@ -34,7 +34,7 @@ async function buildVersion(version: string, env: Record<string, string> = {}): 
   await node('package.mjs', { HANGAR_BUILD_VERSION: version, ...env });
 }
 
-describe.skipIf(!hasMultipass || !existsSync(path.join(KEYS, 'deploy-standard')))('M8: operación y mantenimiento', () => {
+describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M8: operación y mantenimiento', () => {
   const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
   const vm2 = new Vm(process.env.HANGAR_VM2_NAME ?? 'hangar-m8b');
   let ip = '';
@@ -151,7 +151,7 @@ describe.skipIf(!hasMultipass || !existsSync(path.join(KEYS, 'deploy-standard'))
     expect(await appPids()).toBe(pids);
   }, 1_200_000);
 
-  it('recupera el servidor completo en una VM nueva con el repo infra y la copia externa', async () => {
+  it.skipIf(!hasSecondTarget)('recupera el servidor completo en una VM nueva con el repo infra y la copia externa', async () => {
     // 1) Copia externa: remoto rclone crypt local en la VM original (clave aleatoria, no queda en git).
     const remote = await vm.sh(
       [
