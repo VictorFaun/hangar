@@ -23,7 +23,7 @@ export function cliContext(opts: GlobalOptions): CliContext {
 }
 
 /** panel-api corre como el usuario "panel" y llama a hangar con sudo (plan 2.1). */
-const fromPanel = () => process.env.SUDO_USER === 'panel';
+export const fromPanel = (): boolean => process.env.SUDO_USER === 'panel';
 
 function origin(): Origin {
   if (fromPanel()) return 'panel';

@@ -12,7 +12,9 @@ export function shouldReexecAsApps(): boolean {
 
 /** Vuelve a ejecutar el mismo comando como apps y devuelve su código de salida. */
 export async function reexecAsApps(): Promise<number> {
-  const actor = process.env.SUDO_USER ?? process.env.USER ?? 'root';
+  // Desde el panel, HANGAR_ACTOR ya trae el usuario del panel (lo valida la CLI): se conserva.
+  const fromPanel = process.env.SUDO_USER === 'panel';
+  const actor = fromPanel ? (process.env.HANGAR_ACTOR ?? '') : (process.env.SUDO_USER ?? process.env.USER ?? 'root');
   const r = await execa('runuser', ['-u', 'apps', '--', process.execPath, ...process.execArgv, process.argv[1]!, ...process.argv.slice(2)], {
     stdio: 'inherit',
     reject: false,

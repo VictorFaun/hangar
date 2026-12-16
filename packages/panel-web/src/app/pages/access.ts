@@ -15,13 +15,13 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
 @Component({
   selector: 'hangar-access',
   template: `
-    <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>Accesos al panel</h1>
-          <p>Ingresos, intentos fallidos y bloqueos. Solo lo ven los administradores.</p>
-        </div>
+    <header class="topbar">
+      <div class="titles">
+        <h1>Accesos al panel</h1>
+        <div class="sub">Ingresos, intentos fallidos y bloqueos. Solo lo ven los administradores.</div>
       </div>
+    </header>
+    <div class="page">
       @if (error()) {
         <div class="error-box">{{ error() }}</div>
       }

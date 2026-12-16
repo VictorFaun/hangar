@@ -16,3 +16,6 @@ muestra las secciones entre la versión activa y la nueva.
 - Vista previa del panel (Etapa 2, solo lectura): módulo opcional `panel` (Tailscale, usuario `panel`,
   sudoers y vhost privado), `hangar panel user` con 2FA, y el panel en `/opt/hangar/<versión>/panel/`.
   Viene apagado y no cambia nada si no se activa.
+- Acciones en el panel (rol operador): reiniciar, pausar, reanudar, volver a una release, promover,
+  migrar, backup inmediato y reset de bases no protegidas, con confirmación, código TOTP para
+  promover a un entorno protegido, y tema claro u oscuro.

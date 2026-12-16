@@ -98,3 +98,18 @@ export interface PanelEvent {
   event: string;
   detail?: string;
 }
+
+export interface MigrateStatus {
+  release: string;
+  active: boolean;
+  tool: string;
+  unknown?: boolean;
+  output?: string;
+  applied: { name: string; applied_at?: string }[];
+  pending: string[];
+}
+
+export interface ActionResult<T = unknown> {
+  ok: boolean;
+  result: T;
+}

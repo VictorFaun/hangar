@@ -100,6 +100,23 @@ export function panelRef(app: string, env?: string, component?: string): string 
   return `${app}${component ? `/${component}` : ''}${env ? `@${env}` : ''}`;
 }
 
+/** Entorno, con su componente si es de un proyecto. */
+export interface EnvRef {
+  app: string;
+  env: string;
+  component?: string;
+}
+
+export interface MigrateStatusRow {
+  release: string;
+  active: boolean;
+  tool: string;
+  unknown?: boolean;
+  output?: string;
+  applied: { name: string; applied_at?: string }[];
+  pending: string[];
+}
+
 export interface AuditFilter {
   app?: string;
   user?: string;
@@ -155,6 +172,54 @@ export class PanelHangar {
       args.push('--origin', f.origin);
     }
     return this.runner.json(args, a);
+  }
+
+  /** Migraciones aplicadas y pendientes de la release activa. */
+  migrateStatus(a: PanelActor, app: string, env: string, component?: string): Promise<MigrateStatusRow> {
+    return this.runner.json(['migrate', panelRef(app, env, component), '--status'], a);
+  }
+
+  // -------------------------------------------------------------------------- nivel 2 (operador)
+
+  /** Vuelve a la release anterior o a la indicada (que ya está en el servidor). */
+  rollback(a: PanelActor, ref: EnvRef, release?: string): Promise<unknown> {
+    if (release !== undefined && !RE.release.test(release)) throw new InvalidInputError(`release inválida: "${release}"`);
+    return this.runner.json(['rollback', panelRef(ref.app, ref.env, ref.component), ...(release ? [release] : [])], a);
+  }
+
+  restart(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['restart', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  pause(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['pause', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  resume(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['resume', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  /** Activa en `to` la release que corre en `from` (todos los componentes si es un proyecto). */
+  promote(a: PanelActor, app: string, from: string, to: string, component?: string): Promise<unknown> {
+    if (from === to) throw new InvalidInputError('el origen y el destino son el mismo entorno');
+    name(from, 'entorno');
+    name(to, 'entorno');
+    return this.runner.json(['promote', panelRef(app, undefined, component), '--from', from, '--to', to, '--yes'], a);
+  }
+
+  /** Aplica las migraciones pendientes (con snapshot previo, lo hace hangar). */
+  migrate(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['migrate', panelRef(ref.app, ref.env, ref.component)], a);
+  }
+
+  /** Reinicia la base con datos de ejemplo. hangar lo rechaza en entornos protegidos. */
+  dbReset(a: PanelActor, ref: EnvRef): Promise<unknown> {
+    return this.runner.json(['db', 'reset', panelRef(ref.app, ref.env, ref.component), '--yes'], a);
+  }
+
+  /** Backup inmediato de la base del entorno (queda en snapshots/). */
+  dbBackup(a: PanelActor, ref: EnvRef): Promise<{ file: string }> {
+    return this.runner.json(['db', 'backup', panelRef(ref.app, ref.env, ref.component)], a);
   }
 
   /** Logs en vivo: las últimas `lines` líneas y lo que llegue después. */

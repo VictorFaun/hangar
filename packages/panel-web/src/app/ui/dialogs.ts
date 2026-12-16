@@ -1,0 +1,123 @@
+import { Component, ElementRef, Injectable, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Icon } from './icon';
+
+export interface ConfirmOptions {
+  title: string;
+  body: string;
+  /** Detalle técnico (por ejemplo el comando de hangar que se va a correr). */
+  detail?: string;
+  confirmText: string;
+  danger?: boolean;
+  /** Si se indica, hay que escribirlo para habilitar el botón (plan 2.1, capa 7). */
+  typeToConfirm?: string;
+  icon?: string;
+}
+
+interface Pending {
+  kind: 'confirm' | 'totp';
+  opts: ConfirmOptions;
+  resolve: (v: string | null) => void;
+}
+
+/** Diálogos modales: confirmar una acción y pedir el código TOTP. */
+@Injectable({ providedIn: 'root' })
+export class Dialogs {
+  readonly current = signal<Pending | null>(null);
+
+  confirm(opts: ConfirmOptions): Promise<boolean> {
+    return this.open('confirm', opts).then((v) => v !== null);
+  }
+
+  /** Devuelve el código escrito o null si se cancela. */
+  totp(reason: string): Promise<string | null> {
+    return this.open('totp', { title: 'Confirma con tu código', body: reason, confirmText: 'Confirmar', icon: 'shield' });
+  }
+
+  close(value: string | null): void {
+    const c = this.current();
+    this.current.set(null);
+    c?.resolve(value);
+  }
+
+  private open(kind: Pending['kind'], opts: ConfirmOptions): Promise<string | null> {
+    this.current()?.resolve(null);
+    return new Promise((resolve) => this.current.set({ kind, opts, resolve }));
+  }
+}
+
+@Component({
+  selector: 'hangar-dialogs',
+  imports: [Icon],
+  template: `
+    @if (dialogs.current(); as d) {
+      <div class="overlay" (click)="dialogs.close(null)" (keydown.escape)="dialogs.close(null)">
+        <form class="dialog" role="dialog" aria-modal="true" [attr.aria-label]="d.opts.title" (click)="$event.stopPropagation()" (submit)="submit($event)">
+          <div class="head">
+            <span class="ic" [class.danger]="d.opts.danger"><hangar-icon [name]="d.opts.icon ?? (d.opts.danger ? 'alert' : 'check')" [size]="18" /></span>
+            <div>
+              <h2>{{ d.opts.title }}</h2>
+              <p>{{ d.opts.body }}</p>
+            </div>
+          </div>
+          @if (d.opts.detail) {
+            <code class="cmd">{{ d.opts.detail }}</code>
+          }
+          @if (d.kind === 'totp') {
+            <input #field class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" (input)="value.set($any($event.target).value)" />
+            <p class="hint">El código de tu app de autenticación. Vale para las acciones de los próximos 5 minutos.</p>
+          } @else if (d.opts.typeToConfirm) {
+            <label class="field">
+              <span>Escribe <strong class="mono">{{ d.opts.typeToConfirm }}</strong> para confirmar</span>
+              <input #field name="confirm" autocomplete="off" spellcheck="false" (input)="value.set($any($event.target).value)" />
+            </label>
+          }
+          <div class="actions">
+            <button type="button" (click)="dialogs.close(null)">Cancelar</button>
+            <button [class.danger]="d.opts.danger" [class.primary]="!d.opts.danger" [disabled]="!ready()">{{ d.opts.confirmText }}</button>
+          </div>
+        </form>
+      </div>
+    }
+  `,
+  styles: `
+    .overlay { position: fixed; inset: 0; z-index: 50; background: var(--overlay); display: grid; place-items: center; padding: 20px; animation: fade 0.12s ease-out; }
+    .dialog { width: 440px; max-width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 22px; display: grid; gap: 16px; animation: pop 0.16s ease-out; }
+    .head { display: flex; gap: 14px; align-items: flex-start; }
+    .head p { margin: 4px 0 0; color: var(--muted); }
+    .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--idle-bg); color: var(--text-2); }
+    .ic.danger { background: var(--bad-bg); color: var(--bad); }
+    .cmd { display: block; font: 12px/1.5 var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; color: var(--text-2); overflow-wrap: anywhere; }
+    .code { font: 600 24px/1 var(--mono); letter-spacing: 0.45em; text-align: center; padding: 12px; }
+    .hint { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
+    .field span { font-weight: 500; color: var(--muted); }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes pop { from { transform: scale(0.97); opacity: 0; } }
+  `,
+})
+export class DialogHost {
+  protected readonly dialogs = inject(Dialogs);
+  protected readonly value = signal('');
+  private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
+
+  protected readonly ready = computed(() => {
+    const d = this.dialogs.current();
+    if (!d) return false;
+    if (d.kind === 'totp') return /^\d{6}$/.test(this.value().trim());
+    return !d.opts.typeToConfirm || this.value().trim() === d.opts.typeToConfirm;
+  });
+
+  constructor() {
+    effect(() => {
+      if (this.dialogs.current()) {
+        this.value.set('');
+        setTimeout(() => this.field()?.nativeElement.focus());
+      }
+    });
+  }
+
+  submit(ev: Event): void {
+    ev.preventDefault();
+    if (this.ready()) this.dialogs.close(this.value().trim() || 'ok');
+  }
+}

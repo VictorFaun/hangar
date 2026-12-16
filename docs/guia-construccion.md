@@ -325,10 +325,12 @@ Empieza cuando `v1.0.0` está instalada y estable. Se prueba en la misma VM, con
 
 ### P3 – Nivel 2: operación
 
-- [ ] Rollback, reinicio, pausa, promoción, migraciones, reset de bases de prueba y backup inmediato
-- [ ] Confirmaciones y registro en la auditoría
+- [x] Rollback, reinicio, pausa, promoción, migraciones, reset de bases de prueba y backup inmediato
+- [x] Confirmaciones y registro en la auditoría
 
 **Listo cuando:** cada acción del panel deja el mismo resultado que su comando de `hangar` y queda en `audit.log` con usuario e IP.
+
+*Estado: código terminado, con pruebas unitarias del comando exacto que corre cada acción y probado en modo demo; falta comprobar en un servidor que `audit.log` registra al usuario del panel y su IP (D-075, D-078).*
 
 ### P4 – Nivel 3: administración
 

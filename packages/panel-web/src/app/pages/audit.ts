@@ -6,13 +6,13 @@ import type { AuditEntry } from '../types';
 @Component({
   selector: 'hangar-audit',
   template: `
-    <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>Auditoría</h1>
-          <p>Todo lo que cambió en el servidor, desde la terminal, CI, el panel o tareas programadas.</p>
-        </div>
+    <header class="topbar">
+      <div class="titles">
+        <h1>Auditoría</h1>
+        <div class="sub">Todo lo que cambió en el servidor, desde la terminal, CI, el panel o tareas programadas.</div>
       </div>
+    </header>
+    <div class="page">
       <form class="filters card" (submit)="search($event)">
         <label class="field">App <input name="app" [value]="f.app" (input)="f.app = $any($event.target).value" placeholder="todas" maxlength="40" /></label>
         <label class="field">Usuario <input name="user" [value]="f.user" (input)="f.user = $any($event.target).value" placeholder="todos" maxlength="64" /></label>

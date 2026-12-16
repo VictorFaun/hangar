@@ -4,6 +4,7 @@ import {
   dbClone,
   dbReset,
   dbRestore,
+  ForbiddenError,
   InvalidInputError,
   loadConfig,
   migrate,
@@ -15,7 +16,7 @@ import {
   shouldReexecAsApps,
   type ConfirmData,
 } from '@hangar/core';
-import { cliSys, type GlobalOptions } from '../context';
+import { cliSys, fromPanel, type GlobalOptions } from '../context';
 import { ask, confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 
@@ -139,6 +140,8 @@ export function registerDbCommands(program: Command): void {
         }
         if (!refText) throw new InvalidInputError('indica <app>@<entorno> o usa --scheduled');
         const ref = parseEnvRef(refText);
+        // Plan 2.3: el panel no resetea entornos protegidos, aunque se salte panel-api.
+        if (fromPanel() && (g as { confirm?: string }).confirm !== undefined) throw new ForbiddenError('el panel no puede resetear la base de un entorno protegido');
         const c = await confirmData(g, ref.app, `¿Vaciar y recargar la base de ${refText}?`, async () => model.apps.get(ref.app)?.units.some((u) => u.env === ref.env && u.protected) ?? false);
         const r = await dbReset(sys, model, ref, c);
         out.result(r, () => `${r.ref}: base reseteada${r.migrations.length ? `, migraciones: ${r.migrations.join(', ')}` : ''}${r.seeded ? ', datos de ejemplo cargados' : ''}.`);

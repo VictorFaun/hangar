@@ -31,7 +31,7 @@ beforeEach(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'hangar-panel-'));
   store = new PanelStore(path.join(dir, 'panel.db'));
   clock = new Date('2026-12-16T12:00:00Z');
-  for (const [u, role] of [['ana', 'admin'], ['luis', 'lector']] as const) {
+  for (const [u, role] of [['ana', 'admin'], ['luis', 'lector'], ['pedro', 'operador']] as const) {
     secrets[u] = (await store.addUser(u, role, 'una clave larga', clock)).secret;
   }
 });
@@ -180,5 +180,63 @@ describe('panel-api', () => {
       ['a', true, 'prod:2'],
       ['b', false, 'prod:1,qa:1'],
     ]);
+  });
+
+  describe('nivel 2: acciones', () => {
+    const post = async (app: Awaited<ReturnType<typeof setup>>['app'], who: { session: string; csrf: string }, url: string, payload?: object) =>
+      app.inject({ method: 'POST', url, cookies: { '__Host-hangar_session': who.session }, headers: { 'x-csrf-token': who.csrf, 'sec-fetch-site': 'same-origin' }, ...(payload ? { payload } : {}) });
+
+    it('el lector no puede actuar; el operador sí, y hangar recibe el comando exacto', async () => {
+      const { app, runner } = await setup();
+      const lector = await login(app, 'luis');
+      expect((await post(app, lector, '/api/apps/api-tienda/qa/restart')).statusCode).toBe(403);
+      const op = await login(app, 'pedro');
+      const r = await post(app, op, '/api/apps/clinica/qa/api/restart');
+      expect(r.statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['restart', 'clinica/api@qa']);
+      expect(runner.calls.at(-1)!.actor.username).toBe('pedro');
+      expect((await post(app, op, '/api/apps/api-tienda/dev/resume')).statusCode).toBe(200);
+      expect((await post(app, op, '/api/apps/api-tienda/qa/migrate')).json()).toMatchObject({ ok: true, result: { ran: ['005-pedidos-estado.sql'] } });
+      expect((await post(app, op, '/api/backups/api-tienda/qa/run')).json()).toMatchObject({ result: { file: expect.stringMatching(/^manual-/) } });
+    });
+
+    it('rollback a la anterior o a una release elegida; rechaza nombres inválidos', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      const rels = (await app.inject({ url: '/api/apps/api-tienda/prod', cookies: { '__Host-hangar_session': op.session } })).json() as { releases: { release: string; current: boolean }[] };
+      const older = rels.releases[3]!.release;
+      expect((await post(app, op, '/api/apps/api-tienda/prod/rollback', { release: older })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['rollback', 'api-tienda@prod', older]);
+      const after = (await app.inject({ url: '/api/apps/api-tienda/prod', cookies: { '__Host-hangar_session': op.session } })).json() as { releases: { release: string; current: boolean }[] };
+      expect(after.releases.find((r) => r.current)!.release).toBe(older);
+      const before = runner.calls.length;
+      expect((await post(app, op, '/api/apps/api-tienda/prod/rollback', { release: '../../etc' })).statusCode).toBe(400);
+      expect(runner.calls.length).toBe(before);
+    });
+
+    it('promover a un entorno protegido pide el código TOTP; a uno sin proteger, no', async () => {
+      const { app } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await post(app, op, '/api/apps/api-tienda/promote', { from: 'qa', to: 'demo' })).statusCode).toBe(200);
+      const need = await post(app, op, '/api/apps/api-tienda/promote', { from: 'qa', to: 'prod' });
+      expect(need.statusCode).toBe(428);
+      expect(need.json()).toMatchObject({ reauth: true });
+      expect((await post(app, op, '/api/auth/reauth', { code: '000000' })).statusCode).toBe(401);
+      advance(1);
+      const code = hotp(base32Decode(secrets.pedro!), totpCounter(clock));
+      expect((await post(app, op, '/api/auth/reauth', { code })).statusCode).toBe(200);
+      expect((await post(app, op, '/api/apps/api-tienda/promote', { from: 'qa', to: 'prod' })).statusCode).toBe(200);
+      advance(6);
+      expect((await post(app, op, '/api/apps/api-tienda/promote', { from: 'qa', to: 'prod' })).statusCode).toBe(428);
+    });
+
+    it('no reinicia la base de un entorno protegido', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await post(app, op, '/api/apps/api-tienda/prod/db/reset')).statusCode).toBe(403);
+      expect(runner.calls.some((c) => c.args[0] === 'db')).toBe(false);
+      expect((await post(app, op, '/api/apps/api-tienda/demo/db/reset')).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['db', 'reset', 'api-tienda@demo', '--yes']);
+    });
   });
 });

@@ -534,3 +534,31 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el plan 2.3 pide rutas de historial de deploys, sistema, backups y auditoría, que no tenían comando con `--json`.
 - Decisión: se agregan `hangar deploys <ref>`, `hangar system`, `hangar audit [--app --user --command --origin -n]` y `hangar backup list [app]`, de solo lectura, con su lógica en `core/insights.ts`. El panel solo los llama por sudo (D-069).
 - Alternativas descartadas: que el panel lea `state.json` y `audit.log` directamente (necesitaría permisos sobre `/var/lib/hangar`).
+
+## D-075 – Acciones del nivel 2 en el panel
+- Fecha: 2026-12-16
+- Hito: P3
+- Contexto: el plan 2.3 lista las acciones de operación, pero no define cómo se autorizan en el servidor.
+- Decisión: panel-api expone `POST` por acción (restart, pause, resume, rollback, promote, migrate, db reset, backup run) solo para `operador` y `admin`, y cada una llama a un método de `PanelHangar` que valida la entrada y arma la lista de argumentos. El sudoers agrega un alias `HANGAR_PANEL_OPERATE` con exactamente esos comandos. Quedan fuera `env remove`, `vars`, `db restore` y `self-update` (nivel 3 o solo por SSH). El actor que llega a `audit.log` es `HANGAR_ACTOR` también cuando hangar se re-ejecuta como `apps`.
+- Alternativas descartadas: un solo endpoint genérico que recibe el comando (más superficie de ataque) y dar al usuario `panel` un sudo amplio sobre hangar.
+
+## D-076 – El panel nunca reinicia la base de un entorno protegido
+- Fecha: 2026-12-16
+- Hito: P3
+- Contexto: los comodines de sudoers permiten agregar `--confirm` a `db reset`, que es lo que permite resetear un entorno protegido.
+- Decisión: panel-api responde 403 si el entorno es protegido, y además el CLI rechaza `db reset --confirm` cuando lo llama el usuario `panel` (`SUDO_USER=panel`). Hay dos barreras: la del panel y la del CLI, por si el panel se compromete.
+- Alternativas descartadas: confiar solo en el chequeo de panel-api.
+
+## D-077 – Reautenticación con TOTP y confirmaciones
+- Fecha: 2026-12-16
+- Hito: P3
+- Contexto: el plan pide confirmación y reautenticación para acciones sensibles, sin decir cuáles en el nivel 2.
+- Decisión: promover a un entorno protegido exige un código TOTP de los últimos 5 minutos (`POST /api/auth/reauth`; la API responde 428 si falta). El login ya no cuenta como reautenticación. En la interfaz toda acción pide confirmación con el comando de hangar a la vista. En un entorno protegido, para pausar, migrar o volver atrás hay que escribir el nombre de la app, y un reset de base siempre lo pide.
+- Alternativas descartadas: pedir TOTP en toda acción (cansa y lleva a confirmar sin leer) y no pedirlo en ninguna (una sesión robada podría llevar código a prod).
+
+## D-078 – Rediseño del panel con tema claro y oscuro
+- Fecha: 2026-12-16
+- Hito: P3
+- Contexto: el usuario pidió mejorar el diseño del panel.
+- Decisión: estilos propios con variables CSS para un tema claro y uno oscuro (se recuerda en `localStorage`), íconos SVG propios en línea, diálogos y avisos propios, sin librerías de componentes ni fuentes externas, para cumplir la CSP.
+- Alternativas descartadas: Angular Material u otra librería de componentes (más peso y estilos en línea que choca con la CSP).

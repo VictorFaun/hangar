@@ -246,9 +246,9 @@ export class PanelStore {
     this.db.prepare('UPDATE users SET totp_last = ?, totp_confirmed = 1, failures = 0, locked_until = NULL, last_login = ? WHERE id = ?').run(counter, now.toISOString(), r.id);
     const t = token();
     const csrf = token();
-    this.db.prepare('INSERT INTO sessions (id_hash, user_id, kind, csrf, ip, created_at, last_seen, reauth_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sha256(t), r.id, 'session', csrf, ip, now.toISOString(), now.toISOString(), now.toISOString());
+    this.db.prepare('INSERT INTO sessions (id_hash, user_id, kind, csrf, ip, created_at, last_seen, reauth_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sha256(t), r.id, 'session', csrf, ip, now.toISOString(), now.toISOString(), null);
     this.event(now, r.username, ip, 'login');
-    return { token: t, csrf, session: { username: r.username, role: r.role, csrf, createdAt: now.toISOString(), reauthAt: now.toISOString() } };
+    return { token: t, csrf, session: { username: r.username, role: r.role, csrf, createdAt: now.toISOString() } };
   }
 
   /** Sesión válida (y la renueva) o undefined si no existe o venció. */
@@ -276,7 +276,10 @@ export class PanelStore {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
-  /** Reautenticación con el código TOTP para acciones sensibles (nivel 3). */
+  /**
+   * Reautenticación con el código TOTP para acciones sensibles. El login no cuenta: la acción
+   * pide el código de nuevo (plan 2.1, capa 7). Vale por PANEL_LIMITS.reauthMinutes.
+   */
   reauth(t: string, code: string, ip: string, now: Date): boolean {
     const s = this.session(t, now);
     const r = s ? this.row(s.username) : undefined;
@@ -290,6 +293,7 @@ export class PanelStore {
     }
     this.db.prepare('UPDATE users SET totp_last = ?, failures = 0 WHERE id = ?').run(counter, r.id);
     this.db.prepare('UPDATE sessions SET reauth_at = ? WHERE id_hash = ?').run(now.toISOString(), sha256(t));
+    this.event(now, r.username, ip, 'reauth');
     return true;
   }
 

@@ -395,14 +395,14 @@ hangar module disable panel     # nunca borra datos
 
 ## Panel web (vista previa)
 
-El panel muestra el estado del servidor y de las apps, los releases, el historial de deploys, los logs en vivo, los backups y la auditoría. Por ahora es de solo lectura. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
+El panel muestra el estado del servidor y de las apps, los releases, el historial de deploys, las migraciones, los logs en vivo, los backups y la auditoría. Desde el detalle de un entorno también puedes reiniciar, pausar y reanudar, volver a una release anterior, promover a otro entorno, aplicar migraciones, sacar un backup y reiniciar la base de un entorno no protegido. Cada acción pide confirmación, muestra el comando de `hangar` que va a correr y queda en la auditoría con tu usuario y tu IP. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
 
 1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
 2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.
 3. Crea tu usuario: `sudo hangar panel user add victor --role admin`. Escribe la contraseña (mínimo 12 caracteres) y escanea el QR con Google Authenticator, Authy o similar. El código del QR no se vuelve a mostrar.
 4. Instala Tailscale en tu PC o celular y abre `https://<nombre-del-servidor>.<tu-red>.ts.net`.
 
-Roles: `lector` ve todo, sin acciones; `operador` y `admin` tendrán acciones en las próximas versiones del panel. Otros comandos: `hangar panel user list`, `remove`, `reset-totp` (si perdiste el celular), `password` y `hangar panel events` (ingresos y bloqueos). Cinco intentos fallidos bloquean la cuenta por 15 minutos, y la sesión vence tras 30 minutos sin uso u 8 horas en total.
+Roles: `lector` ve todo, sin acciones; `operador` y `admin` pueden usar las acciones. En un entorno protegido (como `prod`) el panel te pide escribir el nombre de la app antes de pausar, migrar o volver atrás, y pide tu código TOTP para promover a él (vale 5 minutos). El panel nunca reinicia la base de un entorno protegido: para eso usa `hangar db reset` en el servidor. El tema claro u oscuro se cambia abajo a la izquierda. Otros comandos: `hangar panel user list`, `remove`, `reset-totp` (si perdiste el celular), `password` y `hangar panel events` (ingresos y bloqueos). Cinco intentos fallidos bloquean la cuenta por 15 minutos, y la sesión vence tras 30 minutos sin uso u 8 horas en total.
 
 Para verlo sin servidor, con datos de ejemplo: `npm ci --prefix packages/panel-web`, `npm run build` y `npm run panel:demo` en el repo, y abre http://127.0.0.1:3900.
 

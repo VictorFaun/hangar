@@ -159,8 +159,8 @@ describe('regla de sudoers del panel', () => {
   async function sudoersPatterns(): Promise<RegExp[]> {
     const { readFile } = await import('node:fs/promises');
     const text = await readFile(`${REPO_ROOT}/templates/panel/sudoers`, 'utf8');
-    const alias = /Cmnd_Alias HANGAR_PANEL_READ = ([\s\S]*?)\nDefaults/.exec(text)![1]!.replace(/\\\n/g, '');
-    return alias
+    const aliases = [...text.matchAll(/Cmnd_Alias \w+ = ((?:.*\\\n)*.*)/g)].map((m) => m[1]!.replace(/\\\n/g, '')).join(',');
+    return aliases
       .split(',')
       .map((c) => c.trim())
       .map((c) => new RegExp(`^${c.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`));
@@ -190,9 +190,23 @@ describe('regla de sudoers del panel', () => {
     await h.backups(a, 'tienda');
     await h.audit(a, { app: 'tienda', origin: 'panel', limit: 20 });
     h.logs(a, { app: 'tienda', env: 'prod' }, 200, () => undefined, 'nginx');
+    const r = { app: 'clinica', env: 'qa', component: 'api' };
+    await h.migrateStatus(a, 'tienda', 'qa');
+    await h.rollback(a, r);
+    await h.rollback(a, r, '20261213-180000-abc1234');
+    await h.restart(a, r);
+    await h.pause(a, r);
+    await h.resume(a, r);
+    await h.promote(a, 'clinica', 'qa', 'prod');
+    await h.promote(a, 'clinica', 'qa', 'prod', 'web');
+    await h.migrate(a, r);
+    await h.dbReset(a, r);
+    await h.dbBackup(a, r);
+    expect(() => h.rollback(a, r, '../x')).toThrow(/release inválida/);
+    expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);
     const patterns = await sudoersPatterns();
     for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
-    for (const bad of [`${BIN} rollback tienda@prod --json`, `${BIN} vars set tienda@prod A=1 --json`, `${BIN} self-update --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`]) {
+    for (const bad of [`${BIN} env remove tienda@prod --json`, `${BIN} vars set tienda@prod A=1 --json`, `${BIN} self-update --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`]) {
       expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
     }
   });

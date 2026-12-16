@@ -9,6 +9,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import {
   HangarCallError,
   HangarError,
+  PANEL_LIMITS,
   PanelStore,
   panelRef,
   roleAllows,
@@ -281,6 +282,94 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   };
   app.get('/api/apps/:app/:env/logs', logs);
   app.get('/api/apps/:app/:env/:component/logs', logs);
+
+  const migrations = async (req: FastifyRequest<{ Params: EnvParams }>) => opts.hangar.migrateStatus(actor(req), req.params.app, req.params.env, req.params.component);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/migrations', migrations);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/:component/migrations', migrations);
+
+  // -------------------------------------------------------------------------- nivel 2 (operador)
+
+  /** Confirma el código TOTP para las acciones sensibles de los próximos minutos. */
+  app.post<{ Body: { code: string } }>(
+    '/api/auth/reauth',
+    { schema: { body: { type: 'object', required: ['code'], additionalProperties: false, properties: { code: { type: 'string', maxLength: 8 } } } } },
+    async (req, reply) => {
+      if (!opts.store.reauth(req.sessionToken!, req.body.code.trim(), req.ip, now())) return reply.code(401).send({ error: 'código incorrecto o ya usado' });
+      return { ok: true, minutes: PANEL_LIMITS.reauthMinutes };
+    },
+  );
+
+  /** ¿Algún entorno del destino es protegido? (show devuelve uno o, en un proyecto, varios). */
+  const isProtected = async (req: FastifyRequest, app: string, env: string, component?: string): Promise<boolean> => {
+    const shown = (await opts.hangar.show(actor(req), app, env, component)) as unknown;
+    const list = (Array.isArray(shown) ? shown : [shown]) as { protected?: boolean }[];
+    return list.some((u) => u?.protected === true);
+  };
+
+  const needsReauth = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (PanelStore.recentlyReauthenticated(req.session!, now())) return false;
+    void reply.code(428).send({ error: 'confirma con tu código TOTP para seguir', reauth: true });
+    return true;
+  };
+
+  const operator = { config: { role: 'operador' as const } };
+  const refOf = (p: EnvParams) => ({ app: p.app, env: p.env, ...(p.component ? { component: p.component } : {}) });
+  type Action = (who: PanelActor, ref: ReturnType<typeof refOf>) => Promise<unknown>;
+  const simple: [string, Action][] = [
+    ['restart', (w, r) => opts.hangar.restart(w, r)],
+    ['pause', (w, r) => opts.hangar.pause(w, r)],
+    ['resume', (w, r) => opts.hangar.resume(w, r)],
+    ['migrate', (w, r) => opts.hangar.migrate(w, r)],
+  ];
+  for (const [verb, fn] of simple) {
+    const h = async (req: FastifyRequest<{ Params: EnvParams }>) => ({ ok: true, result: await fn(actor(req), refOf(req.params)) });
+    app.post<{ Params: EnvParams }>(`/api/apps/:app/:env/${verb}`, operator, h);
+    app.post<{ Params: EnvParams }>(`/api/apps/:app/:env/:component/${verb}`, operator, h);
+  }
+
+  const rollbackBody = { type: 'object', additionalProperties: false, properties: { release: { type: 'string', maxLength: 40 } } } as const;
+  const rollbackH = async (req: FastifyRequest<{ Params: EnvParams; Body: { release?: string } | undefined }>) => ({
+    ok: true,
+    result: await opts.hangar.rollback(actor(req), refOf(req.params), req.body?.release || undefined),
+  });
+  app.post<{ Params: EnvParams; Body: { release?: string } | undefined }>('/api/apps/:app/:env/rollback', { ...operator, schema: { body: rollbackBody } }, rollbackH);
+  app.post<{ Params: EnvParams; Body: { release?: string } | undefined }>('/api/apps/:app/:env/:component/rollback', { ...operator, schema: { body: rollbackBody } }, rollbackH);
+
+  const resetH = async (req: FastifyRequest<{ Params: EnvParams }>, reply: FastifyReply) => {
+    const { app: a, env, component } = req.params;
+    panelRef(a, env, component);
+    if (await isProtected(req, a, env, component)) return reply.code(403).send({ error: `${env} es un entorno protegido: el panel no reinicia su base` });
+    return { ok: true, result: await opts.hangar.dbReset(actor(req), refOf(req.params)) };
+  };
+  app.post<{ Params: EnvParams }>('/api/apps/:app/:env/db/reset', operator, resetH);
+  app.post<{ Params: EnvParams }>('/api/apps/:app/:env/:component/db/reset', operator, resetH);
+
+  const backupH = async (req: FastifyRequest<{ Params: EnvParams }>) => ({ ok: true, result: await opts.hangar.dbBackup(actor(req), refOf(req.params)) });
+  app.post<{ Params: EnvParams }>('/api/backups/:app/:env/run', operator, backupH);
+  app.post<{ Params: EnvParams }>('/api/backups/:app/:env/:component/run', operator, backupH);
+
+  app.post<{ Params: { app: string }; Body: { from: string; to: string; component?: string } }>(
+    '/api/apps/:app/promote',
+    {
+      ...operator,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['from', 'to'],
+          additionalProperties: false,
+          properties: { from: { type: 'string', maxLength: 40 }, to: { type: 'string', maxLength: 40 }, component: { type: 'string', maxLength: 40 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { from, to, component } = req.body;
+      panelRef(req.params.app, to, component);
+      panelRef(req.params.app, from, component);
+      // Plan 2.3: pide TOTP si el destino es protegido.
+      if ((await isProtected(req, req.params.app, to, component)) && needsReauth(req, reply)) return reply;
+      return { ok: true, result: await opts.hangar.promote(actor(req), req.params.app, from, to, component) };
+    },
+  );
 
   app.get<{ Querystring: { app?: string } }>('/api/backups', async (req) => opts.hangar.backups(actor(req), req.query.app || undefined));
 

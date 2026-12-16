@@ -2,7 +2,8 @@ import { HttpClient, HttpErrorResponse, type HttpInterceptorFn, HttpParams } fro
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
-import type { AppGroup, AuditEntry, BackupList, EnvDetail, Me, PanelEvent, Role, SystemInfo } from './types';
+import { Dialogs } from './ui/dialogs';
+import type { AppGroup, AuditEntry, BackupList, EnvDetail, Me, MigrateStatus, PanelEvent, Role, SystemInfo } from './types';
 
 const RANK: Record<Role, number> = { lector: 0, operador: 1, admin: 2 };
 
@@ -50,6 +51,7 @@ export function errorText(e: unknown): string {
 export class Api {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly dialogs = inject(Dialogs);
 
   private get<T>(url: string, params?: Record<string, string | number | undefined>): Promise<T> {
     let p = new HttpParams();
@@ -95,6 +97,23 @@ export class Api {
   backups = (app?: string) => this.get<BackupList>('/api/backups', { app });
   audit = (f: { app?: string; user?: string; command?: string; origin?: string; limit?: number }) => this.get<AuditEntry[]>('/api/audit', f);
   access = () => this.get<PanelEvent[]>('/api/access');
+  migrations = (app: string, env: string, component?: string) => this.get<MigrateStatus>(`/api/apps/${unitPath(app, env, component)}/migrations`);
+
+  /**
+   * Acción del panel (POST). Si el servidor pide confirmar con TOTP (428), muestra el diálogo,
+   * confirma el código y reintenta una vez. Devuelve undefined si la persona cancela.
+   */
+  async act<T = unknown>(url: string, body: object = {}, reason = 'Esta acción necesita tu código TOTP.'): Promise<T | undefined> {
+    try {
+      return await firstValueFrom(this.http.post<T>(url, body));
+    } catch (e) {
+      if (!(e instanceof HttpErrorResponse) || e.status !== 428) throw e;
+      const code = await this.dialogs.totp(reason);
+      if (!code) return undefined;
+      await firstValueFrom(this.http.post('/api/auth/reauth', { code }));
+      return await firstValueFrom(this.http.post<T>(url, body));
+    }
+  }
 }
 
 const enc = encodeURIComponent;

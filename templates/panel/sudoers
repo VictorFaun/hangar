@@ -1,7 +1,9 @@
 # Generado por hangar: no editar a mano.
 # El usuario panel (panel-api) solo puede ejecutar hangar como root con estos subcomandos.
 # hangar valida cada argumento contra el registro; nada llega a una shell.
-# Nivel 1 (lectura): logs va sin --json porque es un flujo de texto. Los niveles 2 y 3 se agregan con sus rutas.
+# Nivel 1 (lectura): logs va sin --json porque es un flujo de texto.
+# Nivel 2 (operación): el rol mínimo lo exige panel-api; hangar rechaza db reset en entornos
+# protegidos cuando lo llama el panel. El nivel 3 se agrega con sus rutas.
 Cmnd_Alias HANGAR_PANEL_READ = \
   /opt/hangar/current/bin/hangar system --json, \
   /opt/hangar/current/bin/hangar status --json, \
@@ -12,6 +14,16 @@ Cmnd_Alias HANGAR_PANEL_READ = \
   /opt/hangar/current/bin/hangar backup list --json, \
   /opt/hangar/current/bin/hangar backup list * --json, \
   /opt/hangar/current/bin/hangar audit * --json, \
-  /opt/hangar/current/bin/hangar logs *
+  /opt/hangar/current/bin/hangar logs *, \
+  /opt/hangar/current/bin/hangar migrate * --status --json
+Cmnd_Alias HANGAR_PANEL_OPERATE = \
+  /opt/hangar/current/bin/hangar rollback * --json, \
+  /opt/hangar/current/bin/hangar restart * --json, \
+  /opt/hangar/current/bin/hangar pause * --json, \
+  /opt/hangar/current/bin/hangar resume * --json, \
+  /opt/hangar/current/bin/hangar promote * --from * --to * --yes --json, \
+  /opt/hangar/current/bin/hangar migrate * --json, \
+  /opt/hangar/current/bin/hangar db reset * --yes --json, \
+  /opt/hangar/current/bin/hangar db backup * --json
 Defaults:panel env_reset, env_keep += "HANGAR_ACTOR HANGAR_ACTOR_IP", !lecture, !mail_badpass
-panel ALL=(root) NOPASSWD: HANGAR_PANEL_READ
+panel ALL=(root) NOPASSWD: HANGAR_PANEL_READ, HANGAR_PANEL_OPERATE

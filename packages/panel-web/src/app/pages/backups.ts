@@ -8,13 +8,13 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
 @Component({
   selector: 'hangar-backups',
   template: `
-    <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>Backups</h1>
-          <p>Respaldos diarios y semanales de las bases, snapshots previos a migraciones y copias cifradas de los .env.</p>
-        </div>
+    <header class="topbar">
+      <div class="titles">
+        <h1>Backups</h1>
+        <div class="sub">Respaldos diarios y semanales de las bases, snapshots previos a migraciones y copias cifradas de los .env.</div>
       </div>
+    </header>
+    <div class="page">
       @if (error()) {
         <div class="error-box">{{ error() }}</div>
       }
@@ -88,8 +88,7 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
   styles: `
     .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
     .stat { padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
-    .label { font-size: 12px; color: var(--muted); font-weight: 560; }
-    .value { font-size: 22px; font-weight: 650; }
+        .value { font-size: 22px; font-weight: 650; }
     .hint { font-size: 12px; color: var(--muted); }
     .filters { display: flex; gap: 10px; margin-bottom: 12px; }
     .r { text-align: right; }
