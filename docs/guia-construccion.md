@@ -295,7 +295,7 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 Este es el único hito que necesita al usuario: un VPS de prueba con IP pública, un subdominio apuntando a él y los repos de ejemplo en GitHub. Al llegar aquí, la sesión prepara todo lo que puede (README, `docs/uso.md`, CHANGELOG, instrucciones paso a paso para la prueba) y se detiene a pedirlos.
 
 - [ ] Checklist de pruebas completa en el VPS de prueba (ver más abajo)
-- [ ] README, guía de uso y CHANGELOG
+- [x] README, guía de uso y CHANGELOG
 - [ ] Tag `v1.0.0`; `release.yml` publica el `.tar.gz`
 
 **Listo cuando:** la checklist está en verde con la versión publicada, no con el código local.

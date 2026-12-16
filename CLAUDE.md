@@ -32,8 +32,8 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 ## Estado actual
 
-- Hito en curso: **M9 – Versión 1.0.0** (necesita al usuario: VPS de prueba y repos de GitHub)
-- Hitos terminados: M0, M1. M2 a M8 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m8, en ese orden: m2 deja el snapshot "instalado") porque Multipass no estaba instalado. M0 pendiente de confirmar `npm test` en GitHub tras el primer push
+- Hito en curso: **M9 – Versión 1.0.0**. Hecho: `hangar new` y `edit`, modo VPS de las pruebas de integración, README, `docs/uso.md`, `docs/pruebas-vps.md`, `docs/m9-prueba.md` y versión 1.0.0 en `package.json`. Falta (necesita al usuario): VPS de prueba, repos de GitHub, `v1.0.0-rc.1`, checklist y tag `v1.0.0`
+- Hitos terminados: M0, M1. M2 a M8 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m8, en ese orden: m2 deja el snapshot "instalado") porque el PC del usuario no tiene la virtualización activada (se pueden correr en un VPS: `docs/pruebas-vps.md`). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 
 Al cerrar un hito: marca sus tareas con `[x]` en `docs/guia-construccion.md`, actualiza esta sección y haz commit.
 
@@ -100,4 +100,4 @@ Se completan a medida que existan:
 - `npm run build`: empaqueta `hangar` y `ci-gate` en `dist/`
 - `npm run package`: arma `dist/releases/hangar-<versión>.tar.gz` y `SHA256SUMS` (después de `build`)
 - `npm run lint`: ESLint, ShellCheck y actionlint
-- `npm run vm -- up | install | snapshot | restore | destroy | ssh | exec <comando>`: VM de pruebas con Multipass
+- `npm run vm -- up | fresh | sync | install | snapshot | restore | destroy | ssh | exec <comando>`: servidor de pruebas. Por defecto una VM de Multipass; con `HANGAR_TEST_HOST=<ip>` (y `HANGAR_TEST_HOST2`), un VPS desechable por SSH (ver `docs/pruebas-vps.md`)

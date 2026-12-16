@@ -1,0 +1,435 @@
+# Guía de uso de Hangar
+
+Esta guía es para quien administra el servidor: instalar Hangar, agregar apps, desplegar, operar el día a día y actualizar la herramienta. Los detalles exactos (rutas, formatos, códigos) están en `docs/especificacion.md`, y el porqué de cada cosa en `docs/plan.md`.
+
+En los ejemplos, `mi-org` es tu cuenta u organización de GitHub y `hostinger1` es el nombre de tu servidor.
+
+## Conceptos
+
+- **App:** algo que se despliega por sí solo. Es de tipo `api` (Node con puerto, PM2 y, si quieres, MySQL) o `static` (una web compilada que sirve Nginx).
+- **Proyecto:** varias apps que van juntas, llamadas componentes, por ejemplo `web` y `api`. Se despliegan por separado, pero se promueven juntas y comparten entornos.
+- **Entorno:** una copia de la app con su dominio, su base, su `.env` y sus releases: `prod`, `qa`, `demo`, `dev` o el nombre que quieras.
+- **Registro:** el YAML de cada app o proyecto en `/etc/hangar/apps/<nombre>.yml`. Dice cómo se sirve cada entorno. Cómo se compila va en el workflow del repo.
+- **Release:** una versión desplegada, con nombre `AAAAMMDD-HHMMSS-<commit>`. Se guardan las últimas 5 (`keep_releases`) para volver atrás.
+
+Para nombrar un entorno se escribe `<app>@<entorno>`, por ejemplo `api-tienda@qa`. En un proyecto, `<proyecto>/<componente>@<entorno>` (`clinica/api@qa`); sin componente (`clinica@qa`), el comando actúa sobre todos, primero las APIs y después las webs. Los comandos de lectura asumen `prod` si no indicas el entorno; los que cambian o borran datos siempre lo exigen.
+
+## Instalar en un servidor
+
+### Lo que necesitas
+
+- Ubuntu 22.04 o 24.04 con acceso root.
+- Un usuario administrador con tu llave SSH. El instalador desactiva el acceso por contraseña y el de root, así que comprueba antes que entras con tu llave.
+- Los DNS de tus dominios apuntando al servidor (para los certificados de Let's Encrypt).
+
+### `server.yml`
+
+Lo propio de cada servidor. Un ejemplo mínimo:
+
+```yaml
+schema_version: 1
+server:
+  name: hostinger1           # minúsculas y guiones; da nombre a los secrets de GitHub
+  admin_user: admin          # tu usuario; SSH solo lo permitirá a él y a deploy
+  ssh_port: 22
+  email: tu@correo.cl        # Let's Encrypt y alertas
+  timezone: America/Santiago
+alerts:
+  channel: telegram          # telegram, email, both o none
+  telegram:
+    chat_id: "123456"
+backups:
+  hour: "03:00"
+  keep_daily: 7
+  keep_weekly: 4
+  remote: b2-cifrado:backups/hostinger1   # remoto de rclone para la copia externa
+infra:
+  repo: git@github.com:mi-org/infra-hostinger1.git
+updates:
+  source: github:mi-org/hangar
+modules:
+  mysql: true
+```
+
+Sin `--config`, el instalador pregunta lo necesario.
+
+### Instalar
+
+```bash
+V=1.0.0
+curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/hangar-$V.tar.gz
+curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing      # tiene que decir OK
+tar -xzf hangar-$V.tar.gz
+sudo ./hangar-$V/installer/install.sh --fresh --config server.yml
+```
+
+- `--fresh`: servidor vacío. Aplica todo.
+- `--adopt`: servidor que ya tiene apps corriendo. No toca puertos, vhosts ni procesos existentes; las apps se pasan a Hangar después, una por una.
+- `--dry-run`: muestra qué haría sin cambiar nada.
+
+El instalador es idempotente: si se corta o lo corres dos veces, no rompe nada. Al final muestra **una sola vez** las dos llaves privadas de deploy (`standard` y `protected`): cópialas a GitHub (ver "Conectar el repo") y no las guardes en otro lado. Si se pierden, `hangar ci rotate-keys` genera otras.
+
+Termina con `hangar doctor`. Si todo está en verde, el servidor está listo.
+
+### Los secretos del servidor
+
+Van en `/etc/hangar/secrets/` (solo root), nunca en git. Créalos tú, con permisos 600:
+
+| Archivo | Para qué |
+| --- | --- |
+| `telegram.token` | Token del bot de alertas |
+| `smtp.password` | Contraseña SMTP, si las alertas van por email |
+| `rclone.conf` | Remoto de la copia externa, idealmente de tipo `crypt` |
+| `backup.age.key` | Clave `age` que cifra las copias de los `.env` y los certificados |
+| `infra-push.key` | Llave SSH con escritura solo en el repo `infra-<servidor>` |
+| `github.token` | Solo si el repo `hangar` es privado: token de lectura para `self-update` |
+
+**Guarda una copia de `backup.age.key` y de `rclone.conf` fuera del servidor**, en tu gestor de contraseñas. Sin ellas no se puede recuperar el servidor desde la copia externa.
+
+## Agregar una app
+
+1. Apunta el DNS de cada dominio al servidor.
+2. Crea el registro:
+
+   ```bash
+   hangar new api-tienda
+   ```
+
+   Pregunta el tipo, el repo, los entornos con su dominio y su rama (sin rama, el entorno es de deploy manual) y cómo se migra la base. Sin terminal, o en un script:
+
+   ```bash
+   hangar new api-tienda --type api --repo mi-org/api-tienda \
+     --env prod=api.tienda.cl:main --env qa=qa-api.tienda.cl:qa --env demo=demo-api.tienda.cl \
+     --migrations command --migrations-command "npm run migrate"
+   ```
+
+3. Aplica: crea carpetas, base y usuarios de MySQL, `.env`, vhost, certificado y el proceso en PM2. Primero muestra los cambios y pide confirmación.
+
+   ```bash
+   hangar apply api-tienda
+   ```
+
+4. Completa las variables secretas (ver "Variables").
+5. Conecta el repo de GitHub (ver la sección siguiente) y haz push.
+
+Para cambiar el registro después: `hangar edit api-tienda`. Abre el YAML en tu editor (`$EDITOR`, por defecto `nano`). Al guardar, lo valida junto con el resto de las apps (dominios, puertos y bases repetidas): si hay un error te lo muestra y puedes volver a abrirlo sin que se guarde nada. Si es válido, lo guarda y aplica los cambios con la misma vista previa de `apply`.
+
+`hangar validate` revisa todo el registro sin cambiar nada, y `hangar show api-tienda@qa` muestra la configuración final de un entorno, con las herencias y los dominios ya resueltos.
+
+## El registro de una app
+
+```yaml
+schema_version: 1
+name: api-tienda
+type: api                     # api o static
+repo: mi-org/api-tienda       # solo este repo puede desplegarla
+node: 24
+healthcheck: /health          # se consulta después de cada deploy
+migrations:
+  tool: command               # sql (archivos en migrations/) o command
+  command: npm run migrate
+data:
+  sanitize: npm run db:sanitize   # anonimiza al copiar datos de prod
+  seed: npm run db:seed           # datos de ejemplo para demo
+
+defaults:                     # lo heredan todos los entornos
+  memory_limit: 300M
+  vars:
+    LOG_LEVEL: info
+  nginx:
+    max_body_size: 20m
+
+environments:
+  prod:
+    domain: api.tienda.cl
+    branch: main
+    database: tienda
+    instances: 2              # cluster de PM2: reload sin cortes
+  qa:
+    domain: qa-api.tienda.cl
+    branch: qa
+    database: tienda_qa
+    nginx:
+      basic_auth: true
+  demo:
+    domain: demo-api.tienda.cl
+    deploy: manual            # llega con promote o con el workflow manual
+    database: tienda_demo
+    reset: daily              # vuelve cada noche a los datos de ejemplo
+```
+
+Campos más usados por entorno: `domain`, `aliases` (otros dominios, redirigidos al principal salvo `redirect_aliases: false`), `branch`, `deploy: manual`, `protected` (por defecto solo `prod`), `enabled: false` (pausa sin borrar), `port` (por defecto `auto`), `instances`, `memory_limit`, `database`, `vars`, `public_config` (webs), `nginx`, `backups`, `reset` y `keep_releases`. La lista completa con sus valores por defecto está en `docs/plan.md`, sección 1.2.
+
+Fuera de `prod`, los entornos son por defecto no protegidos, con `noindex` y sin backup diario.
+
+### Webs
+
+```yaml
+name: web-tienda
+type: static
+repo: mi-org/web-tienda
+environments:
+  prod:
+    domain: tienda.cl
+    aliases: [www.tienda.cl]
+    branch: main
+    public_config:              # se escribe como assets/config.json en cada release
+      apiUrl: https://api.tienda.cl
+```
+
+`spa: true` (por defecto) devuelve `index.html` en las rutas desconocidas, como necesitan Angular e Ionic.
+
+### Proyectos
+
+```yaml
+name: clinica
+base_domain: clinica.cl
+components:
+  api:
+    type: api
+    repo: mi-org/clinica
+    migrations: { tool: sql }
+    nginx:
+      cors_origins: auto        # acepta los dominios de las webs del mismo entorno
+  web:
+    type: static
+    repo: mi-org/clinica
+    public_config:
+      apiUrl: ${api.url}        # la URL de la API de ese mismo entorno
+environments:
+  prod: { branch: main, database: clinica }
+  qa: { branch: qa, database: clinica_qa }
+```
+
+Con `base_domain`, los dominios se generan solos: en prod `clinica.cl` y `api.clinica.cl`; en qa `qa.clinica.cl` y `qa-api.clinica.cl`. Con `routing: same-domain` la API se sirve bajo `/api` del dominio de la web.
+
+Para convertir apps que ya existen en un proyecto, sin perder releases ni datos: `hangar project merge web-clinica api-clinica --as clinica`. `hangar project split clinica` hace lo contrario.
+
+## Conectar el repo de GitHub
+
+```bash
+hangar ci setup api-tienda
+```
+
+Muestra exactamente qué crear y el workflow para el repo:
+
+- **Secrets** (de organización o del repo): `HOSTINGER1_HOST`, `HOSTINGER1_PORT`, `HOSTINGER1_KNOWN_HOSTS` y `HOSTINGER1_DEPLOY_KEY` (la llave `standard`).
+- **Environment `production`** en el repo, con revisores obligatorios y el secret `HOSTINGER1_DEPLOY_KEY_PROTECTED` (la llave `protected`). GitHub no permite secrets de environment a nivel de organización, así que va en cada repo.
+- **Environment `auto`**, sin reglas.
+
+`scripts/setup-github-repo.sh mi-org/api-tienda hostinger1` crea los environments con la CLI `gh`.
+
+El workflow del repo es corto, porque el trabajo lo hacen los workflows reutilizables de Hangar:
+
+```yaml
+# .github/workflows/deploy.yml
+name: Deploy
+on:
+  push:
+    branches: [main, qa, develop]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Entorno destino (por ejemplo demo)
+        type: string
+jobs:
+  deploy:
+    uses: mi-org/hangar/.github/workflows/deploy-api.yml@v1   # deploy-static.yml para webs
+    with:
+      server: hostinger1
+      app: api-tienda
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+```
+
+Para webs, `deploy-static.yml` acepta además `build: false` (si el repo trae la carpeta compilada), `build_command` y `output` (Angular moderno usa `dist/<proyecto>/browser`). En proyectos se agrega `component: web` o `component: api`.
+
+## Desplegar
+
+- **Con push:** cada push a la rama de un entorno despliega en él. A `prod` llega después de que un revisor lo apruebe en GitHub.
+- **Manual:** GitHub → Actions → Deploy → *Run workflow*, escribiendo el entorno. Sirve para los entornos con `deploy: manual`.
+- **Promover:** pasa a otro entorno exactamente la release que ya corre en uno, sin recompilar. En un proyecto, primero la API y después la web.
+
+  ```bash
+  hangar promote api-tienda --from qa --to prod
+  ```
+
+Cada deploy de una API instala dependencias, aplica las migraciones (con un backup previo de la base), recarga el proceso y consulta el healthcheck. Si el healthcheck falla, vuelve sola a la release anterior y el workflow termina en rojo.
+
+```bash
+hangar releases api-tienda@prod          # releases guardadas, con fecha y commit
+hangar rollback api-tienda@prod          # vuelve a la anterior
+hangar rollback api-tienda@prod 20261210-153000-a1b2c3d
+```
+
+Los entornos protegidos (`prod`) piden confirmación; en scripts se usa `--confirm <app>`.
+
+## Variables
+
+Las variables secretas de una API van en su `.env`, que solo ve el usuario `apps`. Hangar agrega las de la base y el puerto; las tuyas se manejan así:
+
+```bash
+hangar vars list api-tienda@prod                     # nombres, con los valores ocultos
+hangar vars set api-tienda@prod STRIPE_KEY=sk_live_… # recarga la API
+hangar vars unset api-tienda@prod VIEJA
+hangar vars edit api-tienda@prod                     # en el editor
+```
+
+Antes de cada cambio se guarda una copia cifrada del `.env`. Las variables no secretas (`LOG_LEVEL`) van en `vars` del registro.
+
+## Base de datos
+
+```bash
+hangar migrate api-tienda@qa --status      # migraciones pendientes
+hangar migrate api-tienda@qa               # aplica, con backup previo
+hangar db backup api-tienda@prod           # dump inmediato (queda en snapshots/)
+hangar db restore api-tienda@qa --snapshot <nombre>
+hangar db clone api-tienda --from prod --to qa   # copia y anonimiza con data.sanitize
+hangar db reset api-tienda@demo            # vacía, migra y carga los datos de ejemplo
+```
+
+Si una migración falla durante un deploy, la release anterior sigue activa y el mensaje incluye el comando exacto para restaurar el backup previo.
+
+## Nginx
+
+Se ajusta en el bloque `nginx` del registro (para la app, un entorno o una ruta), y se aplica con `hangar apply`:
+
+```yaml
+nginx:
+  max_body_size: 20m
+  proxy_timeout: 60s
+  rate_limit: 20r/s
+  cors_origins: [https://tienda.cl]    # o auto en proyectos
+  basic_auth: true                     # usuarios con hangar basic-auth
+  allow_ips: [203.0.113.0/24]
+  websockets: true
+  headers: { X-Frame-Options: DENY }
+  locations:
+    /api/archivos:
+      max_body_size: 200m              # solo esta ruta acepta archivos grandes
+  extra: tienda-extra.conf             # snippet propio en /etc/hangar/nginx/
+```
+
+Cada cambio se prueba con `nginx -t` antes de recargar: un snippet con error no se activa y el sitio sigue funcionando.
+
+```bash
+hangar basic-auth set api-tienda@qa cliente       # pide la contraseña sin mostrarla
+hangar basic-auth remove api-tienda@qa cliente
+```
+
+## Entornos
+
+```bash
+hangar env list api-tienda
+hangar env add api-tienda staging --from qa --branch staging --domain staging-api.tienda.cl
+hangar env add api-tienda staging --from prod --copy-data     # con los datos anonimizados
+hangar env remove api-tienda@staging                         # deja un backup final
+hangar pause api-tienda@demo        # detiene y muestra la página de mantenimiento
+hangar resume api-tienda@demo
+hangar restart api-tienda@prod      # recarga con las variables actuales
+hangar remove api-tienda            # respalda todo y borra la app (pide escribir el nombre)
+```
+
+## Operación diaria
+
+```bash
+hangar status                         # apps y entornos: estado, dominio, puerto, release, CPU, RAM
+hangar logs api-tienda@prod --follow  # PM2 y Nginx; --app o --nginx para filtrar, -n líneas
+hangar doctor                         # servicios, configuración, certificados, disco, RAM, procesos y backups
+hangar alert test                     # prueba el canal de alertas
+```
+
+### Tareas programadas
+
+El instalador las deja en `/etc/cron.d/hangar`, con la hora de `server.timezone`:
+
+| Tarea | Cuándo |
+| --- | --- |
+| Backups del día y copia externa (`hangar backup run`) | `backups.hour` (03:00) |
+| Reset de entornos con `reset: daily` o `weekly` | 04:00 (`weekly`: domingo) |
+| Subida de `/etc/hangar` al repo infra (`hangar config push`) | 04:30 |
+| `hangar doctor --alert` | Cada hora, al minuto 17 |
+| Limpieza de temporales y releases sobrantes (`hangar cleanup`) | 05:00 |
+
+### Alertas
+
+`doctor --alert` avisa por el canal de `alerts` cuando aparece un problema: disco sobre 80 %, RAM sobre 90 %, un certificado a menos de 7 días de vencer, un proceso que se reinicia en bucle, o un backup de más de 26 horas. Los avisos menores (disco sobre 70 %, certificado a menos de 21 días, versión nueva de Hangar) solo aparecen en `hangar doctor`. No repite el mismo aviso cada hora: manda un recordatorio cada 24 horas mientras siga y un aviso cuando se resuelve.
+
+### Backups
+
+- **Bases:** un dump diario de cada entorno con `backups.daily` (por defecto solo `prod`), copia semanal los domingos y retención por cantidad (`keep_daily`, `keep_weekly`).
+- **`.env`:** copia diaria cifrada con `age`.
+- **Certificados:** copia semanal cifrada.
+- **Copia externa:** todo lo anterior se sube al remoto de `rclone`. Una carpeta local vacía nunca vacía el remoto.
+
+`hangar backup run` hace los backups en el momento.
+
+## Actualizar Hangar
+
+```bash
+hangar version                      # versión activa y última disponible
+hangar self-update 1.1.0 --check    # changelog, migraciones de configuración y cambios en vhosts, sin aplicar
+hangar self-update 1.1.0
+```
+
+Una actualización cambia la herramienta, nunca las apps: no las redespliega, no las reinicia y no toca sus bases ni sus `.env`. Instala la versión nueva junto a la actual, migra la configuración si cambió de formato, regenera los vhosts (probados con `nginx -t`) y corre `doctor`. **Si algo falla o `doctor` encuentra un problema nuevo, vuelve sola a la versión anterior.**
+
+Para volver atrás a mano: `hangar self-update --rollback`. Si la actualización había migrado la configuración, el rollback la deja como estaba antes de actualizar. Eso deshace también los cambios de configuración que hiciste después, así que te los muestra y pide `--yes`.
+
+Qué significa cada número de versión:
+
+- Parche (`1.0.1`): correcciones, sin cambios de configuración.
+- Menor (`1.1.0`): funciones nuevas opcionales; toda configuración válida sigue funcionando igual.
+- Mayor (`2.0.0`): requiere intervención; trae su guía de migración.
+
+## Módulos
+
+Piezas opcionales que vienen con la herramienta, apagadas hasta que las actives:
+
+```bash
+hangar module list
+hangar module enable panel
+hangar module disable panel     # nunca borra datos
+```
+
+## Mover el servidor o recuperarlo si se pierde
+
+Solo necesitas el repo `infra-<servidor>`, la copia externa y los secretos que guardaste aparte (`backup.age.key`, `rclone.conf` y la llave de infra).
+
+1. En el servidor nuevo: instala con `install.sh --fresh` (ver "Instalar").
+2. Copia tus secretos a `/etc/hangar/secrets/` (600).
+3. Trae la configuración:
+
+   ```bash
+   hangar config restore git@github.com:mi-org/infra-hostinger1.git
+   ```
+
+4. Recupera bases, `.env` y certificados de la copia externa. Nunca pisa una base que ya tenga tablas ni un `.env` que ya exista.
+
+   ```bash
+   hangar backup restore --all --yes
+   ```
+
+5. Crea carpetas, vhosts y procesos: `hangar apply --all --yes`.
+6. Apunta los DNS a la IP nueva y actualiza en GitHub los secrets `<SERVIDOR>_HOST` y `<SERVIDOR>_KNOWN_HOSTS`.
+7. Vuelve a correr el último workflow de cada app.
+
+## Migrar una app que ya corría en el servidor
+
+Con un servidor instalado con `--adopt`, cada app se pasa a Hangar sin cortar el servicio:
+
+1. Créale el registro con su dominio y su base actuales (`hangar new` y `hangar edit`).
+2. `hangar apply <app> --no-nginx`: crea todo menos el vhost, que sigue siendo el antiguo.
+3. Despliega desde GitHub y comprueba que el proceso nuevo responde.
+4. `hangar apply <app>`: reemplaza el vhost antiguo (queda una copia en `/var/lib/hangar/legacy`).
+
+Los pasos completos y el inventario por app están en `docs/plan.md`, sección 1.8.
+
+## Cuando algo sale mal
+
+- `hangar doctor` dice qué está mal y, casi siempre, cómo arreglarlo.
+- `hangar logs <app>@<entorno>` muestra por qué falla una API.
+- Todo cambio queda en `/var/lib/hangar/audit.log` (quién, cuándo, qué comando y con qué resultado), y la configuración tiene su historial en `git -C /etc/hangar log`.
+- Códigos de salida de `hangar`: 0 éxito, 1 error inesperado, 2 uso o configuración inválida, 3 no existe, 4 operación prohibida, 5 falló y se revirtió.
+- `--json` da una salida estable para scripts, y `--dry-run` muestra lo que haría cualquier comando que cambia algo.

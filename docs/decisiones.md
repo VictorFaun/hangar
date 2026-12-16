@@ -420,7 +420,7 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Fecha: 2026-12-14
 - Hito: M8
 - Contexto: la guía pide una migración de ejemplo probada, pero las versiones publicadas no deben cambiar el formato sin motivo.
-- Decisión: `migrations/900-ejemplo-puertos.ts` (1 → 2: escribe `ports.range` si faltaba) se registra solo cuando el build se hace con `HANGAR_EXAMPLE_MIGRATION=1`. Se prueba en Vitest y en la VM (self-update de la versión base a una 0.90.0 con la migración). Los YAML se migran tocando solo los nodos que cambian, así se conservan los comentarios.
+- Decisión: `migrations/900-ejemplo-puertos.ts` (1 → 2: escribe `ports.range` si faltaba) se registra solo cuando el build se hace con `HANGAR_EXAMPLE_MIGRATION=1`. Se prueba en Vitest y en la VM (self-update de la versión base a una 99.0.0 con la migración). Los YAML se migran tocando solo los nodos que cambian, así se conservan los comentarios.
 - Alternativas descartadas: una migración real sin necesidad (obligaría a todos a migrar) y probar solo con datos en memoria (no prueba el self-update completo).
 
 ## D-059 – Módulos: `module enable|disable` y el módulo `demo`
@@ -457,3 +457,24 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el criterio de "listo" pide recuperar un servidor en una VM nueva solo con el repo infra y la copia externa, sin GitHub ni un servicio de almacenamiento.
 - Decisión: la prueba usa la VM habitual como origen: un usuario `git` en ella hace de repo infra (`git@<ip>:infra/infra-dev.git`) y un remoto rclone crypt local hace de copia externa, que se copia a la segunda VM (`hangar-m8b`). A la VM nueva se le pasan solo los secretos que el usuario guarda aparte (clave age, `rclone.conf`, llave de infra). `dev/package.mjs` acepta `HANGAR_PACKAGE_BROKEN=1` para armar una versión con una plantilla de Nginx rota, y `SHA256SUMS` acumula una línea por paquete de la carpeta.
 - Alternativas descartadas: un repo de GitHub real (necesita cuentas del usuario, queda para M9).
+
+## D-064 – `hangar new` y `hangar edit`
+- Fecha: 2026-12-16
+- Hito: M9
+- Contexto: la tabla de comandos del plan (1.3) incluye `hangar new <app>` y `hangar edit <app>`, pero ningún hito de la guía los listaba y no se habían construido. Hacen falta para la 1.0.0 y para la tabla de operación diaria.
+- Decisión: `new` crea el registro de una app sola. Con terminal pregunta tipo, repo, entornos (dominio y rama; sin rama el entorno es de deploy manual) y migraciones; sin terminal usa `--type`, `--repo`, `--env <entorno>=<dominio>[:<rama>]` y `--migrations`. Las bases por defecto son `<app>` en prod y `<app>_<entorno>` en los demás, con `_` en vez de `-`. Valida todo junto con el resto del registro, nunca pisa un registro existente, hace commit y ofrece aplicar (`--apply`). Los proyectos se arman con `project merge` o editando el YAML. `edit` abre el registro en `$VISUAL`/`$EDITOR`/`nano` en una carpeta temporal propia; si no es válido muestra el error y ofrece volver a abrirlo sin guardar nada; si es válido lo guarda con commit y aplica la app con la misma vista previa de `apply` (`--no-apply` para solo guardar). No permite renombrar la app.
+- Alternativas descartadas: un asistente también para proyectos (muchas preguntas para algo que se hace pocas veces) y guardar un registro inválido para corregirlo después (dejaría `apply` y los deploys fallando).
+
+## D-065 – Pruebas de integración contra un VPS por SSH
+- Fecha: 2026-12-16
+- Hito: M9
+- Contexto: el PC del usuario no tiene la virtualización activada, así que no puede usar Multipass ni ninguna otra VM local, y las pruebas de M2 a M8 no se habían podido correr.
+- Decisión: `dev/vm.mjs` y `test/integration/helpers.ts` aceptan `HANGAR_TEST_HOST=<ip>` (y `HANGAR_TEST_HOST2` para el segundo servidor de M8). En ese modo los comandos van por `ssh` (como `ubuntu`, con comillas simples para el lado remoto), el repo se copia por SSH a `/home/ubuntu/hangar` en vez de montarse, y el usuario `ubuntu` se crea desde root si el proveedor solo da root. No hay snapshots: `restore` instala o actualiza si el servidor no tiene apps y, si tiene apps de una prueba anterior, se detiene y pide reinstalar el sistema desde el panel del proveedor; `fresh` exige un servidor sin hangar. Como el servidor se reinstala, la llave de host no se verifica (`StrictHostKeyChecking=no`), algo aceptable solo para un servidor de prueba desechable. Los pasos están en `docs/pruebas-vps.md`.
+- Alternativas descartadas: integrar la API de un proveedor (Hetzner, DigitalOcean) para snapshots automáticos (ata las pruebas a un proveedor y necesita un token; se puede agregar después) y QEMU sin aceleración (demasiado lento para el instalador).
+
+## D-066 – Probar M9 con una versión candidata
+- Fecha: 2026-12-16
+- Hito: M9
+- Contexto: el criterio de M9 pide la checklist en verde "con la versión publicada, no con el código local", pero publicar `v1.0.0` antes de probarla movería el tag `v1` a una versión sin probar.
+- Decisión: primero se publica `v1.0.0-rc.1` (`release.yml` la marca como prerelease y no mueve `v1`), se instala y se prueba en el VPS de prueba, y recién con todo en verde se publica `v1.0.0`. El paso de la rc a la 1.0.0 con `self-update` es a la vez la prueba de `self-update` y `--rollback` de la checklist. Los pasos están en `docs/m9-prueba.md`. Además, la instalación documentada es desde el paquete de release (descargar, verificar `SHA256SUMS`, extraer y correr su `installer/install.sh`), porque un `git clone` no trae `dist/` compilado.
+- Alternativas descartadas: probar con `v1.0.0` directamente (si falla hay que publicar `v1.0.1` y `v1` ya apuntó a una versión rota) y probar con el código local (no prueba el paquete ni `release.yml`).
