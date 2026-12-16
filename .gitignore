@@ -3,8 +3,11 @@ dist/
 coverage/
 dev/keys/
 dev/.vm/
+dev/.panel-demo/
 .env
 .env.*
 !.env.example
 *.log
 .DS_Store
+panel-demo.db*
+.angular/

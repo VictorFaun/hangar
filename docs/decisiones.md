@@ -478,3 +478,59 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el criterio de M9 pide la checklist en verde "con la versión publicada, no con el código local", pero publicar `v1.0.0` antes de probarla movería el tag `v1` a una versión sin probar.
 - Decisión: primero se publica `v1.0.0-rc.1` (`release.yml` la marca como prerelease y no mueve `v1`), se instala y se prueba en el VPS de prueba, y recién con todo en verde se publica `v1.0.0`. El paso de la rc a la 1.0.0 con `self-update` es a la vez la prueba de `self-update` y `--rollback` de la checklist. Los pasos están en `docs/m9-prueba.md`. Además, la instalación documentada es desde el paquete de release (descargar, verificar `SHA256SUMS`, extraer y correr su `installer/install.sh`), porque un `git clone` no trae `dist/` compilado.
 - Alternativas descartadas: probar con `v1.0.0` directamente (si falla hay que publicar `v1.0.1` y `v1` ya apuntó a una versión rota) y probar con el código local (no prueba el paquete ni `release.yml`).
+
+## D-067 – Empezar la Etapa 2 antes de instalar `v1.0.0`
+- Fecha: 2026-12-16
+- Hito: P1
+- Contexto: la guía dice que la Etapa 2 empieza cuando `v1.0.0` está instalada y estable, pero el PC del usuario no tiene la virtualización activada y todavía no hay VPS de prueba. El usuario pidió empezar el panel igual.
+- Decisión: se construye el panel con pruebas unitarias y un modo demo que corre en el PC sin servidor (D-072). Las pruebas que necesitan servidor (Tailscale, sudoers real, Nginx) quedan para cuando exista el VPS, junto con las de M2 a M9. Ningún criterio de "listo" de P1 o P2 se marca como cumplido hasta probarlo en el servidor.
+- Alternativas descartadas: esperar al VPS (el usuario pidió avanzar) y probar el módulo en el PC (está prohibido cambiar su sistema).
+
+## D-068 – SQLite y argon2 de Node, y TOTP propio
+- Fecha: 2026-12-16
+- Hito: P1
+- Contexto: la guía sugiere `better-sqlite3`, `argon2` y `otplib`. Los dos primeros son módulos nativos que se compilan al instalar y complican el paquete de release.
+- Decisión: Node 26 trae `node:sqlite` (`DatabaseSync`) y `crypto.argon2` (argon2id, m=19456 KiB, t=2, p=1, formato PHC). El TOTP (RFC 6238: SHA-1, 6 dígitos, 30 s, ±1 paso, código reusado rechazado) se implementa en `core/panel/crypto.ts`, con los vectores del RFC en las pruebas. El panel no tiene dependencias nativas y se empaqueta en un solo `panel/api.js` con esbuild.
+- Alternativas descartadas: los módulos nativos (compilación en el servidor o binarios por plataforma) y `otplib` (una dependencia para unas 30 líneas).
+
+## D-069 – El panel llama a hangar por sudo con subcomandos fijos
+- Fecha: 2026-12-16
+- Hito: P1
+- Contexto: el plan 2.1 pide que `panel` solo ejecute `hangar` con subcomandos fijos y que la auditoría registre usuario e IP.
+- Decisión: panel-api ejecuta `sudo -n /opt/hangar/current/bin/hangar <subcomando> … --json` con `execa`, lista de argumentos y entorno mínimo. Los argumentos se validan antes en `core` (`PanelHangar`). `/etc/sudoers.d/hangar-panel` (plantilla `templates/panel/sudoers`, validada con `visudo -c`) permite solo las lecturas del nivel 1 y deja pasar `HANGAR_ACTOR` y `HANGAR_ACTOR_IP`. hangar reconoce el panel por `SUDO_USER=panel`, registra el origen `panel`, el actor `panel:<usuario>` (validado) y la IP. Las acciones de los niveles 2 y 3 se agregan a la regla cuando existan sus rutas. Una prueba comprueba que cada llamada del panel calza con la regla y que otras no.
+- Alternativas descartadas: que panel-api importe `core` y actúe como root (rompe el aislamiento del usuario `panel`) y un socket con un demonio root propio (más código con privilegios).
+
+## D-070 – `panel.db` en `/var/lib/hangar/panel/`
+- Fecha: 2026-12-16
+- Hito: P1
+- Contexto: la especificación pone `panel.db` en `/var/lib/hangar/` (root:hangar, 770). SQLite en modo WAL necesita crear `-wal` y `-shm` junto a la base, o sea escribir en la carpeta, y eso permitiría a `panel` borrar o reemplazar `state.json` y `audit.log`.
+- Decisión: la base va en `/var/lib/hangar/panel/panel.db`, con la carpeta `panel:panel` 700. `panel` solo puede atravesar `/var/lib/hangar` (ACL `u:panel:--x`). `hangar panel user …` (root) deja la carpeta y los archivos a nombre de `panel`. Se actualizó la tabla de la especificación.
+- Alternativas descartadas: dar a `panel` escritura en `/var/lib/hangar` (riesgo para el estado) y usar SQLite sin WAL (igual crea un `-journal` junto a la base).
+
+## D-071 – Servicio, vhost y certificado del panel
+- Fecha: 2026-12-16
+- Hito: P1
+- Contexto: faltaba definir cómo corre panel-api y cómo Nginx lo publica solo en Tailscale.
+- Decisión: `installer/modules/panel.sh` instala Tailscale desde su repo oficial, crea el usuario de sistema `panel` (sin shell), escribe la regla de sudoers y la unidad `hangar-panel.service` (Node de la herramienta, `127.0.0.1:3900`). Si Tailscale ya está conectado, pide el certificado con `tailscale cert` a `/etc/hangar/secrets/panel/`, activa `net.ipv4.ip_nonlocal_bind` (Nginx puede arrancar antes que tailscaled) y crea el vhost que escucha solo en `<IP de Tailscale>:443`, con `allow` solo para `100.64.0.0/10` y `fd7a:115c:a1e0::/48`, y un cron mensual que renueva el certificado. Si Tailscale no está conectado, explica los pasos (`tailscale up`, MagicDNS y HTTPS) y se vuelve a correr `hangar module enable panel`, que es idempotente. Si `nginx -t` falla, quita el vhost y Nginx queda como estaba. La unidad no usa `NoNewPrivileges` ni `ProtectSystem`, porque el hangar que corre por sudo hereda el espacio de nombres del servicio y lo necesita para escribir.
+- Alternativas descartadas: `tailscale serve` (deja fuera a Nginx y sus cabeceras) y escuchar en `0.0.0.0` con `allow` (expone el puerto en la IP pública aunque responda 403).
+
+## D-072 – Modo demo y capturas del panel
+- Fecha: 2026-12-16
+- Hito: P2
+- Contexto: sin servidor no hay forma de ver el panel, y el usuario pidió capturas mientras se desarrolla.
+- Decisión: con `HANGAR_PANEL_DEMO=1`, panel-api responde con datos de ejemplo (`DemoHangarRunner`), crea el usuario `demo`, usa cookies sin `Secure` (http://127.0.0.1) y sirve panel-web compilado. Se niega a arrancar si corre como el usuario `panel`, y `main.ts` rechaza escuchar fuera de 127.0.0.1. Las capturas se toman con `playwright-core` y el Edge instalado, fuera del repo.
+- Alternativas descartadas: un servidor de mocks aparte (duplica rutas) y datos de ejemplo dentro de panel-web (no ejercita la API real).
+
+## D-073 – panel-web fuera de los workspaces
+- Fecha: 2026-12-16
+- Hito: P2
+- Contexto: panel-web es Angular, con muchas dependencias de desarrollo que la herramienta no necesita.
+- Decisión: `packages/panel-web` es un paquete aparte, con su propio `package-lock.json`, como `examples/demo-web`, excluido del `tsconfig` y del ESLint raíz. `npm run build` lo compila si tiene sus dependencias (`npm ci --prefix packages/panel-web`, agregado a `ci.yml` y `release.yml`) y lo deja en `dist/panel/web`. `npm run package` exige `dist/panel/` y lo copia a `panel/` del paquete. Angular 22 sin zone.js y con signals, sin fuentes ni recursos externos, y con `inlineCritical` apagado para cumplir la CSP (`script-src 'self'`).
+- Alternativas descartadas: incluir Angular en los workspaces raíz (infla `npm ci` de la herramienta) y no compilar el panel en CI (el paquete saldría sin panel).
+
+## D-074 – Comandos de lectura nuevos para el panel
+- Fecha: 2026-12-16
+- Hito: P2
+- Contexto: el plan 2.3 pide rutas de historial de deploys, sistema, backups y auditoría, que no tenían comando con `--json`.
+- Decisión: se agregan `hangar deploys <ref>`, `hangar system`, `hangar audit [--app --user --command --origin -n]` y `hangar backup list [app]`, de solo lectura, con su lógica en `core/insights.ts`. El panel solo los llama por sudo (D-069).
+- Alternativas descartadas: que el panel lea `state.json` y `audit.log` directamente (necesitaría permisos sobre `/var/lib/hangar`).

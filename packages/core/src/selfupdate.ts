@@ -237,6 +237,16 @@ export async function selfUpdate(sys: Sys, model: ConfigModel, versionArg: strin
   }
 }
 
+/**
+ * El panel (módulo panel) corre el código de /opt/hangar/current: tras cambiar de versión se
+ * reinicia para que use la misma que hangar. No es una app: el servicio de las apps no se toca.
+ * try-restart no hace nada si el panel no está corriendo.
+ */
+async function restartPanel(sys: Sys): Promise<void> {
+  const r = await mutate(sys, 'systemctl', ['try-restart', 'hangar-panel.service'], { timeoutMs: 60_000 }, 'reiniciar el panel');
+  if (r.exitCode !== 0) sys.log.warn(`no se pudo reiniciar el panel: ${r.stderr.trim()}`);
+}
+
 async function applyUpdate(sys: Sys, from: string, to: string, pkg: string): Promise<SelfUpdateResult> {
   const pre = await runDoctor(sys);
   await commitEtc(sys, `hangar: antes de self-update a ${to}`);
@@ -286,6 +296,7 @@ async function applyUpdate(sys: Sys, from: string, to: string, pkg: string): Pro
       ...(stateBackup ? { state_backup: stateBackup } : {}),
     });
     await writeToolState(sys, tool);
+    await restartPanel(sys);
     const removed = await pruneVersions(sys, [to, from]);
     if (removed.length > 0) sys.log.info(`Versiones viejas borradas: ${removed.join(', ')}`);
     return { from, to, changed: true, migrations: report.migrations, regenerated: report.regenerated, doctor: { new_errors: [] } };
@@ -303,6 +314,7 @@ async function applyUpdate(sys: Sys, from: string, to: string, pkg: string): Pro
     await regenerateAll(sys, await loadConfig(sys.paths)).catch((err: Error) => sys.log.warn(`no se pudo regenerar con ${from}: ${err.message}`));
     tool.history.push({ from, to, at: sys.now().toISOString(), kind: 'update', result: 'reverted', message });
     await writeToolState(sys, tool);
+    if (switched) await restartPanel(sys).catch(() => undefined);
     throw new RevertedError(`self-update a ${to} falló y hangar volvió a ${from}: ${message}`);
   }
 }
@@ -335,6 +347,7 @@ export async function selfRollback(sys: Sys, opts: { yes?: boolean } = {}): Prom
     tool.previous = active;
     tool.history.push({ from: active, to: prev, at: sys.now().toISOString(), kind: 'rollback', result: 'ok' });
     await writeToolState(sys, tool);
+    await restartPanel(sys);
     return { from: active, to: prev, changed: true, ...(migrated ? { undone_commits: undone } : {}) };
   });
 }

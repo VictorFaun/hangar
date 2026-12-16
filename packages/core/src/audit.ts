@@ -39,6 +39,7 @@ export async function audit(sys: Sys, command: string, args: Record<string, unkn
     args: sanitizeArgs(args),
     result,
     ...(error ? { error: error.slice(0, 500) } : {}),
+    ...(sys.ip ? { ip: sys.ip } : {}),
   };
   try {
     await fs.mkdir(path.dirname(sys.paths.auditLog), { recursive: true });

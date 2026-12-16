@@ -65,6 +65,8 @@ export interface Sys {
   origin: Origin;
   /** Usuario que origina la acción (para la auditoría). */
   actor: string;
+  /** IP de quien origina la acción, si se conoce (acciones desde el panel). */
+  ip?: string;
   net: Net;
   /** Usuarios y grupos del sistema (para chown). Se cargan de <root>/etc/passwd y group. */
   sleep(ms: number): Promise<void>;
@@ -149,6 +151,7 @@ export interface SysOptions {
   log?: Logger;
   origin?: Origin;
   actor?: string;
+  ip?: string;
   packageDir?: string;
   net?: Net;
   now?: () => Date;
@@ -168,6 +171,7 @@ export function createSys(opts: SysOptions = {}): Sys {
     packageDir: opts.packageDir ?? defaultPackageDir(),
     origin: opts.origin ?? 'cli',
     actor: opts.actor ?? process.env.HANGAR_ACTOR ?? process.env.SUDO_USER ?? process.env.USER ?? process.env.LOGNAME ?? 'desconocido',
+    ...(opts.ip ? { ip: opts.ip } : {}),
     net: opts.net ?? realNet,
     sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };

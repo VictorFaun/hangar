@@ -22,9 +22,26 @@ export function cliContext(opts: GlobalOptions): CliContext {
   return { paths: createPaths(rootDir()), out: createOutput(Boolean(opts.json)) };
 }
 
+/** panel-api corre como el usuario "panel" y llama a hangar con sudo (plan 2.1). */
+const fromPanel = () => process.env.SUDO_USER === 'panel';
+
 function origin(): Origin {
-  const o = process.env.HANGAR_ORIGIN;
-  return o === 'cron' || o === 'panel' ? o : 'cli';
+  if (fromPanel()) return 'panel';
+  return process.env.HANGAR_ORIGIN === 'cron' ? 'cron' : 'cli';
+}
+
+/**
+ * Desde el panel, el usuario y la IP de la persona que hizo la acción (los pasa panel-api por
+ * sudo con env_keep). Se validan: un valor raro queda como "panel" y sin IP.
+ */
+function panelActor(): { actor?: string; ip?: string } {
+  if (!fromPanel()) return {};
+  const user = process.env.HANGAR_ACTOR ?? '';
+  const ip = process.env.HANGAR_ACTOR_IP ?? '';
+  return {
+    actor: /^[a-z][a-z0-9._-]{1,31}$/.test(user) ? `panel:${user}` : 'panel',
+    ...(/^[0-9a-fA-F.:]{2,45}$/.test(ip) ? { ip } : {}),
+  };
 }
 
 function printChange(c: Change): void {
@@ -68,7 +85,7 @@ export function cliLogger(out: Output, dryRun: boolean): Logger {
 export function cliSys(opts: GlobalOptions & { dryRun?: boolean }): { sys: Sys; out: Output } {
   const out = createOutput(Boolean(opts.json));
   const dryRun = Boolean(opts.dryRun);
-  const sys = createSys({ root: rootDir(), dryRun, log: cliLogger(out, dryRun), origin: origin() });
+  const sys = createSys({ root: rootDir(), dryRun, log: cliLogger(out, dryRun), origin: origin(), ...panelActor() });
   if (dryRun) out.info('Modo --dry-run: no se cambia nada.');
   return { sys, out };
 }

@@ -306,18 +306,22 @@ Empieza cuando `v1.0.0` está instalada y estable. Se prueba en la misma VM, con
 
 ### P1 – Acceso y base del backend
 
-- [ ] Módulo `panel` en el instalador: Tailscale, usuario `panel` y su regla de sudoers
-- [ ] `panel-api` con Fastify: login, TOTP, sesiones, CSRF y roles
-- [ ] Usuarios en SQLite y CLI `hangar panel user add|remove|reset-totp`
+- [x] Módulo `panel` en el instalador: Tailscale, usuario `panel` y su regla de sudoers
+- [x] `panel-api` con Fastify: login, TOTP, sesiones, CSRF y roles
+- [x] Usuarios en SQLite y CLI `hangar panel user add|remove|reset-totp`
 
 **Listo cuando:** el panel responde solo por la IP de Tailscale, nunca por la pública, y el login sin TOTP o con 5 intentos fallidos es rechazado.
 
+*Estado: código y pruebas unitarias terminados; falta comprobar el criterio en un servidor con Tailscale (D-067).*
+
 ### P2 – Nivel 1: lectura
 
-- [ ] Rutas de lectura de 2.3
-- [ ] Pantallas de inicio, detalle de app o proyecto, logs en vivo, backups y auditoría
+- [x] Rutas de lectura de 2.3
+- [x] Pantallas de inicio, detalle de app o proyecto, logs en vivo, backups y auditoría
 
 **Listo cuando:** el panel muestra lo mismo que `hangar status` y `hangar logs`, y el rol lector no ve ningún botón de acción.
+
+*Estado: código terminado y probado en modo demo (`npm run panel:demo`); falta compararlo con `hangar status` y `hangar logs` en un servidor.*
 
 ### P3 – Nivel 2: operación
 

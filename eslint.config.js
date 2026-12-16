@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'examples/**', 'dev/.vm/**'],
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'examples/**', 'dev/.vm/**', 'dev/.panel-demo/**', 'packages/panel-web/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

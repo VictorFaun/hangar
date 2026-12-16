@@ -30,6 +30,12 @@ for (const item of ['templates', 'schema', 'installer', 'migrations', 'CHANGELOG
   const src = path.join(root, item);
   if (await stat(src).catch(() => null)) await cp(src, path.join(stage, item), { recursive: true });
 }
+// Panel (Etapa 2): panel-api empaquetado y panel-web compilado (especificación 1: /opt/hangar/<versión>/panel/).
+if (!(await stat(path.join(root, 'dist', 'panel', 'web', 'index.html')).catch(() => null))) {
+  console.error('falta dist/panel/web: corre npm ci --prefix packages/panel-web y después npm run build.');
+  process.exit(1);
+}
+await cp(path.join(root, 'dist', 'panel'), path.join(stage, 'panel'), { recursive: true });
 await writeFile(path.join(stage, 'VERSION'), `${version}\n`);
 
 // Solo para la prueba de integración de M8: un paquete cuya plantilla de Nginx no pasa nginx -t,

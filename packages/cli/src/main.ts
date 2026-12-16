@@ -6,7 +6,9 @@ import { registerCiCommands } from './commands/ci';
 import { registerConfigCommands } from './commands/config';
 import { registerDbCommands } from './commands/db';
 import { registerDeployCommands } from './commands/deploy';
+import { registerInsightCommands } from './commands/insights';
 import { registerOpsCommands } from './commands/ops';
+import { registerPanelCommands } from './commands/panel';
 import { registerRegistryCommands } from './commands/registry';
 import { registerSystemCommands } from './commands/system';
 
@@ -35,6 +37,8 @@ registerDbCommands(program);
 registerBasicAuthCommands(program);
 registerCiCommands(program);
 registerOpsCommands(program);
+registerInsightCommands(program);
+registerPanelCommands(program);
 registerSystemCommands(program);
 
 await program.parseAsync(process.argv);

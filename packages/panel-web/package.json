@@ -1,0 +1,25 @@
+{
+  "name": "panel-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interfaz del panel de Hangar (Etapa 2). Paquete aparte de los workspaces: Angular no entra en la herramienta.",
+  "scripts": {
+    "build": "ng build",
+    "watch": "ng build --configuration development --watch"
+  },
+  "dependencies": {
+    "@angular/common": "~22.3.0",
+    "@angular/compiler": "~22.3.0",
+    "@angular/core": "~22.3.0",
+    "@angular/platform-browser": "~22.3.0",
+    "@angular/router": "~22.3.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.8.0"
+  },
+  "devDependencies": {
+    "@angular/build": "~22.3.0",
+    "@angular/cli": "~22.3.0",
+    "@angular/compiler-cli": "~22.3.0",
+    "typescript": "~6.0.0"
+  }
+}

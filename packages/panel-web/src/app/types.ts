@@ -1,0 +1,100 @@
+/** Formas de las respuestas de panel-api (salen de @hangar/core). */
+export type Role = 'lector' | 'operador' | 'admin';
+
+export interface Me {
+  username: string;
+  role: Role;
+  csrf: string;
+}
+
+export interface StatusRow {
+  ref: string;
+  type: 'api' | 'static';
+  domain?: string;
+  port?: number;
+  release?: string;
+  state: string;
+  cpu?: number;
+  memory_mb?: number;
+  restarts?: number;
+  last_deploy?: string;
+  last_result?: string;
+}
+
+export interface AppGroup {
+  name: string;
+  project: boolean;
+  envs: { env: string; units: StatusRow[] }[];
+}
+
+export interface SystemInfo {
+  hostname: string;
+  uptime_s: number;
+  load: number[];
+  cpus: number;
+  memory: { total_mb: number; used_mb: number; percent: number };
+  disk?: { total_gb: number; used_gb: number; percent: number };
+  versions: { hangar: string; node_tool: string; nginx?: string; os?: string };
+}
+
+export interface ReleaseRow {
+  release: string;
+  date: string;
+  commit?: string;
+  branch?: string;
+  promoted_from?: string;
+  current: boolean;
+}
+
+export interface DeployRecord {
+  release: string;
+  commit?: string;
+  branch?: string;
+  at: string;
+  result: 'ok' | 'reverted' | 'failed' | 'migration_failed';
+  origin: string;
+  actor: string;
+  duration_ms?: number;
+  message?: string;
+  kind?: 'deploy' | 'promote' | 'rollback';
+}
+
+export interface EnvDetail {
+  ref: string;
+  status?: StatusRow;
+  releases: ReleaseRow[];
+  deploys: DeployRecord[];
+  config: Record<string, unknown>;
+}
+
+export interface BackupFile {
+  ref: string;
+  kind: 'daily' | 'weekly' | 'snapshot' | 'env';
+  file: string;
+  size: number;
+  at: string;
+}
+
+export interface BackupList {
+  files: BackupFile[];
+  last_run?: { at: string; ok: boolean; remote_ok?: boolean };
+}
+
+export interface AuditEntry {
+  ts: string;
+  origin: string;
+  user: string;
+  command: string;
+  args: Record<string, unknown>;
+  result: 'ok' | 'error' | 'reverted';
+  error?: string;
+  ip?: string;
+}
+
+export interface PanelEvent {
+  ts: string;
+  username: string;
+  ip: string;
+  event: string;
+  detail?: string;
+}

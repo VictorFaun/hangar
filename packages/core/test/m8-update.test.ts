@@ -326,6 +326,8 @@ describe('self-update', () => {
     expect(tool.previous).toBe('0.1.0');
     expect(tool.history.at(-1)).toMatchObject({ kind: 'update', result: 'ok', pre_commit: 'aaaaaaa', migrated: ['900-ejemplo-puertos'] });
     expect(appCommands()).toEqual([]);
+    // El panel (si está activo) pasa a la versión nueva; las apps no se tocan.
+    expect(env.runner.commands()).toContain('systemctl try-restart hangar-panel.service');
     // Ya activa: no hace nada.
     expect((await selfUpdate(env.sys, model, '0.2.0')).changed).toBe(false);
   });

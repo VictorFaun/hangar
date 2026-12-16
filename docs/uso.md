@@ -393,6 +393,19 @@ hangar module enable panel
 hangar module disable panel     # nunca borra datos
 ```
 
+## Panel web (vista previa)
+
+El panel muestra el estado del servidor y de las apps, los releases, el historial de deploys, los logs en vivo, los backups y la auditoría. Por ahora es de solo lectura. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
+
+1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
+2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.
+3. Crea tu usuario: `sudo hangar panel user add victor --role admin`. Escribe la contraseña (mínimo 12 caracteres) y escanea el QR con Google Authenticator, Authy o similar. El código del QR no se vuelve a mostrar.
+4. Instala Tailscale en tu PC o celular y abre `https://<nombre-del-servidor>.<tu-red>.ts.net`.
+
+Roles: `lector` ve todo, sin acciones; `operador` y `admin` tendrán acciones en las próximas versiones del panel. Otros comandos: `hangar panel user list`, `remove`, `reset-totp` (si perdiste el celular), `password` y `hangar panel events` (ingresos y bloqueos). Cinco intentos fallidos bloquean la cuenta por 15 minutos, y la sesión vence tras 30 minutos sin uso u 8 horas en total.
+
+Para verlo sin servidor, con datos de ejemplo: `npm ci --prefix packages/panel-web`, `npm run build` y `npm run panel:demo` en el repo, y abre http://127.0.0.1:3900.
+
 ## Mover el servidor o recuperarlo si se pierde
 
 Solo necesitas el repo `infra-<servidor>`, la copia externa y los secretos que guardaste aparte (`backup.age.key`, `rclone.conf` y la llave de infra).

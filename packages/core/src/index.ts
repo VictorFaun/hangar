@@ -48,3 +48,7 @@ export * from './infra';
 export * from './backups';
 export * from './ops';
 export * from './newapp';
+export * from './insights';
+export * from './panel/crypto';
+export * from './panel/store';
+export * from './panel/client';

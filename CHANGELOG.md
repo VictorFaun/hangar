@@ -12,3 +12,7 @@ muestra las secciones entre la versión activa y la nueva.
   `self-update` con `--check` y `--rollback`, y migraciones de configuración.
 - `hangar new` (asistente que crea el registro de una app) y `hangar edit` (edita, valida y aplica).
 - Documentación: `README.md`, guía de uso (`docs/uso.md`) y pruebas en un VPS (`docs/pruebas-vps.md`).
+- Comandos de lectura `deploys`, `system`, `audit` y `backup list`, con `--json`.
+- Vista previa del panel (Etapa 2, solo lectura): módulo opcional `panel` (Tailscale, usuario `panel`,
+  sudoers y vhost privado), `hangar panel user` con 2FA, y el panel en `/opt/hangar/<versión>/panel/`.
+  Viene apagado y no cambia nada si no se activa.

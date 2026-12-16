@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  base32Decode,
+  base32Encode,
+  hashPanelPassword,
+  hotp,
+  otpauthUri,
+  totpCounter,
+  verifyPanelPassword,
+  verifyTotp,
+} from '../src/panel/crypto';
+import { PanelHangar, type HangarRunner } from '../src/panel/client';
+import { PANEL_LIMITS, PanelStore, roleAllows } from '../src/panel/store';
+import { REPO_ROOT } from './helpers';
+
+const at = (iso: string) => new Date(iso);
+const plus = (d: Date, minutes: number) => new Date(d.getTime() + minutes * 60_000);
+/** Código válido para un secreto en un momento dado. */
+const codeAt = (secret: string, d: Date) => hotp(base32Decode(secret), totpCounter(d));
+
+describe('crypto del panel', () => {
+  it('TOTP cumple los vectores del RFC 6238 (SHA-1, 6 dígitos)', () => {
+    const secret = Buffer.from('12345678901234567890');
+    for (const [t, code] of [
+      [59, '287082'],
+      [1111111109, '081804'],
+      [1234567890, '005924'],
+      [2000000000, '279037'],
+    ] as const) {
+      expect(hotp(secret, Math.floor(t / 30))).toBe(code);
+    }
+    expect(base32Decode(base32Encode(secret))).toEqual(secret);
+  });
+
+  it('acepta un paso de desfase, rechaza códigos reusados y con formato raro', () => {
+    const secret = base32Encode(Buffer.from('12345678901234567890'));
+    const now = new Date(1111111109 * 1000);
+    const used = verifyTotp(secret, '081804', now)!;
+    expect(used).toBe(totpCounter(now));
+    expect(verifyTotp(secret, '081804', plus(now, 0.5))).toBe(used); // 30 s después aún vale
+    expect(verifyTotp(secret, '081804', now, used)).toBeUndefined(); // ya usado
+    expect(verifyTotp(secret, '081804', plus(now, 2))).toBeUndefined(); // demasiado tarde
+    expect(verifyTotp(secret, '81804', now)).toBeUndefined();
+    expect(verifyTotp(secret, '08180a', now)).toBeUndefined();
+    expect(otpauthUri('Hangar', 'ana', 'ABC')).toBe('otpauth://totp/Hangar%3Aana?secret=ABC&issuer=Hangar&algorithm=SHA1&digits=6&period=30');
+  });
+
+  it('argon2id: verifica la contraseña correcta, rechaza otras y exige 12 caracteres', async () => {
+    const h = await hashPanelPassword('una clave larga');
+    expect(h).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    expect(await verifyPanelPassword('una clave larga', h)).toBe(true);
+    expect(await verifyPanelPassword('una clave larg4', h)).toBe(false);
+    expect(await verifyPanelPassword('una clave larga', undefined)).toBe(false);
+    expect(await verifyPanelPassword('x', '$argon2id$v=19$m=99999999,t=2,p=1$YQ$YQ')).toBe(false);
+    await expect(hashPanelPassword('corta')).rejects.toThrow(/12 caracteres/);
+  });
+
+  it('roles: admin incluye a operador y lector', () => {
+    expect(roleAllows('admin', 'operador')).toBe(true);
+    expect(roleAllows('operador', 'operador')).toBe(true);
+    expect(roleAllows('lector', 'operador')).toBe(false);
+  });
+});
+
+describe('PanelStore', () => {
+  const T0 = at('2026-12-16T12:00:00Z');
+
+  async function withUser(role: 'lector' | 'operador' | 'admin' = 'admin') {
+    const store = new PanelStore(':memory:');
+    const t = await store.addUser('ana', role, 'una clave larga', T0);
+    return { store, secret: t.secret };
+  }
+
+  it('login en dos pasos: contraseña y código; la sesión trae rol y CSRF', async () => {
+    const { store, secret } = await withUser();
+    const { pending } = await store.startLogin('ana', 'una clave larga', '100.64.0.2', T0);
+    const s = store.completeLogin(pending, codeAt(secret, T0), '100.64.0.2', T0);
+    expect(s.session).toMatchObject({ username: 'ana', role: 'admin' });
+    expect(store.session(s.token, plus(T0, 1))).toMatchObject({ username: 'ana', csrf: s.csrf });
+    expect(PanelStore.csrfMatches(s.session, s.csrf)).toBe(true);
+    expect(PanelStore.csrfMatches(s.session, 'otro')).toBe(false);
+    expect(PanelStore.csrfMatches(s.session, undefined)).toBe(false);
+    // El token del paso 1 es de un solo uso.
+    expect(() => store.completeLogin(pending, codeAt(secret, T0), '100.64.0.2', T0)).toThrow(/código incorrecto/);
+    expect(store.events().map((e) => e.event)).toContain('login');
+  });
+
+  it('el mismo mensaje para usuario inexistente o contraseña mala; 5 fallos bloquean 15 minutos', async () => {
+    const { store, secret } = await withUser();
+    await expect(store.startLogin('nadie', 'una clave larga', 'ip', T0)).rejects.toThrow(/usuario o contraseña incorrectos/);
+    for (let i = 0; i < PANEL_LIMITS.maxFailures; i++) await expect(store.startLogin('ana', 'mala clave!!!', 'ip', T0)).rejects.toThrow(/usuario o contraseña incorrectos/);
+    // Bloqueada: ni con la contraseña correcta.
+    await expect(store.startLogin('ana', 'una clave larga', 'ip', plus(T0, 14))).rejects.toThrow();
+    expect(store.listUsers()[0]!.locked_until).toBeDefined();
+    const later = plus(T0, 16);
+    const { pending } = await store.startLogin('ana', 'una clave larga', 'ip', later);
+    expect(store.completeLogin(pending, codeAt(secret, later), 'ip', later).session.username).toBe('ana');
+  });
+
+  it('un código malo cuenta como fallo y el paso 2 vence a los 5 minutos', async () => {
+    const { store, secret } = await withUser();
+    const a = await store.startLogin('ana', 'una clave larga', 'ip', T0);
+    expect(() => store.completeLogin(a.pending, '000000', 'ip', T0)).toThrow(/código incorrecto/);
+    const b = await store.startLogin('ana', 'una clave larga', 'ip', T0);
+    const late = plus(T0, PANEL_LIMITS.pendingMinutes + 1);
+    expect(() => store.completeLogin(b.pending, codeAt(secret, late), 'ip', late)).toThrow(/vencido/);
+    expect(store.events().some((e) => e.detail === 'paso vencido')).toBe(true);
+  });
+
+  it('la sesión vence tras 30 minutos sin uso o 8 horas en total; logout la borra', async () => {
+    const { store, secret } = await withUser();
+    const login = async (d: Date) => store.completeLogin((await store.startLogin('ana', 'una clave larga', 'ip', d)).pending, codeAt(secret, d), 'ip', d);
+    const a = await login(T0);
+    expect(store.session(a.token, plus(T0, 31))).toBeUndefined();
+    const t1 = plus(T0, 2);
+    const b = await login(t1);
+    let t = t1;
+    for (let i = 0; i < 20; i++) {
+      t = plus(t, 25);
+      if (i < 18) expect(store.session(b.token, t)).toBeDefined();
+    }
+    expect(store.session(b.token, plus(t1, 8 * 60 + 1))).toBeUndefined();
+    const t2 = plus(T0, 600);
+    const c = await login(t2);
+    store.logout(c.token, 'ip', t2);
+    expect(store.session(c.token, t2)).toBeUndefined();
+  });
+
+  it('reautenticación con TOTP, reset de 2FA y cambio de contraseña cierran sesiones', async () => {
+    const { store, secret } = await withUser();
+    const s = store.completeLogin((await store.startLogin('ana', 'una clave larga', 'ip', T0)).pending, codeAt(secret, T0), 'ip', T0);
+    const t1 = plus(T0, 10);
+    expect(PanelStore.recentlyReauthenticated(store.session(s.token, t1)!, t1)).toBe(false);
+    expect(store.reauth(s.token, '123456', 'ip', t1)).toBe(false);
+    expect(store.reauth(s.token, codeAt(secret, t1), 'ip', t1)).toBe(true);
+    expect(PanelStore.recentlyReauthenticated(store.session(s.token, t1)!, t1)).toBe(true);
+    const fresh = store.resetTotp('ana');
+    expect(fresh.secret).not.toBe(secret);
+    expect(store.session(s.token, t1)).toBeUndefined();
+    await store.setPassword('ana', 'otra clave larga');
+    await expect(store.startLogin('ana', 'una clave larga', 'ip', t1)).rejects.toThrow();
+  });
+
+  it('valida usuario, rol y duplicados', async () => {
+    const { store } = await withUser();
+    await expect(store.addUser('ana', 'lector', 'una clave larga', T0)).rejects.toThrow(/ya existe/);
+    await expect(store.addUser('Ana; drop', 'lector', 'una clave larga', T0)).rejects.toThrow(/usuario inválido/);
+    await expect(store.addUser('beto', 'root' as 'admin', 'una clave larga', T0)).rejects.toThrow(/rol inválido/);
+    expect(() => store.removeUser('nadie')).toThrow(/no existe/);
+    store.removeUser('ana');
+    expect(store.listUsers()).toEqual([]);
+  });
+});
+
+describe('regla de sudoers del panel', () => {
+  const BIN = '/opt/hangar/current/bin/hangar';
+
+  /** Comandos permitidos por templates/panel/sudoers, como patrones de sudo (* calza con todo). */
+  async function sudoersPatterns(): Promise<RegExp[]> {
+    const { readFile } = await import('node:fs/promises');
+    const text = await readFile(`${REPO_ROOT}/templates/panel/sudoers`, 'utf8');
+    const alias = /Cmnd_Alias HANGAR_PANEL_READ = ([\s\S]*?)\nDefaults/.exec(text)![1]!.replace(/\\\n/g, '');
+    return alias
+      .split(',')
+      .map((c) => c.trim())
+      .map((c) => new RegExp(`^${c.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`));
+  }
+
+  it('cada llamada del panel calza con la regla, y nada más pasa', async () => {
+    const calls: string[] = [];
+    const runner: HangarRunner = {
+      json: async <T,>(args: string[]) => {
+        calls.push([BIN, ...args, '--json'].join(' '));
+        return [] as T;
+      },
+      stream: (args: string[]) => {
+        calls.push([BIN, ...args].join(' '));
+        return { stop: () => undefined, done: Promise.resolve() };
+      },
+    };
+    const h = new PanelHangar(runner);
+    const a = { username: 'ana', ip: '100.64.0.2' };
+    await h.system(a);
+    await h.status(a);
+    await h.status(a, 'tienda');
+    await h.show(a, 'tienda', 'prod');
+    await h.releases(a, 'clinica', 'qa', 'api');
+    await h.deploys(a, 'tienda', 'qa');
+    await h.backups(a);
+    await h.backups(a, 'tienda');
+    await h.audit(a, { app: 'tienda', origin: 'panel', limit: 20 });
+    h.logs(a, { app: 'tienda', env: 'prod' }, 200, () => undefined, 'nginx');
+    const patterns = await sudoersPatterns();
+    for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
+    for (const bad of [`${BIN} rollback tienda@prod --json`, `${BIN} vars set tienda@prod A=1 --json`, `${BIN} self-update --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`]) {
+      expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
+    }
+  });
+});

@@ -1,0 +1,321 @@
+/**
+ * panel-api (plan 2.1 y 2.3): HTTP sobre la librería de hangar. Solo parsea, autentica y
+ * autoriza; la lógica está en @hangar/core y las acciones van a `hangar` por sudo.
+ */
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import cookie from '@fastify/cookie';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import {
+  HangarCallError,
+  HangarError,
+  PanelStore,
+  panelRef,
+  roleAllows,
+  type PanelActor,
+  type PanelHangar,
+  type PanelRole,
+  type Session,
+  type StatusRow,
+} from '@hangar/core';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session?: Session;
+    sessionToken?: string;
+  }
+  interface FastifyContextConfig {
+    /** Rol mínimo de la ruta (por defecto lector). */
+    role?: PanelRole;
+    /** Ruta sin sesión (login). */
+    public?: boolean;
+  }
+}
+
+export interface PanelAppOptions {
+  store: PanelStore;
+  hangar: PanelHangar;
+  now?: () => Date;
+  /** false solo en desarrollo por http://localhost. */
+  secureCookies?: boolean;
+  /** Solo en desarrollo: carpeta de panel-web compilado (en el servidor la sirve Nginx). */
+  webDir?: string;
+  /** IP del proxy de confianza (Nginx en el mismo servidor). */
+  trustProxy?: string | boolean;
+  logger?: boolean;
+}
+
+/** Límite de intentos de login por IP, además del bloqueo por usuario. */
+const LOGIN_WINDOW_MS = 5 * 60_000;
+const LOGIN_MAX_PER_IP = 20;
+/** Logs en vivo abiertos a la vez por sesión. */
+const MAX_STREAMS = 4;
+
+export interface AppGroup {
+  name: string;
+  /** Proyecto (varios componentes) o app sola. */
+  project: boolean;
+  envs: { env: string; units: StatusRow[] }[];
+}
+
+/** Agrupa las filas de `hangar status` por app y entorno. */
+export function groupStatus(rows: StatusRow[]): AppGroup[] {
+  const apps = new Map<string, AppGroup>();
+  for (const r of rows) {
+    const m = /^([a-z][a-z0-9-]*)(?:\/([a-z][a-z0-9]*))?@([a-z][a-z0-9-]*)$/.exec(r.ref);
+    if (!m) continue;
+    const [, name, component, env] = m as unknown as [string, string, string | undefined, string];
+    const g = apps.get(name) ?? { name, project: false, envs: [] };
+    if (component) g.project = true;
+    let e = g.envs.find((x) => x.env === env);
+    if (!e) g.envs.push((e = { env, units: [] }));
+    e.units.push(r);
+    apps.set(name, g);
+  }
+  const order = (env: string) => ({ prod: 0, qa: 1, demo: 2, dev: 3 })[env] ?? 9;
+  for (const g of apps.values()) g.envs.sort((a, b) => order(a.env) - order(b.env) || a.env.localeCompare(b.env));
+  return [...apps.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/** Cabeceras de seguridad para todo lo que responde el panel. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInstance> {
+  const now = opts.now ?? (() => new Date());
+  const secure = opts.secureCookies ?? true;
+  const SESSION = secure ? '__Host-hangar_session' : 'hangar_session';
+  const PENDING = secure ? '__Host-hangar_pending' : 'hangar_pending';
+  const cookieBase = { httpOnly: true, secure, sameSite: 'strict' as const, path: '/' };
+  const loginHits = new Map<string, number[]>();
+  const streams = new Map<string, number>();
+
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? '127.0.0.1', bodyLimit: 64 * 1024 });
+  await app.register(cookie);
+
+  const actor = (req: FastifyRequest): PanelActor => ({ username: req.session?.username ?? 'anonimo', ip: req.ip });
+
+  app.addHook('onSend', async (req, reply, payload) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
+    if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  app.addHook('preHandler', async (req, reply) => {
+    if (!req.url.startsWith('/api/')) return;
+    const config = req.routeOptions.config;
+    // Peticiones que cambian algo: solo del mismo sitio (además de SameSite=Strict y CSRF).
+    const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const site = req.headers['sec-fetch-site'];
+    if (unsafe && site !== undefined && site !== 'same-origin') return reply.code(403).send({ error: 'petición de otro sitio rechazada' });
+    if (config.public) return;
+    const token = req.cookies[SESSION];
+    const session = opts.store.session(token, now());
+    if (!session) return reply.code(401).send({ error: 'tu sesión venció: vuelve a ingresar' });
+    if (unsafe && !PanelStore.csrfMatches(session, req.headers['x-csrf-token'] as string | undefined)) {
+      return reply.code(403).send({ error: 'falta el token CSRF o no es válido: recarga la página' });
+    }
+    if (!roleAllows(session.role, config.role ?? 'lector')) return reply.code(403).send({ error: `necesitas el rol ${config.role}` });
+    req.session = session;
+    req.sessionToken = token;
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HangarCallError) return reply.code(err.httpStatus).send({ error: err.message });
+    if (err instanceof HangarError) {
+      const status = ({ 2: 400, 3: 404, 4: 403, 5: 409 } as Record<number, number>)[err.exitCode] ?? 500;
+      return reply.code(status).send({ error: err.message });
+    }
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) return reply.code(status).send({ error: 'petición inválida' });
+    req.log.error(err);
+    return reply.code(500).send({ error: 'error interno del panel' });
+  });
+
+  // -------------------------------------------------------------------------- autenticación
+
+  const loginLimited = (ip: string): boolean => {
+    const t = now().getTime();
+    const hits = (loginHits.get(ip) ?? []).filter((x) => t - x < LOGIN_WINDOW_MS);
+    hits.push(t);
+    loginHits.set(ip, hits);
+    return hits.length > LOGIN_MAX_PER_IP;
+  };
+
+  const loginBody = {
+    type: 'object',
+    required: ['username', 'password'],
+    additionalProperties: false,
+    properties: { username: { type: 'string', maxLength: 64 }, password: { type: 'string', maxLength: 256 } },
+  } as const;
+
+  app.post<{ Body: { username: string; password: string } }>('/api/auth/login', { config: { public: true }, schema: { body: loginBody } }, async (req, reply) => {
+    if (loginLimited(req.ip)) return reply.code(429).send({ error: 'demasiados intentos desde esta IP: espera unos minutos' });
+    try {
+      const { pending } = await opts.store.startLogin(req.body.username, req.body.password, req.ip, now());
+      reply.setCookie(PENDING, pending, { ...cookieBase, maxAge: 300 });
+      return { next: 'totp' };
+    } catch (e) {
+      return reply.code(401).send({ error: (e as Error).message });
+    }
+  });
+
+  app.post<{ Body: { code: string } }>(
+    '/api/auth/totp',
+    { config: { public: true }, schema: { body: { type: 'object', required: ['code'], additionalProperties: false, properties: { code: { type: 'string', maxLength: 8 } } } } },
+    async (req, reply) => {
+      if (loginLimited(req.ip)) return reply.code(429).send({ error: 'demasiados intentos desde esta IP: espera unos minutos' });
+      const pending = req.cookies[PENDING];
+      reply.clearCookie(PENDING, cookieBase);
+      if (!pending) return reply.code(401).send({ error: 'el paso anterior venció: vuelve a ingresar' });
+      try {
+        const s = opts.store.completeLogin(pending, req.body.code.trim(), req.ip, now());
+        reply.setCookie(SESSION, s.token, cookieBase);
+        return { username: s.session.username, role: s.session.role, csrf: s.csrf };
+      } catch (e) {
+        return reply.code(401).send({ error: (e as Error).message });
+      }
+    },
+  );
+
+  app.get('/api/auth/me', async (req) => ({ username: req.session!.username, role: req.session!.role, csrf: req.session!.csrf }));
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    opts.store.logout(req.sessionToken, req.ip, now());
+    reply.clearCookie(SESSION, cookieBase);
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------------- lectura (nivel 1)
+
+  type EnvParams = { app: string; env: string; component?: string };
+
+  app.get('/api/system', async (req) => opts.hangar.system(actor(req)));
+
+  app.get('/api/apps', async (req) => groupStatus(await opts.hangar.status(actor(req))));
+
+  app.get<{ Params: { app: string } }>('/api/apps/:app', async (req, reply) => {
+    const groups = groupStatus(await opts.hangar.status(actor(req), req.params.app));
+    if (groups.length === 0) return reply.code(404).send({ error: `no existe ${req.params.app}` });
+    return groups[0];
+  });
+
+  const envDetail = async (req: FastifyRequest<{ Params: EnvParams }>) => {
+    const { app: a, env, component } = req.params;
+    const ref = panelRef(a, env, component); // valida antes de llamar a hangar
+    const who = actor(req);
+    const [rows, releases, deploys, config] = await Promise.all([
+      opts.hangar.status(who, a),
+      opts.hangar.releases(who, a, env, component),
+      opts.hangar.deploys(who, a, env, component),
+      opts.hangar.show(who, a, env, component),
+    ]);
+    return { ref, status: rows.find((r) => r.ref === ref), releases, deploys: deploys.deploys, config };
+  };
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env', envDetail);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/:component', envDetail);
+
+  const deploys = async (req: FastifyRequest<{ Params: EnvParams }>) => opts.hangar.deploys(actor(req), req.params.app, req.params.env, req.params.component);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/deploys', deploys);
+  app.get<{ Params: EnvParams }>('/api/apps/:app/:env/:component/deploys', deploys);
+
+  /** Logs en vivo por Server-Sent Events. */
+  const logs = async (req: FastifyRequest<{ Params: EnvParams; Querystring: { lines?: string; filter?: string } }>, reply: FastifyReply) => {
+    const key = req.session!.username;
+    if ((streams.get(key) ?? 0) >= MAX_STREAMS) return reply.code(429).send({ error: 'demasiados logs abiertos: cierra alguno' });
+    const filter = req.query.filter === 'app' || req.query.filter === 'nginx' ? req.query.filter : undefined;
+    const lines = Number(req.query.lines ?? 200);
+    const ref = { app: req.params.app, env: req.params.env, ...(req.params.component ? { component: req.params.component } : {}) };
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', ...SECURITY_HEADERS });
+    streams.set(key, (streams.get(key) ?? 0) + 1);
+    let closed = false;
+    const send = (event: string, data: unknown) => {
+      if (!closed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    let stream: ReturnType<PanelHangar['logs']> | undefined;
+    try {
+      stream = opts.hangar.logs(actor(req), ref, Number.isFinite(lines) ? lines : 200, (line) => send('line', line), filter);
+    } catch (e) {
+      send('failure', (e as Error).message);
+      res.end();
+      streams.set(key, Math.max(0, (streams.get(key) ?? 1) - 1));
+      return;
+    }
+    const ping = setInterval(() => {
+      if (!closed) res.write(': ping\n\n');
+    }, 25_000);
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(ping);
+      stream?.stop();
+      streams.set(key, Math.max(0, (streams.get(key) ?? 1) - 1));
+    };
+    req.raw.on('close', close);
+    void stream.done.then(() => {
+      send('end', 'el proceso de logs terminó');
+      close();
+      res.end();
+    });
+  };
+  app.get('/api/apps/:app/:env/logs', logs);
+  app.get('/api/apps/:app/:env/:component/logs', logs);
+
+  app.get<{ Querystring: { app?: string } }>('/api/backups', async (req) => opts.hangar.backups(actor(req), req.query.app || undefined));
+
+  app.get<{ Querystring: { app?: string; user?: string; command?: string; origin?: string; limit?: string } }>('/api/audit', async (req) => {
+    const q = req.query;
+    return opts.hangar.audit(actor(req), {
+      ...(q.app ? { app: q.app } : {}),
+      ...(q.user ? { user: q.user } : {}),
+      ...(q.command ? { command: q.command } : {}),
+      ...(q.origin ? { origin: q.origin } : {}),
+      ...(q.limit ? { limit: Number(q.limit) } : {}),
+    });
+  });
+
+  /** Accesos al panel (logins, fallos, bloqueos): solo admin. */
+  app.get<{ Querystring: { limit?: string } }>('/api/access', { config: { role: 'admin' } }, async (req) => opts.store.events(Number(req.query.limit ?? 200) || 200));
+
+  app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'ruta inexistente' }));
+
+  // -------------------------------------------------------------------------- web (solo desarrollo)
+
+  if (opts.webDir) {
+    const root = path.resolve(opts.webDir);
+    app.get('/*', async (req, reply) => {
+      const rel = decodeURIComponent((req.url.split('?')[0] ?? '/').replace(/^\/+/, ''));
+      let file = path.resolve(root, rel || 'index.html');
+      if (!file.startsWith(root + path.sep) && file !== root) return reply.code(404).send();
+      if (!(await stat(file).then((s) => s.isFile()).catch(() => false))) {
+        if (path.extname(rel)) return reply.code(404).send(); // un recurso que no existe no es una ruta de la app
+        file = path.join(root, 'index.html');
+      }
+      reply.header('content-type', MIME[path.extname(file)] ?? 'application/octet-stream');
+      return reply.send(await readFile(file));
+    });
+  }
+
+  return app;
+}

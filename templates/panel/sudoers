@@ -1,0 +1,17 @@
+# Generado por hangar: no editar a mano.
+# El usuario panel (panel-api) solo puede ejecutar hangar como root con estos subcomandos.
+# hangar valida cada argumento contra el registro; nada llega a una shell.
+# Nivel 1 (lectura): logs va sin --json porque es un flujo de texto. Los niveles 2 y 3 se agregan con sus rutas.
+Cmnd_Alias HANGAR_PANEL_READ = \
+  /opt/hangar/current/bin/hangar system --json, \
+  /opt/hangar/current/bin/hangar status --json, \
+  /opt/hangar/current/bin/hangar status * --json, \
+  /opt/hangar/current/bin/hangar show * --json, \
+  /opt/hangar/current/bin/hangar releases * --json, \
+  /opt/hangar/current/bin/hangar deploys * --json, \
+  /opt/hangar/current/bin/hangar backup list --json, \
+  /opt/hangar/current/bin/hangar backup list * --json, \
+  /opt/hangar/current/bin/hangar audit * --json, \
+  /opt/hangar/current/bin/hangar logs *
+Defaults:panel env_reset, env_keep += "HANGAR_ACTOR HANGAR_ACTOR_IP", !lecture, !mail_badpass
+panel ALL=(root) NOPASSWD: HANGAR_PANEL_READ

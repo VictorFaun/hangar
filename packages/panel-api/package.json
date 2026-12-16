@@ -1,0 +1,11 @@
+{
+  "name": "@hangar/panel-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main.ts",
+  "dependencies": {
+    "@fastify/cookie": "^11.1.6",
+    "fastify": "^5.12.10"
+  }
+}

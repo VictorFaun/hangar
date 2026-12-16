@@ -191,6 +191,8 @@ export interface Paths {
   // /var/lib/hangar
   varLib: string;
   stateFile: string;
+  /** Base del panel: usuarios, sesiones y eventos de acceso (Etapa 2). */
+  panelDb: string;
   auditLog: string;
   locksDir: string;
   legacyDir: string;
@@ -290,6 +292,7 @@ export function createPaths(root = '/'): Paths {
 
     varLib,
     stateFile: join('var/lib/hangar/state.json'),
+    panelDb: join('var/lib/hangar/panel/panel.db'),
     auditLog: join('var/lib/hangar/audit.log'),
     locksDir: join('var/lib/hangar/locks'),
     legacyDir: join('var/lib/hangar/legacy'),

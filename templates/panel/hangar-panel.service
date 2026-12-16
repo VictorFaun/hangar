@@ -1,0 +1,28 @@
+# Generado por hangar: no editar a mano.
+[Unit]
+Description=Hangar panel-api (solo 127.0.0.1; Nginx lo publica en la IP de Tailscale)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=panel
+Group=panel
+WorkingDirectory=/var/lib/hangar/panel
+Environment=NODE_ENV=production
+Environment=HANGAR_PANEL_LISTEN=127.0.0.1:3900
+Environment=HANGAR_PANEL_DB=/var/lib/hangar/panel/panel.db
+Environment=HANGAR_BIN=/opt/hangar/current/bin/hangar
+ExecStart=/opt/hangar/runtime/current/bin/node /opt/hangar/current/panel/api.js
+Restart=on-failure
+RestartSec=3
+UMask=0077
+# Sin NoNewPrivileges ni ProtectSystem: panel-api llama a hangar por sudo y ese proceso
+# hereda el espacio de nombres de este servicio (ver D-071).
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

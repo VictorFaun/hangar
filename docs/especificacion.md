@@ -14,7 +14,7 @@ Este documento fija los detalles exactos que el plan (`docs/plan.md`) describe a
 | `/etc/hangar/` | root, 755, repo git | `server.yml`, `apps/*.yml`, `nginx/*.conf` (snippets propios), `templates/` (plantillas propias), `.gitignore` |
 | `/etc/hangar/snippets/` | root, 755 | Snippets activos generados por hangar. En `.gitignore` |
 | `/etc/hangar/secrets/` | root, 700, **fuera de git** | Secretos del servidor (ver sección 7) |
-| `/var/lib/hangar/` | root:hangar, 770 | `state.json`, `audit.log`, `locks/`, `legacy/`, `tmp/`, `panel.db` |
+| `/var/lib/hangar/` | root:hangar, 770 | `state.json`, `audit.log`, `locks/`, `legacy/`, `tmp/`, `panel/panel.db` (panel:panel, 700) |
 | `/srv/apps/<app>/<entorno>/` | apps:apps, 750; grupo `www-data` con lectura en webs | Entorno de una app sola |
 | `/srv/apps/<proyecto>/<entorno>/<componente>/` | igual | Entorno de un componente de proyecto |
 | `…/releases/<release>/` | apps | Una release |
