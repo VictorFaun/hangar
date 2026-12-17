@@ -74,8 +74,11 @@ export class RealRunner implements Runner {
     if (opts.cleanEnv) env.PATH = process.env.PATH ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
     for (const [k, v] of Object.entries(opts.env ?? {})) if (v !== undefined) env[k] = v;
 
+    // Como otro usuario y sin cwd, se parte de /: el directorio actual (el home de quien corre
+    // sudo hangar) puede no ser accesible para ese usuario, y el comando no arrancaría (D-092).
+    const cwd = opts.cwd ?? (cmd === 'runuser' ? '/' : undefined);
     const child = execa(cmd, argv, {
-      ...(opts.cwd ? { cwd: opts.cwd } : {}),
+      ...(cwd ? { cwd } : {}),
       env,
       extendEnv: !opts.cleanEnv,
       ...(opts.input !== undefined ? { input: opts.input } : {}),
@@ -102,6 +105,10 @@ export class RealRunner implements Runner {
       timedOut: Boolean(r.timedOut),
     };
     if (r.failed && result.exitCode === 0) result.exitCode = 1;
+    // Si el comando ni siquiera arrancó (no existe, cwd inaccesible…), el motivo no está en stderr.
+    if (typeof r.exitCode !== 'number' && !r.timedOut && !result.stderr) {
+      result.stderr = `no se pudo ejecutar ${result.command}: ${'shortMessage' in r ? String(r.shortMessage) : 'error desconocido'}`;
+    }
     if (opts.reject && result.exitCode !== 0) throw new CommandError(result);
     return result;
   }

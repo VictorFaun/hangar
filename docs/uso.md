@@ -302,6 +302,21 @@ hangar db reset api-tienda@demo            # vacía, migra y carga los datos de 
 
 Si una migración falla durante un deploy, la release anterior sigue activa y el mensaje incluye el comando exacto para restaurar el backup previo.
 
+La app se conecta con las variables `DB_HOST` (siempre `127.0.0.1`), `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD` del `.env`. MySQL 8 usa `caching_sha2_password`. Después de cada reinicio de MySQL, el primer login de cada usuario lo obliga a una autenticación completa, que las versiones recientes de `mysql2` rechazan por TCP sin TLS. La app falla con "needs the server's RSA public key" y el healthcheck responde 500. Con `mysql2`, agrega `allowPublicKeyRetrieval: true` a la conexión. Es seguro, porque la conexión no sale del servidor:
+
+```js
+mysql.createPool({
+  host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT),
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  allowPublicKeyRetrieval: true,
+});
+```
+
+Otros clientes (Prisma, TypeORM, Sequelize) tienen una opción equivalente o aceptan `ssl`.
+
 ## Nginx
 
 Se ajusta en el bloque `nginx` del registro (para la app, un entorno o una ruta), y se aplica con `hangar apply`:

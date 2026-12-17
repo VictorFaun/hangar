@@ -14,9 +14,9 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasSecondTarget, hasTarget, ROOT, Vm } from './helpers';
+import { hasSecondTarget, hasTarget, keyFile, ROOT, Vm } from './helpers';
 
-const KEYS = path.join(ROOT, 'dev', 'keys');
+const VM_NAME = process.env.HANGAR_VM_NAME ?? 'hangar';
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
 /** Versiones de prueba: mayores que cualquier versión real del repo. */
 const V_MIGRATION = '99.0.0';
@@ -34,8 +34,8 @@ async function buildVersion(version: string, env: Record<string, string> = {}): 
   await node('package.mjs', { HANGAR_BUILD_VERSION: version, ...env });
 }
 
-describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M8: operación y mantenimiento', () => {
-  const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
+describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: operación y mantenimiento', () => {
+  const vm = new Vm(VM_NAME);
   const vm2 = new Vm(process.env.HANGAR_VM2_NAME ?? 'hangar-m8b');
   let ip = '';
   let host = '';
@@ -44,10 +44,9 @@ describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('
   async function deployQa(target: Vm, targetIp: string, commit: string) {
     const chunks: Buffer[] = [];
     for await (const c of create({ gzip: true, cwd: path.join(ROOT, 'examples', 'demo-api'), portable: true }, API_FILES)) chunks.push(Buffer.from(c));
-    const key = target === vm ? 'deploy-standard' : 'deploy-standard-m8b';
     const r = await execa(
       'ssh',
-      ['-i', path.join(KEYS, key), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${targetIp}`, `deploy demo-api ${commit} qa mi-org/demo-api`],
+      ['-i', keyFile(target.name, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${targetIp}`, `deploy demo-api ${commit} qa mi-org/demo-api`],
       { reject: false, input: Buffer.concat(chunks) },
     );
     expect(r.exitCode, String(r.stdout) + String(r.stderr)).toBe(0);
@@ -191,13 +190,9 @@ describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('
     expect((await vm.sh('sudo -u git git -C /home/git/infra/infra-dev.git ls-tree -r --name-only HEAD | grep -c "^secrets/" || true')).out.trim()).toBe('0');
 
     // 3) VM nueva: install --fresh y los secretos que guarda el usuario aparte (clave age, rclone.conf, llave de infra).
-    // vm.mjs install guarda las llaves de deploy en dev/keys/: se conserva la de la VM original.
-    const keyVm1 = await readFile(path.join(KEYS, 'deploy-standard'), 'utf8');
     await vm2.fresh();
     const inst = await vm2.install('--fresh');
     expect(inst.code, inst.out + inst.err).toBe(0);
-    await writeFile(path.join(KEYS, 'deploy-standard-m8b'), await readFile(path.join(KEYS, 'deploy-standard'), 'utf8'), { mode: 0o600 });
-    await writeFile(path.join(KEYS, 'deploy-standard'), keyVm1, { mode: 0o600 });
     const ip2 = await vm2.ip();
     const secrets = (await vm.sh('cd /etc/hangar/secrets && tar -czf - backup.age.key rclone.conf infra-push.key | base64 -w0')).out.trim();
     const remoteCopy = (await vm.sh('tar -C /var -czf - hangar-remote | base64 -w0')).out.trim();

@@ -8,15 +8,15 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hasTarget, ROOT, Vm } from './helpers';
+import { hasTarget, keyFile, ROOT, Vm } from './helpers';
 
-const KEYS = path.join(ROOT, 'dev', 'keys');
+const VM_NAME = process.env.HANGAR_VM_NAME ?? 'hangar';
 /** Agrega opciones al bloque nginx de qa (el único del registro de ejemplo). */
 const qaNginx = (extra: string) => (text: string) => text.replace('    nginx:\n', `    nginx:\n${extra}`);
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
 
-describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M6: nginx avanzado', () => {
-  const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
+describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M6: nginx avanzado', () => {
+  const vm = new Vm(VM_NAME);
   let ip = '';
   let host = '';
 
@@ -25,7 +25,7 @@ describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('
     for await (const c of create({ gzip: true, cwd: path.join(ROOT, 'examples', 'demo-api'), portable: true }, API_FILES)) chunks.push(Buffer.from(c));
     const r = await execa(
       'ssh',
-      ['-i', path.join(KEYS, 'deploy-standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, 'deploy demo-api 6666666 qa mi-org/demo-api'],
+      ['-i', keyFile(VM_NAME, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, 'deploy demo-api 6666666 qa mi-org/demo-api'],
       { reject: false, input: Buffer.concat(chunks) },
     );
     expect(r.exitCode, String(r.stdout) + String(r.stderr)).toBe(0);

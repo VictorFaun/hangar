@@ -10,20 +10,20 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasTarget, ROOT, Vm } from './helpers';
+import { hasTarget, keyFile, ROOT, Vm } from './helpers';
 
-const KEYS = path.join(ROOT, 'dev', 'keys');
+const VM_NAME = process.env.HANGAR_VM_NAME ?? 'hangar';
 const API_FILES = ['package.json', 'package-lock.json', 'server.js', 'migrations', 'scripts'];
 
-describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-protected')))('M5: migraciones y datos', () => {
-  const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
+describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'protected')))('M5: migraciones y datos', () => {
+  const vm = new Vm(VM_NAME);
   let ip = '';
   let broken = '';
 
   async function gate(scope: 'standard' | 'protected', request: string, dir: string) {
     const chunks: Buffer[] = [];
     for await (const c of create({ gzip: true, cwd: dir, portable: true }, API_FILES.filter((f) => existsSync(path.join(dir, f))))) chunks.push(Buffer.from(c));
-    const r = await execa('ssh', ['-i', path.join(KEYS, `deploy-${scope}`), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request], {
+    const r = await execa('ssh', ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request], {
       reject: false,
       input: Buffer.concat(chunks),
     });

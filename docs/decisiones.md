@@ -675,3 +675,17 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Decisión: `test/integration/helpers.ts` y `npm run vm -- exec` arman la línea con cada argumento entre comillas simples, la codifican en base64 y la ejecutan con `dev/vm-run.sh`, que la decodifica en la VM. Cada comando de las pruebas tiene un límite de 8 minutos, menor que el de la prueba, para que el fallo diga qué comando se colgó. Se agrega `.shellcheckrc` con `source-path=SCRIPTDIR` para que ShellCheck siga los `source` de cada script. Las asignaciones `CHANGED=1` pasan a ser la función `mark_changed`, y se quita la variable `EMAIL`, que el instalador no usaba.
 - Agregado (M3): `multipass exec` tampoco cierra la entrada estándar. Cuando una prueba le pasa datos a un comando (`input`), se guardan en `dev/.vm/stdin/`, que está en la carpeta montada y en `.gitignore`. El comando los lee con `<` y el archivo se borra al terminar. No van dentro de la línea porque Windows corta la línea de comando a los 32 KB, y la copia de backups de M8 es más grande. En un VPS por SSH, los datos siguen yendo por la entrada estándar.
 - Alternativas descartadas: usar SSH con la llave de Multipass (leerla exige permisos de administrador en Windows) y escapar las comillas para Windows (depende de cómo cada versión de Multipass vuelve a armar la línea).
+
+## D-091 – Apps con mysql2 y MySQL 8: allowPublicKeyRetrieval por 127.0.0.1
+- Fecha: 2026-12-17
+- Hito: M4
+- Contexto: MySQL 8 crea los usuarios con `caching_sha2_password`. Después de cada reinicio de MySQL, el primer login de un usuario obliga a una autenticación completa. Por TCP sin TLS, las versiones recientes de `mysql2` la rechazan si no se les permite pedir la llave pública del servidor. En la VM, la app de ejemplo respondía 500 en el healthcheck y el deploy se revertía. El cliente `mysql` de hangar no tiene el problema, porque usa TLS automáticamente.
+- Decisión: las apps se conectan a `127.0.0.1` con `allowPublicKeyRetrieval: true`, o con su equivalente en otros clientes. La conexión no sale del servidor, y para cambiar la llave en el camino hay que ser root. La app de ejemplo lo usa y `docs/uso.md` lo explica en "Base de datos".
+- Alternativas descartadas: crear los usuarios con `mysql_native_password` (MySQL lo marca como obsoleto y en la 8.4 viene apagado), que hangar haga un login por usuario después de cada reinicio para llenar la caché (frágil: la caché también se borra con `FLUSH PRIVILEGES`) y exigir TLS con la CA de MySQL en cada app (más complejo y no protege más en una conexión local).
+
+## D-092 – ci-gate se cambia al home de apps al arrancar
+- Fecha: 2026-12-17
+- Hito: M4
+- Contexto: por SSH, `ci-gate` corre como `apps` con el directorio actual en `/home/deploy`, que `apps` no puede abrir. Execa lanza cada comando en el directorio actual del proceso, así que todo comando sin `cwd` (`mysql` en las migraciones) fallaba al arrancar. El mensaje solo decía "error de MySQL".
+- Decisión: `ci-gate` hace `process.chdir(/home/apps)` al empezar, y `/` si no puede. Pasa lo mismo con `sudo hangar` desde el home del administrador: cuando `RealRunner` lanza un comando como otro usuario (`runuser`) sin `cwd`, usa `/`. Además, cuando un comando no arranca, `RealRunner` pone el motivo en `stderr` ("no se pudo ejecutar …"), para que el error diga qué pasó.
+- Alternativas descartadas: pasar `cwd` en cada llamada (fácil de olvidar en llamadas nuevas) y dar a `apps` acceso al home de `deploy` (abre permisos sin necesidad).

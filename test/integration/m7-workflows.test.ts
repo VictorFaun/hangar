@@ -8,12 +8,12 @@ import { cp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bash, bashPath, FAKE_JQ, hasCommand, loadWorkflow, runner, stepScript, type Runner, type Workflow } from '../workflows/steps';
-import { hasTarget, ROOT, Vm } from './helpers';
+import { hasTarget, keyFile, ROOT, Vm } from './helpers';
 
-const KEYS = path.join(ROOT, 'dev', 'keys');
+const VM_NAME = process.env.HANGAR_VM_NAME ?? 'hangar';
 
-describe.skipIf(!hasTarget || !bash || !existsSync(path.join(KEYS, 'deploy-protected')))('M7: workflows contra la VM', () => {
-  const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
+describe.skipIf(!hasTarget || !bash || !existsSync(keyFile(VM_NAME, 'protected')))('M7: workflows contra la VM', () => {
+  const vm = new Vm(VM_NAME);
   let ip = '';
   let knownHosts = '';
   let api: Workflow;
@@ -22,7 +22,7 @@ describe.skipIf(!hasTarget || !bash || !existsSync(path.join(KEYS, 'deploy-prote
   /** Corre resolve y deploy como en GitHub; devuelve las salidas de resolve y el código del envío. */
   async function ship(r: Runner, wf: Workflow, o: { app: string; component?: string; branch: string; env?: string; repo: string; useProtected?: boolean }) {
     if (!hasCommand('jq')) await r.fake('jq', FAKE_JQ);
-    const key = async (scope: string) => readFile(path.join(KEYS, `deploy-${scope}`), 'utf8');
+    const key = async (scope: 'standard' | 'protected') => readFile(keyFile(VM_NAME, scope), 'utf8');
     const common = { HOST: ip, PORT: '22', APP: o.app, COMPONENT: o.component ?? '', TARGET_ENV: o.env ?? '', BRANCH: o.branch };
     const prep = await r.run(stepScript(wf, 'resolve', 'Preparar SSH'), { cwd: r.dir, env: { PREFIX: 'dev', HOST: ip, KNOWN_HOSTS: knownHosts, KEY: await key('standard') } });
     expect(prep.code, prep.out).toBe(0);

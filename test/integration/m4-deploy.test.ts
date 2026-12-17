@@ -9,12 +9,12 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { create } from 'tar';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hasTarget, ROOT, Vm } from './helpers';
+import { hasTarget, keyFile, ROOT, Vm } from './helpers';
 
-const KEYS = path.join(ROOT, 'dev', 'keys');
+const VM_NAME = process.env.HANGAR_VM_NAME ?? 'hangar';
 
-describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('M4: deploy con ci-gate', () => {
-  const vm = new Vm(process.env.HANGAR_VM_NAME ?? 'hangar');
+describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M4: deploy con ci-gate', () => {
+  const vm = new Vm(VM_NAME);
   let ip = '';
 
   /** tar | ssh deploy@vm <pedido>, como hace el workflow. */
@@ -22,7 +22,7 @@ describe.skipIf(!hasTarget || !existsSync(path.join(KEYS, 'deploy-standard')))('
     const input = dir ? Buffer.concat(await streamToBuffers(create({ gzip: true, cwd: dir, portable: true }, files))) : undefined;
     const r = await execa(
       'ssh',
-      ['-i', path.join(KEYS, `deploy-${scope}`), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request],
+      ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request],
       { reject: false, ...(input ? { input } : {}) },
     );
     return { code: r.exitCode ?? 1, out: String(r.stdout), err: String(r.stderr) };

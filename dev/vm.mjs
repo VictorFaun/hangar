@@ -23,6 +23,7 @@
 import { Buffer } from 'node:buffer';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { create } from 'tar';
@@ -172,6 +173,22 @@ function hasMount(i) {
   return Object.values(i?.mounts ?? {}).length > 0;
 }
 
+/** El repo se ve dentro de la VM (Multipass a veces no reactiva el montaje al arrancar). */
+function mountWorks() {
+  return multipass(['exec', VM, '--', 'test', '-f', `${MOUNT}/package.json`], { capture: true, allowFail: true }).status === 0;
+}
+
+/** Arranca la VM y deja el repo montado: si el montaje quedó roto, lo vuelve a hacer. */
+function startVm() {
+  const r = multipass(['start', VM], { allowFail: true });
+  if (r.status !== 0 && info()?.state !== 'Running') fail(`multipass start ${VM} falló (código ${r.status})`, r.status ?? 1);
+  if (mountWorks()) return;
+  console.log(`El repo no se ve en ${VM}:${MOUNT}: se vuelve a montar.`);
+  multipass(['umount', `${VM}:${MOUNT}`], { capture: true, allowFail: true });
+  const m = multipass(['mount', root, `${VM}:${MOUNT}`], { allowFail: true });
+  if (m.status !== 0 || !mountWorks()) fail('No se pudo montar el repo. En Windows ejecuta antes: multipass set local.privileged-mounts=true', m.status || 1);
+}
+
 async function up() {
   if (SSH_MODE) {
     bootstrap();
@@ -185,7 +202,7 @@ async function up() {
     multipass(['launch', '24.04', '--name', VM, '--cpus', '2', '--memory', '4G', '--disk', '20G']);
     i = info();
   } else if (i.state !== 'Running') {
-    multipass(['start', VM]);
+    startVm();
     i = info();
   }
   if (!hasMount(i)) {
@@ -213,7 +230,7 @@ function build() {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
-/** Ejecuta el instalador y guarda en dev/keys/ las llaves privadas que muestra una sola vez. */
+/** Ejecuta el instalador y guarda en dev/keys/<vm>/ las llaves privadas que muestra una sola vez. */
 async function install(args) {
   build();
   if (SSH_MODE) {
@@ -237,11 +254,17 @@ async function install(args) {
   });
   const keys = [...out.buf.matchAll(/HANGAR_KEY (standard|protected)\r?\n(-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?-----END OPENSSH PRIVATE KEY-----)/g)];
   if (keys.length > 0) {
-    await mkdir(path.join(root, 'dev', 'keys'), { recursive: true });
+    // Una carpeta por VM: instalar en una VM secundaria no pisa las llaves de la principal.
+    await mkdir(path.join(root, 'dev', 'keys', VM), { recursive: true });
     for (const [, scope, key] of keys) {
-      const file = path.join(root, 'dev', 'keys', `deploy-${scope}`);
+      const file = path.join(root, 'dev', 'keys', VM, `deploy-${scope}`);
       await writeFile(file, key.replaceAll('\r\n', '\n') + '\n', { mode: 0o600 });
-      console.log(`Llave ${scope} guardada en dev/keys/deploy-${scope}`);
+      // En Windows, mode no cambia los permisos y OpenSSH ignora una llave que otros usuarios pueden leer.
+      if (process.platform === 'win32') {
+        const acl = spawnSync('icacls', [file, '/inheritance:r', '/grant:r', `${userInfo().username}:F`], { encoding: 'utf8' });
+        if (acl.status !== 0) fail(`No se pudieron restringir los permisos de ${file}: ${acl.stderr || acl.stdout}`);
+      }
+      console.log(`Llave ${scope} guardada en dev/keys/${VM}/deploy-${scope}`);
     }
   }
   return out.code ?? 1;
@@ -282,8 +305,10 @@ switch (command) {
       break;
     }
     multipass(['stop', VM]);
+    // Un snapshot con el mismo nombre se reemplaza (Multipass no deja sobrescribirlo).
+    multipass(['delete', '--purge', `${VM}.${name}`], { capture: true, allowFail: true });
     multipass(['snapshot', VM, '--name', name]);
-    multipass(['start', VM]);
+    startVm();
     console.log(`Snapshot ${name} guardado.`);
     break;
   }
@@ -295,7 +320,7 @@ switch (command) {
     const name = rest[0] ?? 'instalado';
     multipass(['stop', VM], { allowFail: true });
     multipass(['restore', `${VM}.${name}`, '--destructive']);
-    multipass(['start', VM]);
+    startVm();
     console.log(`VM restaurada a ${name}.`);
     break;
   }

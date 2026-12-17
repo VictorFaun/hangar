@@ -24,6 +24,13 @@ async function main(): Promise<number> {
       debug: () => {},
     },
   });
+  // SSH deja como directorio actual el home de deploy, que apps no puede abrir, y los comandos
+  // que se lanzan sin cwd fallarían al arrancar (por ejemplo mysql en las migraciones).
+  try {
+    process.chdir(sys.paths.appsHome);
+  } catch {
+    process.chdir('/');
+  }
   try {
     return await runGate(sys, scope, process.env.SSH_ORIGINAL_COMMAND, { stdin: process.stdin, write: out });
   } catch (err) {

@@ -12,6 +12,8 @@ function db() {
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
     connectionLimit: 2,
+    // MySQL 8 (caching_sha2_password) por 127.0.0.1 sin TLS: la conexión no sale del servidor (D-091).
+    allowPublicKeyRetrieval: true,
   });
   return pool;
 }

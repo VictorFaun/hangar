@@ -10,6 +10,8 @@ async function main(action) {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
+    // MySQL 8 (caching_sha2_password) por 127.0.0.1 sin TLS: la conexión no sale del servidor (D-091).
+    allowPublicKeyRetrieval: true,
   });
   try {
     if (action === 'sanitize') await db.query("UPDATE notas SET texto = CONCAT('nota anonimizada ', id)");

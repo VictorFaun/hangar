@@ -70,7 +70,7 @@ Corre los archivos uno por uno, en este orden. **Antes de cada paso marcado con 
 | ⟳ 7 | `npm run test:integration -- test/integration/m7-workflows.test.ts` | Los pasos reales de los workflows de GitHub contra el VPS |
 | ⟳ 8 | `npm run test:integration -- test/integration/m8-ops.test.ts` | Módulos, `status`/`logs`, `self-update` con migración, versión rota que se revierte, `--rollback` y, con `HANGAR_TEST_HOST2`, la recuperación completa en el segundo VPS (que también debe estar recién reinstalado) |
 
-El paso 1 tiene que ir primero: las pruebas de M4 en adelante necesitan que exista `dev/keys/deploy-standard`. Las llaves se regeneran en cada instalación, así que una llave de un servidor ya reinstalado no sirve para nada.
+El paso 1 tiene que ir primero: las pruebas de M4 en adelante necesitan las llaves que el paso 1 guarda en `dev/keys/hangar/` (cada servidor de prueba tiene su carpeta en `dev/keys/`). Las llaves se regeneran en cada instalación, así que una llave de un servidor ya reinstalado no sirve para nada.
 
 Después del paso 3 el VPS queda sin apps, así que el paso 4 puede ir sin reinstalar. Si no estás seguro, reinstala: así nunca falla por restos.
 

@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const MOUNT = '/home/ubuntu/hangar';
 
+/** Llave privada de deploy que `npm run vm -- install` guardó para esa VM. */
+export const keyFile = (vmName: string, scope: 'standard' | 'protected'): string =>
+  path.join(ROOT, 'dev', 'keys', vmName, `deploy-${scope}`);
+
 /** Modo VPS: IP del servidor principal y del segundo (M8). */
 export const VPS_HOST = process.env.HANGAR_TEST_HOST;
 export const VPS_HOST2 = process.env.HANGAR_TEST_HOST2;
@@ -113,7 +117,9 @@ export class Vm {
   }
 
   async hangar(...args: string[]): Promise<Res> {
-    return this.exec(['hangar', ...args], { sudo: true });
+    // Desde /, como lo haría un administrador: root no siempre puede lanzar comandos con el
+    // directorio actual dentro de la carpeta montada de Multipass (spawn EACCES).
+    return this.exec(['bash', '-c', 'cd / && exec hangar "$@"', 'hangar', ...args], { sudo: true });
   }
 
   async ip(): Promise<string> {
