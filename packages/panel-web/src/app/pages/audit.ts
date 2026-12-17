@@ -76,9 +76,7 @@ import type { AuditEntry } from '../types';
     .args { color: var(--muted); font-size: 12.5px; max-width: 420px; }
     .small { font-size: 11.5px; }
     .err { font-size: 12px; color: var(--warn); margin-top: 3px; }
-    .o-ci { background: #e7edff; color: #2a46a8; }
-    .o-panel { background: #fff3dd; color: #8a5a00; }
-    .o-cron { background: #e9f4f4; color: #1f6b6b; }
+    .o-ci, .o-panel, .o-cron { font-family: var(--sans); }
     @media (max-width: 760px) {
       .filters { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; margin-bottom: 12px; }
       .filters > :last-child { grid-column: 1 / -1; }

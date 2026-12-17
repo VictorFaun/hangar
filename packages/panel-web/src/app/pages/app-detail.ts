@@ -37,16 +37,10 @@ const CONFIG_TEXT: Record<string, string> = {
   selector: 'hangar-app-detail',
   imports: [RouterLink, NgTemplateOutlet, LogsView, Icon, VarsPanel, DatabasePanel, RegistryEditor, EnvironmentsPanel],
   template: `
-    <header class="topbar">
-      <div class="titles">
-        <div class="crumbs"><a routerLink="/apps">Apps</a><hangar-icon name="chevron" [size]="12" /><span>{{ app() }}</span></div>
-      </div>
-    </header>
-
-    <div class="page">
-      <section class="card hero">
-        <span class="thumb lg {{ group()?.project ? 'project' : isApi() ? 'api' : 'static' }}">{{ app().slice(0, 1).toUpperCase() }}</span>
-        <div class="hero-text">
+    <header class="head">
+      <div class="crumbs"><a routerLink="/apps">Apps</a><hangar-icon name="chevron" [size]="12" /><span>{{ app() }}</span></div>
+      <div class="head-row">
+        <div class="head-text">
           <h1 class="title">
             {{ app() }}
             @if (group()?.project) {
@@ -57,10 +51,10 @@ const CONFIG_TEXT: Record<string, string> = {
             }
           </h1>
           @if (detail()?.status; as st) {
-            <div class="hero-sub">
+            <div class="head-sub">
               <span class="pill {{ stateTone(st.state) }}">{{ st.state }}</span>
               <a [href]="'https://' + st.domain" target="_blank" rel="noopener noreferrer">{{ st.domain }} <hangar-icon name="external" [size]="12" /></a>
-              <span class="faint">· {{ isApi() ? 'API Node' : 'Web estática' }}</span>
+              <span class="faint">{{ isApi() ? 'API Node' : 'Web estática' }}</span>
             </div>
           }
         </div>
@@ -80,8 +74,10 @@ const CONFIG_TEXT: Record<string, string> = {
             }
           </div>
         </div>
-      </section>
+      </div>
+    </header>
 
+    <div class="page">
       @if (error()) {
         <div class="error-box gap">{{ error() }}</div>
       }
@@ -106,20 +102,20 @@ const CONFIG_TEXT: Record<string, string> = {
           @if (detail(); as d) {
             @switch (currentTab()) {
               @case ('resumen') {
-                <div class="facts">
-                  <div class="card fact">
+                <div class="card facts">
+                  <div class="fact">
                     <span class="label">Release activa</span>
-                    <span class="fact-main mono">{{ rel(d.status?.release).sha || '—' }}</span>
+                    <span class="fact-main sha">{{ rel(d.status?.release).sha || '—' }}</span>
                     <span class="fact-sub">{{ rel(d.status?.release).date }} @if (activeRelease()?.branch) {· {{ activeRelease()!.branch }}}</span>
                   </div>
-                  <div class="card fact">
+                  <div class="fact">
                     <span class="label">Último deploy</span>
                     <span class="fact-main">{{ d.status?.last_deploy ? ago(d.status?.last_deploy) : '—' }}</span>
                     @if (d.status?.last_result) {
                       <span class="fact-sub"><span class="pill plain {{ resultTone(d.status?.last_result) }}">{{ resultText[d.status!.last_result!] }}</span></span>
                     }
                   </div>
-                  <div class="card fact">
+                  <div class="fact">
                     <span class="label">{{ isApi() ? 'Proceso' : 'Tipo' }}</span>
                     @if (d.status?.cpu !== undefined) {
                       <span class="fact-main num">{{ d.status!.cpu }}% <small>CPU</small> · {{ d.status!.memory_mb }} <small>MB</small></span>
@@ -132,7 +128,7 @@ const CONFIG_TEXT: Record<string, string> = {
                       <span class="fact-sub">Nginx sirve los archivos</span>
                     }
                   </div>
-                  <div class="card fact">
+                  <div class="fact">
                     <span class="label">Deploy</span>
                     <span class="fact-main">{{ d.config['branch'] ? 'automático' : 'manual' }}</span>
                     <span class="fact-sub">@if (d.config['branch']) {<hangar-icon name="branch" [size]="13" /> {{ d.config['branch'] }}} @else {sin rama}</span>
@@ -141,40 +137,35 @@ const CONFIG_TEXT: Record<string, string> = {
 
                 @if (session.can('operador')) {
                   <div class="card actions">
-                    <div class="card-head"><h2>Acciones rápidas</h2><span class="hint">Cada una muestra el comando de hangar antes de correrlo</span></div>
-                    <div class="act-grid">
+                    <div class="card-head"><h2>Acciones</h2><span class="hint desk">Cada una confirma y muestra su comando antes de correr</span></div>
+                    <div class="act-row" (mouseleave)="cmd.set('')" (focusout)="cmd.set('')">
                       @if (isApi()) {
-                        <button class="act" (click)="restart()" [disabled]="!!busy() || !isOnline()">
-                          <span class="act-ic">@if (busy() === 'restart') {<span class="spinner"></span>} @else {<hangar-icon name="restart" [size]="20" />}</span>
-                          <span class="act-t">Reiniciar</span><span class="act-d">Recarga el proceso</span>
+                        <button (click)="restart()" [disabled]="!!busy() || !isOnline()" (mouseenter)="cmd.set('hangar restart ' + ref())" (focus)="cmd.set('hangar restart ' + ref())">
+                          @if (busy() === 'restart') {<span class="spinner"></span>} @else {<hangar-icon name="restart" [size]="16" />}Reiniciar
                         </button>
                       }
                       @if (isPaused()) {
-                        <button class="act" (click)="resume()" [disabled]="!!busy()">
-                          <span class="act-ic">@if (busy() === 'resume') {<span class="spinner"></span>} @else {<hangar-icon name="play" [size]="20" />}</span>
-                          <span class="act-t">Reanudar</span><span class="act-d">Vuelve a levantarlo</span>
+                        <button (click)="resume()" [disabled]="!!busy()" (mouseenter)="cmd.set('hangar resume ' + ref())" (focus)="cmd.set('hangar resume ' + ref())">
+                          @if (busy() === 'resume') {<span class="spinner"></span>} @else {<hangar-icon name="play" [size]="16" />}Reanudar
                         </button>
                       } @else {
-                        <button class="act" (click)="pause()" [disabled]="!!busy()">
-                          <span class="act-ic">@if (busy() === 'pause') {<span class="spinner"></span>} @else {<hangar-icon name="pause" [size]="20" />}</span>
-                          <span class="act-t">Pausar</span><span class="act-d">Página de mantenimiento</span>
+                        <button (click)="pause()" [disabled]="!!busy()" (mouseenter)="cmd.set('hangar pause ' + ref())" (focus)="cmd.set('hangar pause ' + ref())">
+                          @if (busy() === 'pause') {<span class="spinner"></span>} @else {<hangar-icon name="pause" [size]="16" />}Pausar
                         </button>
                       }
                       @if (isApi()) {
-                        <button class="act" (click)="migrate()" [disabled]="!!busy() || !pendingCount()">
-                          <span class="act-ic">@if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" [size]="20" />}</span>
-                          <span class="act-t">Migrar @if (pendingCount()) {<span class="count">{{ pendingCount() }}</span>}</span><span class="act-d">{{ pendingCount() ? 'Hay pendientes' : 'Al día' }}</span>
+                        <button [class.primary]="pendingCount() > 0" (click)="migrate()" [disabled]="!!busy() || !pendingCount()" (mouseenter)="cmd.set('hangar migrate ' + ref())" (focus)="cmd.set('hangar migrate ' + ref())">
+                          @if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" [size]="16" />}
+                          {{ pendingCount() ? 'Migrar ' + pendingCount() + ' pendiente' + (pendingCount() === 1 ? '' : 's') : 'Migraciones al día' }}
                         </button>
-                        <button class="act" (click)="backup()" [disabled]="!!busy()">
-                          <span class="act-ic">@if (busy() === 'backup') {<span class="spinner"></span>} @else {<hangar-icon name="save" [size]="20" />}</span>
-                          <span class="act-t">Backup ahora</span><span class="act-d">Dump de la base</span>
+                        <button (click)="backup()" [disabled]="!!busy()" (mouseenter)="cmd.set('hangar db backup ' + ref())" (focus)="cmd.set('hangar db backup ' + ref())">
+                          @if (busy() === 'backup') {<span class="spinner"></span>} @else {<hangar-icon name="save" [size]="16" />}Backup ahora
                         </button>
                       }
                       @if (promoteTargets().length) {
                         <div class="menu-wrap">
-                          <button class="act" (click)="menuOpen.set(!menuOpen())" [disabled]="!!busy()" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()">
-                            <span class="act-ic">@if (busy() === 'promote') {<span class="spinner"></span>} @else {<hangar-icon name="arrowUp" [size]="20" />}</span>
-                            <span class="act-t">Promover a…</span><span class="act-d">Sin recompilar</span>
+                          <button (click)="menuOpen.set(!menuOpen())" [disabled]="!!busy()" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()" (mouseenter)="cmd.set('hangar promote ' + promoteBase() + ' --from ' + currentEnv() + ' --to …')" (focus)="cmd.set('hangar promote ' + promoteBase() + ' --from ' + currentEnv() + ' --to …')">
+                            @if (busy() === 'promote') {<span class="spinner"></span>} @else {<hangar-icon name="arrowUp" [size]="16" />}Promover a…
                           </button>
                           @if (menuOpen()) {
                             <div class="menu card" role="menu">
@@ -186,13 +177,8 @@ const CONFIG_TEXT: Record<string, string> = {
                           }
                         </div>
                       }
-                      @if (isApi() && !isProtected()) {
-                        <button class="act act-danger" (click)="reset()" [disabled]="!!busy()">
-                          <span class="act-ic">@if (busy() === 'reset') {<span class="spinner"></span>} @else {<hangar-icon name="wipe" [size]="20" />}</span>
-                          <span class="act-t">Reiniciar base</span><span class="act-d">Datos de ejemplo</span>
-                        </button>
-                      }
                     </div>
+                    <div class="cmdline" aria-live="polite"><b>{{ cmd() || 'hangar status ' + ref() }}</b></div>
                   </div>
                 } @else {
                   <div class="readonly"><hangar-icon name="shield" [size]="14" /> Solo lectura: tu rol es lector.</div>
@@ -202,6 +188,22 @@ const CONFIG_TEXT: Record<string, string> = {
                   <div class="card-head"><h2>Deploys recientes</h2><a [routerLink]="[]" [queryParams]="{ tab: 'deploys' }" queryParamsHandling="merge">Ver todos</a></div>
                   <ng-container *ngTemplateOutlet="deploysTable; context: { list: d.deploys.slice(0, 5) }" />
                 </div>
+
+                @if (session.can('operador') && isApi() && !isProtected()) {
+                  <div class="card danger-zone">
+                    <div class="card-head"><h2>Zona peligrosa</h2></div>
+                    <div class="dz-row">
+                      <div>
+                        <strong>Reiniciar la base</strong>
+                        <p class="hint">Vacía la base de {{ ref() }}, aplica las migraciones y carga los datos de ejemplo. Los datos actuales se pierden. Solo en entornos no protegidos.</p>
+                      </div>
+                      <button class="danger-ghost" (click)="reset()" [disabled]="!!busy()">
+                        @if (busy() === 'reset') {<span class="spinner"></span>} @else {<hangar-icon name="wipe" [size]="16" />}Reiniciar base
+                      </button>
+                    </div>
+                    <div class="cmdline"><b>hangar db reset {{ ref() }}</b></div>
+                  </div>
+                }
               }
               @case ('releases') {
                 <div class="card">
@@ -213,7 +215,7 @@ const CONFIG_TEXT: Record<string, string> = {
                     <tbody>
                       @for (r of d.releases; track r.release) {
                         <tr [class.current]="r.current">
-                          <td class="mono">{{ r.release }}</td>
+                          <td class="sha">{{ r.release }}</td>
                           <td class="nowrap">{{ r.date }}</td>
                           <td class="mono desk">{{ r.commit ?? '—' }}</td>
                           <td class="desk">{{ r.branch ?? '—' }}</td>
@@ -302,9 +304,9 @@ const CONFIG_TEXT: Record<string, string> = {
               }
             }
           } @else if (!error()) {
-            <div class="facts">
+            <div class="card facts">
               @for (i of [1, 2, 3, 4]; track i) {
-                <div class="card fact"><div class="skeleton" style="height: 56px"></div></div>
+                <div class="fact"><div class="skeleton" style="height: 52px"></div></div>
               }
             </div>
           }
@@ -315,23 +317,23 @@ const CONFIG_TEXT: Record<string, string> = {
     <ng-template #deploysTable let-list="list">
       <table class="grid">
         <thead>
-          <tr><th>Cuándo</th><th>Tipo</th><th>Release</th><th>Rama</th><th>Por</th><th class="r">Duración</th><th>Resultado</th></tr>
+          <tr><th>Resultado</th><th>Cuándo</th><th>Tipo</th><th>Release</th><th>Rama</th><th>Por</th><th class="r">Duración</th></tr>
         </thead>
         <tbody>
           @for (x of list; track x.at + x.release) {
             <tr [class.row-warn]="resultTone(x.result) === 'warn'" [class.row-bad]="resultTone(x.result) === 'bad'">
-              <td class="nowrap" [title]="when(x.at)">{{ ago(x.at) }}</td>
-              <td class="nowrap"><hangar-icon [name]="kindIcon(x.kind)" [size]="14" class="faint" /> {{ kindText[x.kind ?? 'deploy'] }}</td>
-              <td class="nowrap"><span class="mono">{{ rel(x.release).sha }}</span><span class="faint"> {{ rel(x.release).date }}</span></td>
-              <td class="desk">{{ x.branch ?? '—' }}</td>
-              <td class="nowrap"><span class="tag">{{ originText[x.origin] ?? x.origin }}</span><span class="muted"> {{ x.actor }}</span></td>
-              <td class="r num nowrap desk">{{ duration(x.duration_ms) }}</td>
               <td>
                 <span class="pill {{ resultTone(x.result) }}">{{ resultText[x.result] ?? x.result }}</span>
                 @if (x.message) {
                   <div class="msg">{{ x.message }}</div>
                 }
               </td>
+              <td class="nowrap" [title]="when(x.at)">{{ ago(x.at) }}</td>
+              <td class="nowrap"><hangar-icon [name]="kindIcon(x.kind)" [size]="14" class="faint" /> {{ kindText[x.kind ?? 'deploy'] }}</td>
+              <td class="nowrap"><span class="sha">{{ rel(x.release).sha }}</span><span class="faint"> {{ rel(x.release).date }}</span></td>
+              <td class="desk">{{ x.branch ?? '—' }}</td>
+              <td class="nowrap"><span class="tag">{{ originText[x.origin] ?? x.origin }}</span><span class="muted"> {{ x.actor }}</span></td>
+              <td class="r num nowrap desk">{{ duration(x.duration_ms) }}</td>
             </tr>
           } @empty {
             <tr><td colspan="7" class="empty">Sin deploys registrados.</td></tr>
@@ -341,96 +343,86 @@ const CONFIG_TEXT: Record<string, string> = {
     </ng-template>
   `,
   styles: `
-    .hero { display: flex; align-items: center; gap: 18px; padding: 20px 22px; }
-    .hero-text { display: grid; gap: 6px; min-width: 0; }
-    .title { display: flex; align-items: center; gap: 10px; }
-    .title .tag { font-size: 11.5px; }
-    .hero-sub { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
-    .hero-sub a { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-    .selectors { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-    .gap { margin-top: 16px; }
-    .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px; margin-top: 20px; align-items: start; }
-    .subnav { padding: 10px; display: grid; gap: 2px; position: sticky; top: 84px; }
-    .sub-group { font-size: 11.5px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; padding: 12px 12px 4px; }
-    .subnav a { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; color: var(--text-2); font-weight: 600; text-decoration: none; }
-    .subnav a hangar-icon { color: var(--muted); }
+    .head { padding: 20px 32px 16px; border-bottom: 1px solid var(--border); }
+    .head-row { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
+    .head-text { display: grid; gap: 6px; min-width: 0; flex: 1; }
+    .title { display: flex; align-items: center; gap: 10px; font-size: 24px; }
+    .head-sub { display: flex; align-items: center; gap: 14px; font-size: 13.5px; }
+    .head-sub a { display: inline-flex; align-items: center; gap: 4px; font-weight: 560; }
+    .selectors { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .gap { margin-bottom: 16px; }
+    .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+    .subnav { padding: 6px; display: grid; gap: 1px; position: sticky; top: 16px; }
+    .sub-group { font-size: 11px; font-weight: 650; color: var(--faint); text-transform: uppercase; letter-spacing: 0.07em; padding: 12px 10px 4px; }
+    .subnav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 560; text-decoration: none; border: 1px solid transparent; }
+    .subnav a hangar-icon { color: var(--faint); }
     .subnav a:hover { background: var(--surface-hover); }
-    .subnav a.active { background: var(--primary-soft); color: var(--accent-ink); }
-    .subnav a.active hangar-icon { color: var(--accent-ink); }
-    .subnav .count { margin-left: auto; }
+    .subnav a.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+    .subnav a.active hangar-icon { color: var(--accent); }
+    .subnav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--warn-dot); color: #15191d; font-weight: 700; }
     .content { min-width: 0; }
-    .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-    .fact { padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
-    .fact-main { font-size: 19px; font-weight: 720; letter-spacing: -0.01em; }
-    .fact-main.mono { font-size: 17px; }
-    .fact-main small { font-size: 12px; color: var(--muted); font-weight: 520; }
+    .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .fact { padding: 14px 16px; display: grid; gap: 4px; align-content: start; border-left: 1px solid var(--border); min-width: 0; }
+    .fact:first-child { border-left: 0; }
+    .facts .label { font-size: 11.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; }
+    .fact-main { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+    .fact-main.sha { font-size: 16px; }
+    .fact-main small { font-size: 12px; color: var(--muted); font-weight: 500; }
     .fact-sub { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
     .actions { margin-top: 16px; }
-    .act-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; padding: 16px 20px 20px; }
-    .act { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; align-items: center; justify-content: stretch; text-align: left; padding: 12px 14px; border-radius: 12px; height: 100%; width: 100%; white-space: normal; }
-    .act:hover:not(:disabled) { border-color: var(--primary); background: var(--surface); box-shadow: var(--shadow-md); }
-    .act-ic { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--accent-ink); }
-    .act-t { font-weight: 680; display: inline-flex; align-items: center; gap: 6px; }
-    .act-d { font-size: 12px; color: var(--muted); font-weight: 500; }
-    .act.act-danger .act-ic { background: var(--bad-bg); color: var(--bad); }
-    .act.act-danger .act-t { color: var(--bad); }
-    .act.act-danger:hover:not(:disabled) { border-color: var(--bad-dot); }
-    .count { font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--warn-dot); color: #fff; font-weight: 700; }
+    .act-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px; }
     .readonly { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
     .menu-wrap { position: relative; }
-    .menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; min-width: 230px; padding: 6px; display: grid; gap: 2px; box-shadow: var(--shadow-lg); }
+    .menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; min-width: 230px; padding: 6px; display: grid; gap: 2px; box-shadow: var(--shadow-lg); border-color: var(--border-strong); transform-origin: top; animation: unfold 0.16s var(--ease); }
     .menu-title { font-size: 12px; color: var(--muted); padding: 6px 8px; }
     .menu button { justify-content: space-between; }
     .lockinfo { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; }
-    .card-head a { font-weight: 650; font-size: 13px; }
-    tr.current td { background: color-mix(in srgb, var(--ok-bg) 45%, transparent); }
-    .msg { font-size: 12.5px; color: var(--warn); margin-top: 4px; }
+    .card-head a { font-weight: 600; font-size: 13px; }
+    tr.current td { background: var(--ok-bg); }
+    .msg { font-size: 12.5px; color: var(--warn); margin-top: 4px; max-width: 360px; }
     .row-bad .msg { color: var(--bad); }
     .hint { font-size: 12.5px; color: var(--muted); }
     p.hint { margin: 10px 2px 0; }
+    .dz-row { display: flex; align-items: center; gap: 20px; padding: 14px 16px; }
+    .dz-row > div { flex: 1; }
+    .dz-row p.hint { margin: 4px 0 0; max-width: 70ch; }
     .migs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .mig { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
+    .mig { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--border); }
     .mig:last-child { border-bottom: 0; }
     .mig .faint { margin-left: auto; font-size: 12px; }
-    .mig.pending { background: color-mix(in srgb, var(--warn-bg) 50%, transparent); }
-    .mig-act { padding: 12px 20px; }
+    .mig.pending { background: var(--warn-bg); }
+    .mig-act { padding: 12px 16px; }
     .ok-ic { color: var(--ok); }
     .empty.small { padding: 20px; }
     .config dl { display: grid; grid-template-columns: 220px 1fr; margin: 0; }
-    .config dt, .config dd { padding: 11px 20px; border-bottom: 1px solid var(--border); margin: 0; }
-    .config dt { color: var(--muted); font-weight: 600; }
+    .config dt, .config dd { padding: 9px 16px; border-bottom: 1px solid var(--border); margin: 0; }
+    .config dt { color: var(--muted); }
     .config dt:nth-last-child(2), .config dd:last-child { border-bottom: 0; }
-    @media (max-width: 1250px) { .facts { grid-template-columns: 1fr 1fr; } .layout { grid-template-columns: 1fr; } .subnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .sub-group { display: none; } }
+    @media (max-width: 1250px) { .facts { grid-template-columns: 1fr 1fr; } .fact:nth-child(3) { border-left: 0; } .fact:nth-child(n + 3) { border-top: 1px solid var(--border); } .layout { grid-template-columns: 1fr; } .subnav { position: static; display: flex; flex-wrap: wrap; } .sub-group { display: none; } }
     @media (max-width: 760px) {
-      .topbar { display: none; }
-      .hero { flex-wrap: wrap; gap: 12px 14px; padding: 16px; }
-      .hero .thumb.lg { width: 46px; height: 46px; font-size: 20px; }
-      .hero-text { flex: 1; }
-      .title { font-size: 19px; flex-wrap: wrap; gap: 6px; }
-      .hero-sub { flex-wrap: wrap; gap: 6px 8px; font-size: 13px; }
-      .hero-sub .faint { display: none; }
-      .selectors { flex-basis: 100%; margin: 0; justify-content: flex-start; flex-direction: column; gap: 8px; }
-      .layout { gap: 12px; margin-top: 12px; }
-      .subnav { position: sticky; top: 56px; z-index: 5; display: flex; overflow-x: auto; scrollbar-width: none; padding: 6px; gap: 4px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); }
+      .head { padding: 14px 14px 12px; }
+      .head .crumbs { display: none; }
+      .title { font-size: 20px; flex-wrap: wrap; gap: 6px; }
+      .head-sub { flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+      .head-sub .faint { display: none; }
+      .selectors { flex-basis: 100%; justify-content: flex-start; flex-direction: column; gap: 8px; }
+      .layout { gap: 12px; }
+      .subnav { position: sticky; top: 52px; z-index: 5; display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px; gap: 2px; background: var(--surface); }
       .subnav::-webkit-scrollbar { display: none; }
       .subnav a { flex: none; padding: 8px 12px; gap: 8px; font-size: 13.5px; }
       .subnav a:not(.active) hangar-icon { display: none; }
-      .facts { gap: 10px; }
-      .fact { padding: 12px 14px; }
+      .fact { padding: 10px 12px; }
       .fact-main { font-size: 16px; }
-      .fact-main.mono { font-size: 15px; }
       .actions { margin-top: 12px; }
-      .actions .card-head .hint { display: none; }
-      .act-grid { grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
-      .act { grid-template-columns: 1fr; justify-items: start; row-gap: 6px; padding: 12px; }
-      .act-ic { grid-row: auto; width: 36px; height: 36px; }
-      .act-d { display: none; }
+      .act-row { display: grid; grid-template-columns: 1fr 1fr; padding: 12px; }
+      .act-row > *, .act-row .menu-wrap button { width: 100%; }
       .menu { left: auto; right: 0; min-width: 210px; }
+      .dz-row { flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 14px; }
       .migs { grid-template-columns: 1fr; }
-      .mig { padding: 10px 16px; flex-wrap: wrap; }
+      .mig { padding: 10px 14px; flex-wrap: wrap; }
       .config dl { grid-template-columns: 1fr; }
-      .config dt { padding: 10px 16px 0; border-bottom: 0; font-size: 12.5px; }
-      .config dd { padding: 2px 16px 10px; overflow-wrap: anywhere; }
+      .config dt { padding: 10px 14px 0; border-bottom: 0; font-size: 12.5px; }
+      .config dd { padding: 2px 14px 10px; overflow-wrap: anywhere; }
     }
   `,
 })
@@ -454,6 +446,8 @@ export class AppDetailPage {
   protected readonly error = signal('');
   protected readonly busy = signal<string | null>(null);
   protected readonly menuOpen = signal(false);
+  /** Comando de la acción bajo el puntero o con el foco: se muestra en la costura del panel. */
+  protected readonly cmd = signal('');
   private readonly reloadKey = signal(0);
 
   protected readonly envs = computed(() =>
@@ -590,7 +584,12 @@ export class AppDetailPage {
     void this.router.navigate([], { queryParams: env ? { env, tab: null } : { env: null }, queryParamsHandling: 'merge' });
   }
 
-  private ref(): string {
+  protected promoteBase(): string {
+    const comp = this.component();
+    return `${this.app()}${comp ? `/${comp}` : ''}`;
+  }
+
+  protected ref(): string {
     return this.detail()?.ref ?? '';
   }
 

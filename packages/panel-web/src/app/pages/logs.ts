@@ -32,15 +32,15 @@ const MAX_LINES = 2000;
     .search { width: 260px; }
     .spacer { flex: 1; }
     .live { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
-    .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #b4bac4; }
+    .live::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--idle-dot); box-sizing: border-box; }
     .live.on { color: var(--ok); }
-    .live.on::before { background: #22a35d; box-shadow: 0 0 0 3px rgba(34, 163, 93, 0.18); }
+    .live.on::before { background: var(--ok-dot); border-color: var(--ok-dot); }
     .term { background: var(--term-bg); color: var(--term-text); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; height: 520px; overflow: auto; font: 12.5px/1.6 var(--mono); }
     .ln { white-space: pre-wrap; word-break: break-all; }
     .ln { padding: 0 2px; border-radius: 3px; }
     .ln:hover { background: rgba(255, 255, 255, 0.04); }
     .ln.err { color: #ff8a80; }
-    .ts { color: #6f7b94; }
+    .ts { color: #8a94a3; }
     .foot { font-size: 12px; margin: 8px 0 0; }
     @media (max-width: 760px) {
       .bar { flex-wrap: wrap; gap: 8px; }

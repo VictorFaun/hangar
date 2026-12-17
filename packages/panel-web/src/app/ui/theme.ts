@@ -3,7 +3,7 @@ import { Injectable, signal } from '@angular/core';
 type Theme = 'light' | 'dark';
 const KEY = 'hangar-theme';
 
-/** Tema claro u oscuro: el del sistema, o el que eligió la persona (se guarda en el navegador). */
+/** Tema oscuro (por defecto) o claro, el que eligió la persona (se guarda en el navegador). */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   readonly theme = signal<Theme>(this.initial());
@@ -30,7 +30,8 @@ export class ThemeService {
     } catch {
       /* ignorado */
     }
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    // Consola grafito: el oscuro es el tema base (D-087); el claro queda a un clic y se recuerda.
+    return 'dark';
   }
 
   private apply(t: Theme): void {

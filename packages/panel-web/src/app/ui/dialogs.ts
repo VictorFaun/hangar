@@ -81,22 +81,22 @@ export class Dialogs {
   `,
   styles: `
     .overlay { position: fixed; inset: 0; z-index: 50; background: var(--overlay); display: grid; place-items: center; padding: 20px; animation: fade 0.12s ease-out; }
-    .dialog { width: 440px; max-width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 22px; display: grid; gap: 16px; animation: pop 0.16s ease-out; }
+    .dialog { width: 460px; max-width: 100%; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 20px; display: grid; gap: 16px; transform-origin: center top; animation: unfold 0.18s var(--ease); }
     .head { display: flex; gap: 14px; align-items: flex-start; }
     .head p { margin: 4px 0 0; color: var(--muted); }
-    .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--idle-bg); color: var(--text-2); }
-    .ic.danger { background: var(--bad-bg); color: var(--bad); }
-    .cmd { display: block; font: 12px/1.5 var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; color: var(--text-2); overflow-wrap: anywhere; }
+    .head h2 { font-size: 16px; }
+    .ic { width: 34px; height: 34px; border-radius: var(--radius-sm); display: grid; place-items: center; flex: none; border: 1px solid var(--border-strong); color: var(--text-2); }
+    .ic.danger { border-color: color-mix(in srgb, var(--bad-dot) 50%, transparent); background: var(--bad-bg); color: var(--bad); }
+    .cmd { display: block; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; color: var(--text-2); overflow-wrap: anywhere; }
+    .cmd::before { content: '$ '; color: var(--faint); }
     .code { font: 600 24px/1 var(--mono); letter-spacing: 0.45em; text-align: center; padding: 12px; }
     .hint { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
     .field span { font-weight: 500; color: var(--muted); }
     .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-    @keyframes fade { from { opacity: 0; } }
-    @keyframes pop { from { transform: scale(0.97); opacity: 0; } }
     /* Celular: hoja que sube desde abajo, con botones grandes (D-086). */
     @media (max-width: 760px) {
       .overlay { place-items: end stretch; padding: 0; }
-      .dialog { width: 100%; border-radius: 20px 20px 0 0; border-bottom: 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom)); animation: sheet 0.24s var(--ease); }
+      .dialog { width: 100%; border-radius: 12px 12px 0 0; border-bottom: 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom)); animation: sheet 0.24s var(--ease); }
       .actions { display: grid; grid-template-columns: 1fr 1fr; }
       .actions button { min-height: 46px; }
       @keyframes sheet { from { transform: translateY(100%); } }

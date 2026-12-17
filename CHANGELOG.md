@@ -25,8 +25,12 @@ muestra las secciones entre la versión activa y la nueva.
 - Pruebas de seguridad del panel. Todo intento rechazado queda en Accesos (con filtro Rechazos). Hay
   una segunda barrera de red en panel-api: solo responde a Tailscale y al propio servidor. La sesión,
   CSRF y el rol se revisan antes de leer el cuerpo, y un campo de más o de otro tipo se rechaza.
-- Panel con color principal naranjo, fondo decorativo y animaciones suaves (respeta "reducir
-  movimiento").
+- Rediseño del panel, "consola grafito": tema oscuro por defecto (el claro sigue disponible), Inicio
+  con el estado como titular, franja del servidor, incidentes con sus acciones y una matriz app ×
+  entorno. El estado se lee por la forma (círculo, triángulo, rombo, círculo vacío) además del
+  color, cada panel de acciones muestra el comando `hangar` exacto, "Reiniciar base" va aparte en
+  una zona peligrosa y hay atajos de teclado (`/` busca; `g` y luego `i`, `a`, `b` o `u` navega).
+  Sin fondos decorativos ni animaciones permanentes.
 - `hangar new --type project` y el asistente del panel crean proyectos web + API de una vez
   (`--web-repo`, `--routing same-domain`, `--env prod=tienda.cl,api.tienda.cl:main`).
 - Panel para celular: barra de navegación inferior, tablas como tarjetas, confirmaciones como hoja

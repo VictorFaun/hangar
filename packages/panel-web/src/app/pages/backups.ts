@@ -120,12 +120,11 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
       .filters { flex-direction: column; }
     }
     .r { text-align: right; }
-    .k-weekly { background: #e7edff; color: #2a46a8; }
-    .k-snapshot { background: #fff3dd; color: #8a5a00; }
-    .k-env { background: #f1e9ff; color: #6b3fb8; }
+    .k-weekly, .k-snapshot, .k-env { font-family: var(--sans); }
+    .k-snapshot { color: var(--data); border-color: color-mix(in srgb, var(--data) 45%, var(--border-strong)); }
     p.hint { margin: 10px 2px 0; font-size: 12.5px; }
-    a.btn.sm { padding: 5px 11px; font-size: 13px; border-radius: 8px; gap: 6px; text-decoration: none; }
-    a.btn.sm:hover { background: var(--surface-hover); border-color: var(--primary); color: var(--primary); }
+    a.btn.sm { padding: 4px 10px; font-size: 13px; border-radius: var(--radius-sm); gap: 6px; text-decoration: none; }
+    a.btn.sm:hover { background: var(--surface-hover); border-color: color-mix(in srgb, var(--text) 22%, var(--border-strong)); color: var(--text); }
   `,
 })
 export class BackupsPage implements OnInit {

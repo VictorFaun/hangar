@@ -83,11 +83,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
     .cols:has(> .card:only-child) { grid-template-columns: 1fr; }
     .card-head h2 { margin-bottom: 2px; }
-    tr.marked td { background: color-mix(in srgb, var(--primary) 10%, transparent); }
-    tr.marked td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
-    tr.marked { animation: mark 1.6s var(--ease) 2; }
-    @keyframes mark { 50% { filter: brightness(1.08); } }
-    @media (prefers-reduced-motion: reduce) { tr.marked { animation: none; } }
+    tr.marked td { background: var(--primary-soft); border-top: 1px solid var(--primary); border-bottom: 1px solid var(--primary); }
     .clone-body { padding: 16px 20px 20px; display: grid; gap: 14px; }
     .clone-body p { margin: 0; font-size: 13px; }
     .flow { display: flex; align-items: center; gap: 8px; color: var(--faint); }

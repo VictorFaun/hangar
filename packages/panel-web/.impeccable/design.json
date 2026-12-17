@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T06:50:26.730Z",
+  "title": "Design System: Hangar · panel",
+  "extensions": {
+    "colorMeta": {
+      "action-blue": {
+        "role": "primary",
+        "displayName": "Azul de acción"
+      },
+      "graphite-ground": {
+        "role": "neutral",
+        "displayName": "Suelo grafito"
+      },
+      "graphite-panel": {
+        "role": "neutral",
+        "displayName": "Panel grafito"
+      },
+      "data-violet": {
+        "role": "tertiary",
+        "displayName": "Violeta de datos"
+      },
+      "state-ok": {
+        "role": "state",
+        "displayName": "Funciona"
+      },
+      "state-warn": {
+        "role": "state",
+        "displayName": "Advierte"
+      },
+      "state-bad": {
+        "role": "state",
+        "displayName": "Cae o destruye"
+      },
+      "state-idle": {
+        "role": "state",
+        "displayName": "En pausa"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Titular",
+        "purpose": "Titular de estado de Inicio y nombre de la app."
+      },
+      "panel-label": {
+        "displayName": "Etiqueta de panel",
+        "purpose": "Título de panel y de columna."
+      },
+      "code": {
+        "displayName": "Código",
+        "purpose": "Comandos, refs, releases y versiones."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 18px 44px rgba(0, 0, 0, 0.55)",
+        "purpose": "Menús, diálogos y avisos que flotan."
+      }
+    ],
+    "motion": [
+      {
+        "name": "unfold",
+        "value": "scaleY(0.96) → 1, 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Un panel que se abre crece en un solo eje."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "760px"
+      },
+      {
+        "name": "compact",
+        "value": "1250px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Acción secundaria.",
+      "html": "<button class=\"ds-btn\">Reiniciar</button>",
+      "css": ".ds-btn{font:600 14px system-ui,sans-serif;background:#1b2027;color:#e4e8ec;border:1px solid #353d48;border-radius:6px;padding:7px 13px;cursor:pointer}.ds-btn:hover{background:#1f252d}.ds-btn:focus-visible{outline:2px solid #6aa8ff;outline-offset:2px}.ds-btn:active{transform:scale(.98)}"
+    },
+    {
+      "name": "Botón principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "La acción principal del panel.",
+      "html": "<button class=\"ds-btn-primary\">Ver deploys</button>",
+      "css": ".ds-btn-primary{font:600 14px system-ui,sans-serif;background:#4d8ff0;color:#fff;border:1px solid #4d8ff0;border-radius:6px;padding:7px 13px;cursor:pointer}.ds-btn-primary:hover{background:#66a0f5}.ds-btn-primary:focus-visible{outline:2px solid #6aa8ff;outline-offset:2px}.ds-btn-primary:active{transform:scale(.98)}"
+    },
+    {
+      "name": "Destructivo",
+      "kind": "button",
+      "refersTo": "button-danger-ghost",
+      "description": "Acción destructiva aislada.",
+      "html": "<button class=\"ds-btn-danger\">Reiniciar base</button>",
+      "css": ".ds-btn-danger{font:600 14px system-ui,sans-serif;background:transparent;color:#ff8a80;border:1px dashed rgba(255,107,98,.5);border-radius:6px;padding:7px 13px;cursor:pointer}.ds-btn-danger:hover,.ds-btn-danger:focus-visible{border-style:solid;border-color:#ff6b62;background:rgba(255,107,98,.12)}.ds-btn-danger:active{transform:scale(.98)}"
+    },
+    {
+      "name": "Costura de comando",
+      "kind": "custom",
+      "refersTo": "command-seam",
+      "description": "Comando hangar al pie del panel.",
+      "html": "<div class=\"ds-cmd\"><b>hangar restart api-tienda@qa</b></div>",
+      "css": ".ds-cmd{font:12.5px/1.5 ui-monospace,Consolas,monospace;background:#1b2027;color:#959eaa;border-top:1px solid #262c35;padding:9px 16px}.ds-cmd::before{content:\"$ \";color:#838c98}.ds-cmd b{color:#c3cad2;font-weight:500}"
+    },
+    {
+      "name": "Glifos de estado",
+      "kind": "chip",
+      "description": "Estado por forma y color.",
+      "html": "<span class=\"ds-s ok\">online</span> <span class=\"ds-s warn\">revertido</span> <span class=\"ds-s bad\">error</span> <span class=\"ds-s\">en pausa</span>",
+      "css": ".ds-s{display:inline-flex;align-items:center;gap:7px;font:560 13px system-ui,sans-serif;color:#a3acb7;margin-right:12px}.ds-s::before{content:\"\";width:9px;height:9px;border-radius:50%;border:1.5px solid #7c8592;box-sizing:border-box}.ds-s.ok{color:#c3cad2}.ds-s.ok::before{background:#5fd38a;border-color:#5fd38a}.ds-s.warn{color:#f0c35c}.ds-s.warn::before{width:11px;height:10px;border:0;border-radius:0;background:#e8b64c;clip-path:polygon(50% 0,100% 100%,0 100%)}.ds-s.bad{color:#ff8a80}.ds-s.bad::before{width:8px;height:8px;border:0;border-radius:1px;background:#ff6b62;transform:rotate(45deg)}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Panel con título en mayúsculas pequeñas.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-head\">ENTORNOS</div><div class=\"ds-body\">…</div></div>",
+      "css": ".ds-panel{background:#161a1f;border:1px solid #262c35;border-radius:8px;color:#e4e8ec;font:14px system-ui,sans-serif}.ds-head{padding:12px 16px;border-bottom:1px solid #262c35;font-size:11.5px;font-weight:650;letter-spacing:.07em;color:#c3cad2}.ds-body{padding:12px 16px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Consola grafito",
+    "keyCharacteristics": [
+      "Estado primero",
+      "Costuras de 1px en vez de sombras",
+      "Acentos solo de estado",
+      "Comando hangar visible"
+    ],
+    "rules": [
+      {
+        "name": "The State-Only Accent Rule",
+        "section": "colors",
+        "body": "Verde, ámbar, rojo y gris significan solo estado: funciona, advierte, cae o destruye, en pausa. Ningún adorno los usa."
+      },
+      {
+        "name": "The Data Violet Rule",
+        "section": "colors",
+        "body": "El violeta marca cifras de datos: porcentajes del servidor, ids de release y commits."
+      },
+      {
+        "name": "The Quiet Success Rule",
+        "section": "colors",
+        "body": "Lo que funciona no grita: el texto de un estado correcto va en tinta neutra y solo el glifo es verde, para que lo que falla resalte."
+      }
+    ],
+    "dos": [
+      "Do mostrar el comando hangar de cada acción antes de correrla.",
+      "Do separar las acciones destructivas con espacio y contorno.",
+      "Do poner el estado primero: titular, incidentes, matriz."
+    ],
+    "donts": [
+      "Don't usar degradados, manchas, patrones de fondo ni animaciones permanentes.",
+      "Don't usar el azul de acción para decorar ni los colores de estado fuera de su significado.",
+      "Don't poner una barra de color en un lado de una caja: usa tinte, borde completo o glifo.",
+      "Don't animar la entrada de cada página; el único movimiento propio es un panel que se abre en un solo eje."
+    ]
+  }
+}

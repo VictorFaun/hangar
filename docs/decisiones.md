@@ -638,3 +638,18 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - En el celular se ve todo y se hacen las acciones del nivel 2 (reiniciar, pausar, reanudar, volver a una release, promover, migrar, backup y reiniciar una base no protegida). La administración del nivel 3 (nueva app, editar el registro, variables, entornos, restaurar y copiar bases) muestra un aviso de que se hace desde un computador.
   - El límite es solo de interfaz (servicio `Viewport` y las clases `desk`/`phone`). panel-api sigue exigiendo rol, CSRF y código TOTP igual que antes.
 - Alternativas descartadas: dejar todo el panel igual en el celular (editar YAML o escribir nombres para confirmar en un teclado táctil invita a errores en las acciones más delicadas), bloquear el nivel 3 en panel-api según el dispositivo (el tamaño de pantalla no es un dato confiable ni una barrera de seguridad) y una app nativa (otra base de código para lo mismo).
+
+## D-087 – Rediseño del panel: consola grafito
+- Fecha: 2026-12-17
+- Hito: P5
+- Contexto: una crítica de diseño del panel (Impeccable, 25/40) encontró 13 problemas: movimiento decorativo permanente, un hero de marketing que repetía datos, contraste bajo del texto tenue, el naranjo de marca parecido al ámbar de advertencia, estados que se distinguían solo por color, sin atajos de teclado, barras de color a un lado de las cajas, columnas que desaparecían bajo 1250 px, "Reiniciar base" igual a las demás acciones y el resultado del deploy al final en el celular. El usuario pidió un rediseño completo y eligió la dirección "Consola grafito" entre tres propuestas.
+- Decisión:
+  - Mundo visual: fondo grafito, paneles separados por costuras de 1px sin sombras, colores de acento solo para estado (verde, ámbar, rojo, gris), violeta para cifras de datos y azul reservado a la acción principal, la selección y el foco. Sans del sistema con cifras tabulares; monoespaciada solo para comandos, refs y releases. Sin fuentes externas (CSP).
+  - Tema oscuro por defecto; el claro queda a un clic y se recuerda. El oscuro es el tema base del mundo elegido y el uso típico en incidentes es de noche en el celular.
+  - El estado se codifica por forma además de color: círculo lleno funciona, triángulo advierte, rombo cae o falla, círculo vacío en pausa. Hay leyenda bajo la matriz.
+  - Inicio: titular de estado como h1, franja del servidor, panel "Necesita atención" (también para procesos caídos, no solo deploys fallidos) y matriz app × entorno. Apps conserva la lista completa con release, CPU y memoria hasta 1000 px.
+  - Detalle de app: ficha en una franja, acciones como botones estándar con la costura de comando al pie (muestra el comando de la acción bajo el puntero o con el foco) y "Reiniciar base" en una zona peligrosa aparte, en contorno discontinuo. En el historial de deploys el resultado es la primera columna.
+  - Atajos de teclado: `/` busca; `g` y luego `i`, `a`, `b` o `u` navega. No actúan dentro de campos ni con un diálogo abierto.
+  - Movimiento: solo un panel que se abre en un eje (menús y diálogos) y la hoja del celular. Se quitan las manchas, el brillo, el avión, la barra animada y la entrada en cascada de cada página.
+  - `DESIGN.md` y `PRODUCT.md` en `packages/panel-web/` describen el sistema y el producto para futuros cambios de diseño.
+- Alternativas descartadas: "Señalética de seguridad" (la asignada por el sorteo de direcciones; el usuario prefirió la consola), "Mapa de metro" (la metáfora más usada para salud de servicios y se satura con muchas apps), el panel estándar con tarjetas blancas, y pulir el diseño naranjo (no resolvía los problemas de fondo).

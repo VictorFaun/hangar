@@ -46,7 +46,7 @@ export class Toasts {
   `,
   styles: `
     .stack { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: grid; gap: 10px; width: 360px; }
-    .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 10px 11px 12px; box-shadow: var(--shadow-lg); animation: in 0.18s ease-out; }
+    .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 11px 10px 11px 12px; box-shadow: var(--shadow-lg); animation: in 0.18s ease-out; }
     .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; }
     .ok .ic { background: var(--ok-bg); color: var(--ok); }
     .bad .ic { background: var(--bad-bg); color: var(--bad); }

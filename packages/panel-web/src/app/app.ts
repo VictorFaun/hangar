@@ -15,66 +15,70 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, DialogHost, ToastHost],
   template: `
     @if (session.me(); as me) {
+      <!-- Celular: barra superior con marca, búsqueda y cuenta (D-086). -->
       <header class="appbar">
-        <a class="brand" routerLink="/">
-          <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74" /><stop offset="1" stop-color="#ea580c" /></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#hg)" /><path d="M6 21 16 9l10 12h-4l-6-7-6 7z" fill="#fff" /><rect x="9" y="22.5" width="14" height="2.5" rx="1" fill="#fff" opacity=".75" /></svg>
+        <a class="brand" routerLink="/" aria-label="Hangar, inicio">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2.5 20.5V10L12 4l9.5 6v10.5" /><path d="M6.5 20.5v-7h11v7M6.5 17h11" /></svg>
           <span>Hangar</span>
         </a>
-        <form class="search" [class.open]="searchOpen()" role="search" (submit)="search($event, q.value)">
-          <hangar-icon name="search" [size]="17" />
-          <input #q type="search" placeholder="Buscar apps o dominios" aria-label="Buscar apps o dominios" (blur)="searchOpen.set(false)" />
-        </form>
         <span class="grow"></span>
-        <button class="ghost icon-btn m-only" aria-label="Buscar" (click)="openSearch(q)"><hangar-icon name="search" [size]="20" /></button>
-        <div class="server" [title]="sys() ? sys()!.versions.os : ''">
-          <span class="dot live" [class.ok]="!!sys()"></span>
-          <strong>{{ sys()?.hostname ?? 'servidor' }}</strong>
-          <span class="faint">{{ sys() ? 'hangar ' + sys()!.versions.hangar : 'conectando…' }}</span>
-        </div>
-        <button class="ghost icon-btn d-only" (click)="theme.toggle()" [title]="theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro'" [attr.aria-label]="theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro'">
-          <hangar-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" [size]="19" />
-        </button>
-        <button class="avatar m-only" (click)="more.set(true)" aria-label="Tu cuenta y más opciones">{{ me.username.slice(0, 1).toUpperCase() }}</button>
-        <div class="who d-only">
-          <div class="avatar">{{ me.username.slice(0, 1).toUpperCase() }}</div>
-          <div class="who-text">
-            <strong>{{ me.username }}</strong>
-            <span>{{ roleText[me.role] }}</span>
-          </div>
-          <button class="ghost icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión" (click)="logout()"><hangar-icon name="logout" [size]="18" /></button>
-        </div>
+        <button class="ghost icon-btn" aria-label="Buscar" (click)="openSearch()"><hangar-icon name="search" [size]="20" /></button>
+        <button class="avatar" (click)="more.set(true)" aria-label="Tu cuenta y más opciones">{{ me.username.slice(0, 1).toUpperCase() }}</button>
       </header>
+
       <div class="shell">
-        <aside class="side">
+        <aside class="rail" aria-label="Navegación">
+          <a class="brand" routerLink="/" aria-label="Hangar, inicio">
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2.5 20.5V10L12 4l9.5 6v10.5" /><path d="M6.5 20.5v-7h11v7M6.5 17h11" /></svg>
+            <span>Hangar</span>
+          </a>
+          <form class="search" [class.open]="searchOpen()" role="search" (submit)="search($event, q.value)">
+            <hangar-icon name="search" [size]="15" />
+            <input #q type="search" placeholder="Buscar" aria-label="Buscar apps o dominios" aria-keyshortcuts="/" (blur)="searchOpen.set(false)" (keydown.escape)="q.blur()" />
+            <kbd aria-hidden="true">/</kbd>
+          </form>
           <nav>
-            <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><hangar-icon name="home" [size]="20" />Inicio</a>
-            <a routerLink="/apps" routerLinkActive="active"><hangar-icon name="grid" [size]="20" />Apps</a>
-            <a routerLink="/backups" routerLinkActive="active"><hangar-icon name="db" [size]="20" />Backups</a>
-            <a routerLink="/auditoria" routerLinkActive="active"><hangar-icon name="audit" [size]="20" />Auditoría</a>
+            <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" aria-keyshortcuts="g i"><hangar-icon name="home" [size]="17" />Inicio</a>
+            <a routerLink="/apps" routerLinkActive="active" aria-keyshortcuts="g a"><hangar-icon name="grid" [size]="17" />Apps</a>
+            <a routerLink="/backups" routerLinkActive="active" aria-keyshortcuts="g b"><hangar-icon name="db" [size]="17" />Backups</a>
+            <a routerLink="/auditoria" routerLinkActive="active" aria-keyshortcuts="g u"><hangar-icon name="audit" [size]="17" />Auditoría</a>
             @if (session.can('admin')) {
-              <a routerLink="/accesos" routerLinkActive="active"><hangar-icon name="users" [size]="20" />Accesos</a>
+              <a routerLink="/accesos" routerLinkActive="active"><hangar-icon name="users" [size]="17" />Accesos</a>
             }
           </nav>
           @if (session.can('admin')) {
-            <a class="new" routerLink="/nueva-app"><hangar-icon name="plus" [size]="18" />Nueva app</a>
+            <a class="new" routerLink="/nueva-app"><hangar-icon name="plus" [size]="16" />Nueva app</a>
           }
-          <div class="side-foot">
-            <hangar-icon name="shield" [size]="15" />
-            <span>Solo en tu red de Tailscale. Cada acción queda en la auditoría.</span>
+          <div class="rail-foot">
+            <div class="server" [title]="sys() ? sys()!.versions.os : ''">
+              <span class="pill" [class.ok]="!!sys()">{{ sys()?.hostname ?? 'conectando…' }}</span>
+              <span class="mono faint">{{ sys() ? 'v' + sys()!.versions.hangar : '' }}</span>
+            </div>
+            <div class="who">
+              <div class="avatar">{{ me.username.slice(0, 1).toUpperCase() }}</div>
+              <div class="who-text">
+                <strong>{{ me.username }}</strong>
+                <span>{{ roleText[me.role] }}</span>
+              </div>
+              <button class="ghost icon-btn" (click)="theme.toggle()" [title]="theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro'" [attr.aria-label]="theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro'">
+                <hangar-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" [size]="16" />
+              </button>
+              <button class="ghost icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión" (click)="logout()"><hangar-icon name="logout" [size]="16" /></button>
+            </div>
+            <p class="keys" title="g y luego i, a, b o u: Inicio, Apps, Backups, Auditoría"><kbd>/</kbd> buscar · <kbd>g</kbd> <kbd>a</kbd> ir a apps</p>
           </div>
         </aside>
         <main>
-          <div class="backdrop" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><svg class="arcs" viewBox="0 0 640 360" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M40 360a280 280 0 0 1 560 0" /><path d="M90 360a230 230 0 0 1 460 0" /><path d="M140 360a180 180 0 0 1 360 0" /><path d="M190 360a130 130 0 0 1 260 0" /><path d="M240 360a80 80 0 0 1 160 0" /><path d="M320 80v280M180 140l140 220M460 140 320 360" stroke-dasharray="3 7" /></svg></div>
           <router-outlet />
         </main>
       </div>
 
       <!-- Celular: barra de navegación inferior y hoja "Más" (D-086). -->
       <nav class="tabbar" aria-label="Secciones">
-        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><hangar-icon name="home" [size]="22" /><span>Inicio</span></a>
-        <a routerLink="/apps" routerLinkActive="active"><hangar-icon name="grid" [size]="22" /><span>Apps</span></a>
-        <a routerLink="/backups" routerLinkActive="active"><hangar-icon name="db" [size]="22" /><span>Backups</span></a>
-        <button type="button" [class.active]="more() || inMore()" (click)="more.set(true)"><hangar-icon name="menu" [size]="22" /><span>Más</span></button>
+        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><hangar-icon name="home" [size]="21" /><span>Inicio</span></a>
+        <a routerLink="/apps" routerLinkActive="active"><hangar-icon name="grid" [size]="21" /><span>Apps</span></a>
+        <a routerLink="/backups" routerLinkActive="active"><hangar-icon name="db" [size]="21" /><span>Backups</span></a>
+        <button type="button" [class.active]="more() || inMore()" (click)="more.set(true)"><hangar-icon name="menu" [size]="21" /><span>Más</span></button>
       </nav>
       @if (more()) {
         <div class="sheet-back" (click)="more.set(false)">
@@ -87,7 +91,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
                 <span>{{ roleText[me.role] }}</span>
               </div>
               <span class="grow"></span>
-              <span class="srv"><span class="dot live" [class.ok]="!!sys()"></span>{{ sys()?.hostname ?? 'servidor' }}</span>
+              <span class="pill" [class.ok]="!!sys()">{{ sys()?.hostname ?? 'servidor' }}</span>
             </div>
             <a class="item" routerLink="/auditoria" (click)="more.set(false)"><hangar-icon name="audit" [size]="20" />Auditoría</a>
             @if (session.can('admin')) {
@@ -105,75 +109,65 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
     <hangar-dialogs />
     <hangar-toasts />
   `,
+  host: { '(document:keydown)': 'onKey($event)' },
   styles: `
-    .appbar { position: sticky; top: 0; z-index: 30; height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 20px 0 22px; background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--border); }
-    .appbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--primary-2) 30%, #fbbf24 60%, transparent); opacity: 0.55; background-size: 200% 100%; animation: sweep 9s linear infinite; }
-    @keyframes sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-    .brand svg { transition: transform 0.4s var(--ease); }
-    .brand:hover svg { transform: rotate(-8deg) scale(1.06); }
-    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 760; font-size: 18px; letter-spacing: -0.02em; text-decoration: none; width: 222px; }
+    .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(to right, var(--rail) 231px, var(--border) 231px 232px, transparent 232px); }
+    .rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px; background: var(--rail); border-right: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px; color: var(--text); font-weight: 650; font-size: 16px; letter-spacing: -0.01em; text-decoration: none; }
     .brand:hover { text-decoration: none; }
-    .search { display: flex; align-items: center; gap: 8px; width: min(420px, 34vw); padding: 0 14px; height: 40px; border-radius: 10px; background: var(--bg); border: 1px solid transparent; color: var(--muted); }
-    .search:focus-within { border-color: var(--focus); background: var(--surface); }
-    .search input { border: 0; background: transparent; box-shadow: none; padding: 0; flex: 1; height: 100%; }
-    .search input:focus { box-shadow: none; }
-    .grow { flex: 1; }
-    .server { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; background: var(--bg); font-size: 13px; }
-    .server .dot.ok { background: var(--ok-dot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok-dot) 22%, transparent); }
-    .icon-btn { padding: 8px; color: var(--muted); border-radius: 10px; }
-    .icon-btn:hover { color: var(--text); }
-    .who { display: flex; align-items: center; gap: 10px; padding-left: 14px; margin-left: 2px; border-left: 1px solid var(--border); }
-    .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--primary-soft); color: var(--accent-ink); display: grid; place-items: center; font-weight: 760; font-size: 15px; }
-    .who-text { display: grid; line-height: 1.25; }
-    .who-text strong { font-weight: 650; font-size: 13.5px; }
-    .who-text span { font-size: 12px; color: var(--muted); }
-    .shell { display: grid; grid-template-columns: 244px 1fr; min-height: calc(100vh - 64px); background: linear-gradient(to right, var(--surface) 243px, var(--border) 243px, var(--border) 244px, transparent 244px); }
-    .side { position: sticky; top: 64px; height: calc(100vh - 64px); display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; background: var(--surface); border-right: 1px solid var(--border); }
-    nav { display: grid; gap: 4px; }
-    nav a { position: relative; display: flex; align-items: center; gap: 14px; color: var(--text-2); padding: 11px 14px; border-radius: 10px; font-weight: 600; font-size: 14.5px; text-decoration: none; transition: background 0.2s, color 0.2s, padding 0.25s var(--ease); }
-    nav a::before { content: ''; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 4px; border-radius: 0 4px 4px 0; background: var(--primary); transform: scaleY(0); transition: transform 0.3s var(--ease); }
-    nav a.active::before { transform: scaleY(1); }
-    nav a:hover { padding-left: 17px; }
-    nav a hangar-icon { color: var(--muted); }
+    .search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--faint); }
+    .search:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--primary-soft-2); }
+    .search input { border: 0; background: transparent; padding: 0; flex: 1; height: 100%; font-size: 13px; box-shadow: none !important; }
+    .search kbd { flex: none; }
+    .search:focus-within kbd { display: none; }
+    nav { display: grid; gap: 1px; }
+    nav a { display: flex; align-items: center; gap: 11px; padding: 7px 10px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 560; text-decoration: none; border: 1px solid transparent; }
+    nav a hangar-icon { color: var(--faint); }
     nav a:hover { background: var(--surface-hover); text-decoration: none; }
-    nav a.active { background: var(--primary-soft); color: var(--accent-ink); }
-    nav a.active hangar-icon { color: var(--accent-ink); }
-    .new { box-shadow: 0 8px 20px -8px var(--glow); background: linear-gradient(135deg, var(--primary-2), var(--primary)) !important; transition: transform 0.2s var(--ease), box-shadow 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 2px 0; padding: 10px 14px; border-radius: 10px; background: var(--primary); color: var(--primary-ink); font-weight: 650; text-decoration: none; }
-    .new:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -8px var(--glow); text-decoration: none; }
-    .side-foot { margin-top: auto; display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--muted); padding: 12px; border-radius: 10px; background: var(--bg); }
-    .side-foot hangar-icon { color: var(--accent-ink); margin-top: 2px; }
-    main { min-width: 0; position: relative; isolation: isolate; }
-    @media (max-width: 1100px) { .server { display: none; } .who .who-text { display: none; } }
-    .m-only, .tabbar { display: none; }
+    nav a.active { background: var(--surface); border-color: var(--border); color: var(--text); }
+    nav a.active hangar-icon { color: var(--accent); }
+    .new { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong); color: var(--text-2); font-weight: 560; text-decoration: none; }
+    .new:hover { border-style: solid; border-color: var(--primary); color: var(--text); text-decoration: none; }
+    .rail-foot { margin-top: auto; display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .server { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 13px; }
+    .server .pill { color: var(--text-2); }
+    .who { display: flex; align-items: center; gap: 8px; padding: 0 2px 0 8px; }
+    .avatar { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); display: grid; place-items: center; font-weight: 650; font-size: 12.5px; flex: none; padding: 0; }
+    .who-text { display: grid; line-height: 1.25; flex: 1; min-width: 0; }
+    .who-text strong { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+    .who-text span { font-size: 12px; color: var(--muted); }
+    .icon-btn { padding: 6px; color: var(--muted); }
+    .icon-btn:hover { color: var(--text); }
+    .keys { margin: 0; padding: 0 8px; font-size: 11.5px; color: var(--faint); line-height: 1.9; }
+    main { min-width: 0; }
+    .grow { flex: 1; }
+    .appbar, .tabbar { display: none; }
     @media (max-width: 760px) {
-      .d-only, .side, .server { display: none !important; }
-      .m-only { display: inline-flex; }
-      .appbar { height: 56px; gap: 6px; padding: 0 12px 0 14px; padding-top: env(safe-area-inset-top); }
-      .brand { width: auto; font-size: 17px; }
-      .brand svg { width: 28px; height: 28px; }
-      .search { display: none; position: absolute; inset: 8px 12px; width: auto; z-index: 2; background: var(--surface); border-color: var(--focus); }
+      .shell { display: block; min-height: calc(100vh - 52px); background: none; }
+      .rail { display: contents; }
+      .rail > :not(.search) { display: none; }
+      .search { display: none; position: fixed; top: 8px; left: 10px; right: 10px; height: 38px; z-index: 35; background: var(--surface); border-color: var(--focus); }
       .search.open { display: flex; }
-      button.avatar { border: 0; padding: 0; box-shadow: none; width: 34px; height: 34px; margin-left: 4px; }
-      .shell { display: block; min-height: calc(100vh - 56px); background: none; }
-      main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-      .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: saturate(1.4) blur(14px); border-top: 1px solid var(--border); }
-      .tabbar a, .tabbar button { display: grid; justify-items: center; gap: 3px; padding: 7px 0 5px; border: 0; background: none; box-shadow: none; border-radius: 12px; color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 650; text-decoration: none; }
-      .tabbar a::before { content: none; }
-      .tabbar a:hover { padding-left: 0; background: none; }
-      .tabbar .active { color: var(--accent-ink); background: none; }
-      .tabbar .active hangar-icon { background: var(--primary-soft); border-radius: 999px; padding: 3px 16px; margin: -3px 0; }
-      .sheet-back { position: fixed; inset: 0; z-index: 70; background: rgba(15, 10, 5, 0.45); display: flex; align-items: flex-end; animation: fade 0.18s ease-out; }
-      .sheet { width: 100%; background: var(--surface); border-radius: 20px 20px 0 0; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 4px; animation: up 0.24s var(--ease); }
-      .grip { justify-self: center; width: 40px; height: 4px; border-radius: 4px; background: var(--border-strong); margin: 4px 0 10px; }
+      .search kbd { display: none; }
+      .appbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 10px 0 12px; padding-top: env(safe-area-inset-top); background: var(--rail); border-bottom: 1px solid var(--border); }
+      .appbar .brand { padding: 0; }
+      .appbar .avatar { width: 32px; height: 32px; margin-left: 4px; min-height: 0; }
+      main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+      .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); background: var(--rail); border-top: 1px solid var(--border); }
+      .tabbar a, .tabbar button { display: grid; justify-items: center; gap: 2px; padding: 7px 0 5px; border: 0; background: none; border-radius: var(--radius-sm); color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 600; text-decoration: none; min-height: 0; }
+      .tabbar a:hover, .tabbar a.active { background: none; border-color: transparent; }
+      .tabbar .active { color: var(--text); }
+      .tabbar .active hangar-icon { color: var(--accent); }
+      .sheet-back { position: fixed; inset: 0; z-index: 70; background: var(--overlay); display: flex; align-items: flex-end; animation: fade 0.16s ease-out; }
+      .sheet { width: 100%; background: var(--surface); border-top: 1px solid var(--border-strong); border-radius: 12px 12px 0 0; padding: 6px 12px calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 2px; animation: up 0.26s var(--ease); }
+      .grip { justify-self: center; width: 36px; height: 4px; border-radius: 4px; background: var(--border-strong); margin: 4px 0 10px; }
       .me { display: flex; align-items: center; gap: 12px; padding: 4px 6px 12px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
-      .avatar.big { width: 44px; height: 44px; font-size: 18px; }
-      .srv { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-      .srv .dot.ok { background: var(--ok-dot); }
-      .item { display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 14px 10px; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--text); font: inherit; font-weight: 600; font-size: 15.5px; text-decoration: none; }
+      .avatar.big { width: 40px; height: 40px; font-size: 16px; }
+      .item { display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 13px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-weight: 560; font-size: 15px; text-decoration: none; }
       .item hangar-icon { color: var(--muted); }
       .item:active { background: var(--surface-hover); }
-      .note { display: flex; gap: 8px; margin: 8px 4px 0; padding: 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-      .note hangar-icon { color: var(--accent-ink); flex: none; margin-top: 2px; }
+      .note { display: flex; gap: 8px; margin: 8px 4px 0; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+      .note hangar-icon { flex: none; margin-top: 2px; }
       @keyframes up { from { transform: translateY(100%); } }
     }
   `,
@@ -205,9 +199,33 @@ export class App {
     });
   }
 
-  openSearch(input: HTMLInputElement): void {
+  private lastG = 0;
+
+  openSearch(): void {
     this.searchOpen.set(true);
-    setTimeout(() => input.focus());
+    setTimeout(() => document.querySelector<HTMLInputElement>('.rail .search input')?.focus());
+  }
+
+  /** Atajos: «/» busca; «g» y luego i, a, b o u va a Inicio, Apps, Backups o Auditoría. */
+  onKey(e: KeyboardEvent): void {
+    if (!this.session.me() || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.querySelector('[role="dialog"]')) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      this.openSearch();
+      return;
+    }
+    if (e.key === 'g') {
+      this.lastG = Date.now();
+      return;
+    }
+    const routes: Record<string, string> = { i: '/', a: '/apps', b: '/backups', u: '/auditoria' };
+    if (Date.now() - this.lastG < 1000 && routes[e.key]) {
+      this.lastG = 0;
+      void this.router.navigateByUrl(routes[e.key]!);
+    }
   }
 
   search(ev: Event, q: string): void {
