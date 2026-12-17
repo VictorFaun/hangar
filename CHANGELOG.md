@@ -14,6 +14,8 @@ muestra las secciones entre la versión activa y la nueva.
   hangar regenera `infra-push.key.pub` si no corresponde a la llave privada restaurada.
 - `doctor` consulta el healthcheck de cada API. Los problemas conocidos (como `mysql2` con MySQL 8
   sin `allowPublicKeyRetrieval`) se avisan en el deploy y en `doctor`, con la forma de arreglarlos.
+  También reconoce el paquete `mysql` antiguo, variables de base con otros nombres, `localhost`
+  resuelto como `::1`, puertos fijos u ocupados, paquetes en `devDependencies` y `engines.node`.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,
   migraciones, Nginx avanzado y workflows reutilizables.
 - Operación: backups diarios con copia externa cifrada, `doctor --alert` por email y Telegram,

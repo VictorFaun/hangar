@@ -489,6 +489,15 @@ Los pasos completos y el inventario por app están en `docs/plan.md`, sección 1
 
 - `hangar doctor` dice qué está mal y, casi siempre, cómo arreglarlo.
 - `hangar logs <app>@<entorno>` muestra por qué falla una API.
+- Hangar reconoce los errores más comunes de las apps y explica el arreglo: en el aviso del deploy, en el mensaje cuando el healthcheck falla y en `hangar doctor`. Hoy reconoce:
+  - `mysql2` sin `allowPublicKeyRetrieval` con MySQL 8 (ver "Base de datos") y el paquete antiguo `mysql` (`ER_NOT_SUPPORTED_AUTH_MODE`), que hay que cambiar por `mysql2`.
+  - Una app que lee la base con otros nombres (`DATABASE_URL`, `MYSQL_HOST`…) en vez de `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`.
+  - `ECONNREFUSED ::1:3306` (`localhost` resuelto como IPv6: usa `127.0.0.1`), MySQL detenido, servidor desconocido (`ENOTFOUND`), usuario o contraseña rechazados y base inexistente.
+  - Una app que escucha en un puerto fijo en vez de `process.env.PORT`, o un puerto ya ocupado (`EADDRINUSE`). Si la API no responde, hangar revisa en qué puerto escucha el proceso.
+  - `Cannot find module`: un paquete que está en `devDependencies` (el deploy instala solo las de producción) o un archivo de entrada que no viene en el paquete.
+  - `engines.node` de `package.json` que no cumple la versión de Node del entorno, y `ERR_REQUIRE_ESM`.
+
+  Los avisos del deploy no lo bloquean.
 - Todo cambio queda en `/var/lib/hangar/audit.log` (quién, cuándo, qué comando y con qué resultado), y la configuración tiene su historial en `git -C /etc/hangar log`.
 - Códigos de salida de `hangar`: 0 éxito, 1 error inesperado, 2 uso o configuración inválida, 3 no existe, 4 operación prohibida, 5 falló y se revirtió.
 - `--json` da una salida estable para scripts, y `--dry-run` muestra lo que haría cualquier comando que cambia algo.

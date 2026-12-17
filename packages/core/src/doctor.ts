@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
 import { exists, readLink, readText, writeFile } from './fsx';
-import { hintFor, readTail } from './hints';
+import { diagnosePort, hintFor, readTail } from './hints';
 import { idOf } from './vars';
 import { sendAlert, type Alert, type AlertDelivery } from './alerts';
 import { readBackupStatus } from './backups';
@@ -264,7 +264,7 @@ export const healthChecks: DoctorCheck = async (sys, ctx) => {
     const logHint = recent ? hintFor(await readTail(log, 16 * 1024)) : undefined;
     if (status !== 200) {
       const why = status ? `respondió ${status}` : `no respondió (${failure ?? 'sin detalle'})`;
-      const hint = hintFor(body) ?? logHint;
+      const hint = hintFor(body) ?? logHint ?? (status ? undefined : await diagnosePort(sys, u.vhost, s.port!));
       out.push(err(`health-${u.vhost}`, `${u.ref}: el healthcheck ${u.healthcheck} ${why}${hint ? `: ${hint}` : ''}`));
     } else if (logHint) {
       out.push(warn(`applog-${u.vhost}`, `${u.ref}: el log de errores de las últimas ${RECENT_LOG_HOURS} horas muestra un problema conocido: ${logHint}`));

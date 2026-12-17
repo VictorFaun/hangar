@@ -15,8 +15,8 @@ import { assertRelease, RE, type Ref } from '../naming';
 import { APPS_USER, deleteProcess, ensureNodeVersion, startOrReload, writeEcosystem } from '../pm2';
 import { pushDeploy, readState, unitState, updateState, type DeployRecord, type ReleaseMeta } from '../state';
 import { mutate, query, record, type Sys } from '../sys';
-import { hintFor, mysql2Warning, readTail } from '../hints';
-import { idOf } from '../vars';
+import { deployWarnings, diagnosePort, hintFor, readTail } from '../hints';
+import { allEntries, idOf, readEnvFile } from '../vars';
 
 const NODE_MARKER = '.hangar-node';
 
@@ -218,11 +218,14 @@ export async function activateRelease(sys: Sys, u: ResolvedEnv, release: string,
     await linkShared(sys, u, dir);
     if (u.type === 'api') {
       sys.log.info(`  ${await installDependencies(sys, u, dir, previous)}`);
-      // Aviso preventivo (D-095): no bloquea el deploy.
-      if (u.database) {
-        const warning = await mysql2Warning(dir);
-        if (warning) sys.log.warn(`${u.ref}: ${warning}`);
-      }
+      // Avisos preventivos (D-095, D-096): no bloquean el deploy.
+      const env = await readEnvFile(sys, id);
+      const warnings = await deployWarnings(dir, {
+        database: Boolean(u.database),
+        envKeys: new Set(Object.keys(env ? allEntries(env) : {})),
+        ...(await readText(path.join(dir, NODE_MARKER)).then((v) => (v?.trim() ? { nodeVersion: v.trim() } : {}))),
+      });
+      for (const w of warnings) sys.log.warn(`${u.ref}: ${w}`);
     }
     else await prepareStatic(sys, u, dir);
 
@@ -243,7 +246,12 @@ export async function activateRelease(sys: Sys, u: ResolvedEnv, release: string,
     if (!h.ok) {
       const base = h.status ? `respondió ${h.status}` : (h.message ?? 'no respondió');
       // Si el error es un problema conocido, se explica (D-095).
-      const hint = u.type === 'api' ? (hintFor(h.body) ?? hintFor(await readTail(path.join(sys.paths.logsDir(id), 'error.log'), 16 * 1024))) : undefined;
+      let hint: string | undefined;
+      if (u.type === 'api') {
+        hint = hintFor(h.body) ?? hintFor(await readTail(path.join(sys.paths.logsDir(id), 'error.log'), 16 * 1024));
+        // Sin respuesta: ¿se cayó, o escucha en otro puerto?
+        if (!hint && !h.status && port) hint = await diagnosePort(sys, u.vhost, port);
+      }
       const why = hint ? `${base}: ${hint}` : base;
       sys.log.warn(`${u.ref}: el healthcheck falló (${why}); se vuelve a ${previous ?? 'nada'}`);
       if (previous && previous !== release) {
