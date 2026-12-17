@@ -117,9 +117,9 @@ export class Vm {
   }
 
   async hangar(...args: string[]): Promise<Res> {
-    // Desde /, como lo haría un administrador: root no siempre puede lanzar comandos con el
-    // directorio actual dentro de la carpeta montada de Multipass (spawn EACCES).
-    return this.exec(['bash', '-c', 'cd / && exec hangar "$@"', 'hangar', ...args], { sudo: true });
+    // Desde la carpeta del repo, a la que apps no puede entrar: igual que sudo hangar desde el
+    // home del administrador (D-092).
+    return this.exec(['hangar', ...args], { sudo: true });
   }
 
   async ip(): Promise<string> {

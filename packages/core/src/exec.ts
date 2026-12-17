@@ -60,6 +60,9 @@ export function isRootProcess(): boolean {
   return typeof process.getuid === 'function' && process.getuid() === 0;
 }
 
+/** runuser de util-linux (Ubuntu: /usr/sbin; /sbin es un enlace). */
+export const RUNUSER = '/usr/sbin/runuser';
+
 /** Ejecutor real basado en execa. */
 export class RealRunner implements Runner {
   async run(file: string, args: readonly string[], opts: ExecOptions = {}): Promise<ExecResult> {
@@ -68,7 +71,8 @@ export class RealRunner implements Runner {
     if (opts.user && opts.user !== currentUser()) {
       if (!isRootProcess()) throw new Error(`no se puede ejecutar como ${opts.user}: hangar no corre como root`);
       argv = ['-u', opts.user, '--', file, ...args];
-      cmd = 'runuser';
+      // Con ruta completa: muchos comandos reciben un PATH propio sin /usr/sbin.
+      cmd = RUNUSER;
     }
     const env: Record<string, string> = {};
     if (opts.cleanEnv) env.PATH = process.env.PATH ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
@@ -76,7 +80,7 @@ export class RealRunner implements Runner {
 
     // Como otro usuario y sin cwd, se parte de /: el directorio actual (el home de quien corre
     // sudo hangar) puede no ser accesible para ese usuario, y el comando no arrancaría (D-092).
-    const cwd = opts.cwd ?? (cmd === 'runuser' ? '/' : undefined);
+    const cwd = opts.cwd ?? (cmd === RUNUSER ? '/' : undefined);
     const child = execa(cmd, argv, {
       ...(cwd ? { cwd } : {}),
       env,
