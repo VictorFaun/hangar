@@ -5,7 +5,7 @@
  */
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { execa, execaSync } from 'execa';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,32 +83,52 @@ export class Vm {
   /** Ejecuta un comando en la VM (lista de argumentos). */
   async exec(args: string[], opts: { input?: string | Buffer; sudo?: boolean; timeoutMs?: number } = {}): Promise<Res> {
     const full = [...(opts.sudo ? ['sudo'] : []), ...args];
-    let line = full.map(shq).join(' ');
-    let stdinFile = '';
-    if (!this.host && opts.input !== undefined) {
-      // En Windows, multipass exec no cierra la entrada estándar: los datos van por un archivo de la
-      // carpeta montada (dev/.vm/ está en .gitignore) y se borran al terminar.
-      const name = randomBytes(8).toString('hex');
-      stdinFile = path.join(ROOT, 'dev', '.vm', 'stdin', name);
-      await mkdir(path.dirname(stdinFile), { recursive: true });
-      await writeFile(stdinFile, opts.input, { mode: 0o600 });
-      line += ` < ${shq(`${MOUNT}/dev/.vm/stdin/${name}`)}`;
-    }
-    const [file, argv] = this.host
-      ? ['ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${line}`]]
-      : // En Windows, multipass exec pierde las comillas: la línea viaja en base64 (dev/vm-run.sh).
-        ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, Buffer.from(line).toString('base64')]];
-    // En Windows, multipass exec a veces no vuelve: se corta antes que el límite de la prueba.
+    const line = full.map(shq).join(' ');
+    // En Windows, multipass exec no vuelve (hasta el límite) en algunos casos.
     const timeout = opts.timeoutMs ?? EXEC_TIMEOUT_MS;
-    const r = await execa(file, argv, {
-      reject: false,
-      timeout,
-      ...(this.host && opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }),
-    }).finally(() => (stdinFile ? rm(stdinFile, { force: true }) : undefined));
-    if (r.timedOut) {
-      return { code: 124, out: String(r.stdout ?? ''), err: `sin respuesta de ${file} tras ${timeout / 1000} s: ${full.join(' ').slice(0, 200)}\n${String(r.stderr ?? '')}` };
+    const hung = (file: string, out: string, err: string): Res => ({
+      code: 124,
+      out,
+      err: `sin respuesta de ${file} tras ${timeout / 1000} s: ${full.join(' ').slice(0, 200)}\n${err}`,
+    });
+
+    if (this.host) {
+      const r = await execa('ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${line}`], {
+        reject: false,
+        timeout,
+        ...(opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }),
+      });
+      if (r.timedOut) return hung('ssh', String(r.stdout ?? ''), String(r.stderr ?? ''));
+      return { code: r.exitCode ?? 1, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
     }
-    return { code: r.exitCode ?? 1, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
+
+    // Multipass en Windows: pierde las comillas, no cierra la entrada estándar y se queda detenido
+    // cuando un comando escribe más de 4 KB. La línea viaja en base64 (dev/vm-run.sh), y la entrada
+    // y la salida van por archivos de la carpeta montada (dev/.vm/ está en .gitignore), que se
+    // borran al terminar.
+    const id = randomBytes(8).toString('hex');
+    const local = (ext: string) => path.join(ROOT, 'dev', '.vm', 'io', `${id}.${ext}`);
+    const remote = (ext: string) => shq(`${MOUNT}/dev/.vm/io/${id}.${ext}`);
+    await mkdir(path.dirname(local('in')), { recursive: true });
+    let wrapped = line;
+    if (opts.input !== undefined) {
+      await writeFile(local('in'), opts.input, { mode: 0o600 });
+      wrapped += ` < ${remote('in')}`;
+    }
+    wrapped = `{ ${wrapped}; } > ${remote('out')} 2> ${remote('err')}`;
+    try {
+      const r = await execa('multipass', ['exec', this.name, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, Buffer.from(wrapped).toString('base64')], {
+        reject: false,
+        timeout,
+        stdin: 'ignore',
+      });
+      const out = await readFile(local('out'), 'utf8').catch(() => '');
+      const err = (await readFile(local('err'), 'utf8').catch(() => '')) + String(r.stderr ?? '');
+      if (r.timedOut) return hung('multipass', out, err);
+      return { code: r.exitCode ?? 1, out, err };
+    } finally {
+      await Promise.all(['in', 'out', 'err'].map((e) => rm(local(e), { force: true })));
+    }
   }
 
   /** Ejecuta un script Bash fijo como root (sin datos externos interpolados). */

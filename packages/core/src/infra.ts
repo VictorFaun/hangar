@@ -22,11 +22,31 @@ export function assertInfraRepo(repo: string): void {
   if (!INFRA_REPO.test(repo) || repo.includes('..')) throw new InvalidInputError(`repo inválido: "${repo}" (usa git@github.com:<owner>/<repo>.git o https://github.com/<owner>/<repo>.git)`);
 }
 
+/**
+ * Deja `<llave>.pub` igual a la pública de la llave privada. Con `-i`, ssh ofrece la del `.pub` si
+ * existe: en un servidor recuperado, la instalación nueva generó su propio par y el usuario
+ * restaura solo la privada, así que el `.pub` viejo haría fallar el push y el restore (D-094).
+ */
+async function syncPublicKey(sys: Sys, key: string): Promise<void> {
+  const r = await query(sys, 'ssh-keygen', ['-y', '-f', key]);
+  const derived = r.stdout.trim();
+  if (r.exitCode !== 0 || !/^(ssh|ecdsa|sk)-\S+ \S+/.test(derived)) return;
+  const pub = `${key}.pub`;
+  const [type, body] = derived.split(/\s+/);
+  const current = (await readText(pub))?.trim().split(/\s+/) ?? [];
+  if (current[0] === type && current[1] === body) return;
+  await writeFile(sys, pub, `${type} ${body} hangar-infra\n`, { mode: 0o600 });
+  sys.log.info(`${pub} no correspondía a la llave privada: se regeneró`);
+}
+
 /** Variables para git con la llave de infra (solo si existe) y un known_hosts propio. */
 async function gitEnv(sys: Sys): Promise<Record<string, string>> {
   const key = sys.paths.secretFile('infra-push.key');
   const ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${sys.paths.infraKnownHosts}`];
-  if (await exists(key)) ssh.push('-i', key, '-o', 'IdentitiesOnly=yes');
+  if (await exists(key)) {
+    await syncPublicKey(sys, key);
+    ssh.push('-i', key, '-o', 'IdentitiesOnly=yes');
+  }
   return { GIT_SSH_COMMAND: ssh.join(' '), GIT_TERMINAL_PROMPT: '0' };
 }
 

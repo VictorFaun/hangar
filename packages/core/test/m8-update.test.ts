@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config/load';
 import { migrateConfigFiles, migrateYamlText, pendingConfigMigrations } from '../src/confmigrate';
 import type { FakeCall } from '../src/exec';
 import { exists, readLink, symlinkAtomic } from '../src/fsx';
-import { configPush, configRestore } from '../src/infra';
+import { configPush, configRestore, INFRA_REPO } from '../src/infra';
 import { listModules, setModule } from '../src/modules';
 import { readToolState, selfRollback, selfUpdate } from '../src/selfupdate';
 import { readState, updateState } from '../src/state';
@@ -204,6 +204,17 @@ describe('module', () => {
 });
 
 describe('config push / restore', () => {
+  it('server.yml acepta en infra.repo lo mismo que config push (cualquier servidor git)', async () => {
+    const schema = JSON.parse(await readFile(path.join(REPO_ROOT, 'schema', 'server.schema.json'), 'utf8')) as {
+      properties: { infra: { properties: { repo: { pattern: string } } } };
+    };
+    expect(schema.properties.infra.properties.repo.pattern).toBe(INFRA_REPO.source.replaceAll('\\/', '/'));
+    await env.put('etc/hangar/server.yml', SERVER('infra:\n  repo: git@10.0.0.5:infra/infra-vm.git\n'));
+    const model = await loadConfig(env.sys.paths);
+    expect(model.issues).toEqual([]);
+    expect(model.server.infra?.repo).toBe('git@10.0.0.5:infra/infra-vm.git');
+  });
+
   it('push sin infra.repo no hace nada; con repo usa la llave de infra', async () => {
     env = await testEnv();
     await env.put('etc/hangar/server.yml', SERVER());
@@ -215,6 +226,21 @@ describe('config push / restore', () => {
     const push = env.runner.calls.find((c) => c.args.includes('push'))!;
     expect(push.args.slice(-3)).toEqual(['push', 'git@github.com:the-difference/infra-vps1.git', 'HEAD:refs/heads/main']);
     expect(push.opts.env?.GIT_SSH_COMMAND).toMatch(/StrictHostKeyChecking=accept-new .*-i .*infra-push\.key/);
+  });
+
+  it('si infra-push.key.pub no corresponde a la llave privada (servidor recuperado), se regenera', async () => {
+    env = await testEnv();
+    await env.put('etc/hangar/server.yml', SERVER('infra:\n  repo: git@github.com:the-difference/infra-vps1.git\n'));
+    await env.put('etc/hangar/secrets/infra-push.key', 'llave restaurada');
+    await env.put('etc/hangar/secrets/infra-push.key.pub', 'ssh-ed25519 AAAAdelainstalacionnueva hangar-infra-vps1\n');
+    env.runner.on((c: FakeCall) => c.file === 'ssh-keygen' && c.args[0] === '-y', { stdout: 'ssh-ed25519 AAAAdelallaverestaurada vieja\n' });
+    await configPush(env.sys, await loadConfig(env.sys.paths));
+    const pub = path.join(env.root, 'etc/hangar/secrets/infra-push.key.pub');
+    expect(await readFile(pub, 'utf8')).toBe('ssh-ed25519 AAAAdelallaverestaurada hangar-infra\n');
+    // Si ya corresponde, no se toca (conserva el comentario original).
+    await fsWrite(pub, 'ssh-ed25519 AAAAdelallaverestaurada hangar-infra-vps1\n');
+    await configPush(env.sys, await loadConfig(env.sys.paths));
+    expect(await readFile(pub, 'utf8')).toBe('ssh-ed25519 AAAAdelallaverestaurada hangar-infra-vps1\n');
   });
 
   function fakeClone(t: TestEnv, server: string) {

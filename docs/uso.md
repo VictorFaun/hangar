@@ -451,7 +451,7 @@ Para verlo sin servidor, con datos de ejemplo: `npm ci --prefix packages/panel-w
 Solo necesitas el repo `infra-<servidor>`, la copia externa y los secretos que guardaste aparte (`backup.age.key`, `rclone.conf` y la llave de infra).
 
 1. En el servidor nuevo: instala con `install.sh --fresh` (ver "Instalar").
-2. Copia tus secretos a `/etc/hangar/secrets/` (600).
+2. Copia tus secretos a `/etc/hangar/secrets/` (600). Reemplazan a los que generó la instalación nueva. Basta con la llave privada de infra (`infra-push.key`): hangar regenera `infra-push.key.pub` a partir de ella.
 3. Trae la configuración:
 
    ```bash

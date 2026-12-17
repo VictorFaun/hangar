@@ -52,7 +52,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
     expect(r.exitCode, String(r.stdout) + String(r.stderr)).toBe(0);
   }
 
-  const appPids = () => vm.sh('pgrep -f "/srv/apps/demo-api/qa/" | sort | tr "\\n" " "').then((r) => r.out.trim());
+  const appPids = () => vm.sh('pgrep -f "[/]srv/apps/demo-api/qa/" | sort | tr "\\n" " "').then((r) => r.out.trim());
   const notes = (target: Vm, h: string) => target.sh(`curl -sk https://${h}/`).then((r) => (JSON.parse(r.out) as { notas: number | null }).notas);
   const activeVersion = async () => (JSON.parse((await vm.hangar('version', '--json')).out) as { active: string }).active;
 
@@ -67,7 +67,12 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
     if (restored.code !== 0) throw new Error('falta el snapshot "instalado" (corre primero la prueba de M2)');
     ip = await vm.ip();
     host = `qa-demo-api.${ip}.sslip.io`;
-    const registry = (await readFile(path.join(ROOT, 'examples', 'registry', 'demo-api.yml'), 'utf8')).replaceAll('{{ip}}', ip);
+    // qa con backups diarios: fuera de prod vienen apagados (especificación 3) y la recuperación
+    // debe traer la base desde la copia externa.
+    const registry = (await readFile(path.join(ROOT, 'examples', 'registry', 'demo-api.yml'), 'utf8'))
+      .replaceAll('{{ip}}', ip)
+      .replace('    database: demo_qa\n', '    database: demo_qa\n    backups:\n      daily: true\n');
+    expect(registry).toContain('      daily: true');
     await vm.exec(['tee', '/etc/hangar/apps/demo-api.yml'], { sudo: true, input: registry });
     const a = await vm.hangar('apply', 'demo-api@qa', '--yes');
     expect(a.code, a.out + a.err).toBe(0);
@@ -196,17 +201,24 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
     const ip2 = await vm2.ip();
     const secrets = (await vm.sh('cd /etc/hangar/secrets && tar -czf - backup.age.key rclone.conf infra-push.key | base64 -w0')).out.trim();
     const remoteCopy = (await vm.sh('tar -C /var -czf - hangar-remote | base64 -w0')).out.trim();
-    expect((await vm2.exec(['bash', '-c', 'base64 -d | tar -C /etc/hangar/secrets -xzf - && chmod 600 /etc/hangar/secrets/*'], { sudo: true, input: secrets })).code).toBe(0);
-    expect((await vm2.exec(['bash', '-c', 'base64 -d | tar -C /var -xzf -'], { sudo: true, input: remoteCopy })).code).toBe(0);
+    // base64 -i: la salida que trae multipass exec en Windows puede venir con caracteres extra.
+    const putSecrets = await vm2.exec(['bash', '-c', 'set -o pipefail; base64 -di | tar -C /etc/hangar/secrets -xzf - && chmod 600 /etc/hangar/secrets/*'], { sudo: true, input: secrets });
+    expect(putSecrets.code, putSecrets.err).toBe(0);
+    const putRemote = await vm2.exec(['bash', '-c', 'set -o pipefail; base64 -di | tar -C /var -xzf -'], { sudo: true, input: remoteCopy });
+    expect(putRemote.code, putRemote.err).toBe(0);
 
     // 4) Pasos del plan 1.9.
     const cr = await vm2.hangar('config', 'restore', repo, '--yes');
-    expect(cr.code, cr.out + cr.err).toBe(0);
+    if (cr.code !== 0) {
+      const diag = await vm2.sh(`ssh-keygen -lf /etc/hangar/secrets/infra-push.key; ls -la /etc/hangar/secrets; ssh -v -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i /etc/hangar/secrets/infra-push.key -o IdentitiesOnly=yes git@${ip} true 2>&1 | tail -25`);
+      expect.fail(`${cr.out}${cr.err}\n--- diagnóstico en ${vm2.name}:\n${diag.out}${diag.err}`);
+    }
     // Los dominios sslip.io dependen de la IP: en un VPS real este paso es mover los DNS.
     await vm2.sh(`sed -i 's/${ip.replaceAll('.', '\\.')}/${ip2}/g' /etc/hangar/apps/demo-api.yml`);
     const br = await vm2.hangar('backup', 'restore', '--all', '--yes');
     expect(br.code, br.out + br.err).toBe(0);
-    expect((await vm2.sh('mysql -N demo_qa -e "SELECT texto FROM notas ORDER BY id"')).out).toContain('dato de m8');
+    const restoredNotes = await vm2.sh('mysql -N demo_qa -e "SELECT texto FROM notas ORDER BY id"; ls -laR /var/backups/hangar | head -40');
+    expect(restoredNotes.out, `${br.out}\n${restoredNotes.err}\n${restoredNotes.out}`).toContain('dato de m8');
     expect((await vm2.sh('test -f /srv/apps/demo-api/qa/shared/.env && echo si')).out.trim()).toBe('si');
     const ap = await vm2.hangar('apply', '--all', '--yes');
     expect(ap.code, ap.out + ap.err).toBe(0);

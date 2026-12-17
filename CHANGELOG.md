@@ -10,6 +10,8 @@ muestra las secciones entre la versión activa y la nueva.
 - Los deploys desde GitHub y `sudo hangar` desde el home del administrador ya pueden correr
   migraciones: los comandos que se lanzan como `apps` parten de un directorio accesible. Los errores
   de un comando que no arranca dicen por qué. La guía explica cómo conectar `mysql2` a MySQL 8.
+- Recuperación de un servidor: `infra.repo` acepta cualquier servidor git (no solo GitHub), y
+  hangar regenera `infra-push.key.pub` si no corresponde a la llave privada restaurada.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,
   migraciones, Nginx avanzado y workflows reutilizables.
 - Operación: backups diarios con copia externa cifrada, `doctor --alert` por email y Telegram,

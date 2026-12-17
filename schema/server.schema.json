@@ -112,7 +112,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "repo": { "type": "string", "pattern": "^(git@github\\.com:|https://github\\.com/|ssh://git@github\\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\\.git)?$|^/[A-Za-z0-9_./-]+$" },
+        "repo": { "type": "string", "pattern": "^(git@[A-Za-z0-9.-]+:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$" },
         "branch": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,100}$" }
       }
     },
