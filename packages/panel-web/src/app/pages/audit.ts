@@ -79,6 +79,11 @@ import type { AuditEntry } from '../types';
     .o-ci { background: #e7edff; color: #2a46a8; }
     .o-panel { background: #fff3dd; color: #8a5a00; }
     .o-cron { background: #e9f4f4; color: #1f6b6b; }
+    @media (max-width: 760px) {
+      .filters { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; margin-bottom: 12px; }
+      .filters > :last-child { grid-column: 1 / -1; }
+      .args { max-width: none; }
+    }
   `,
 })
 export class AuditPage implements OnInit {

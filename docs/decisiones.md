@@ -628,3 +628,13 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - El botón Restaurar de Backups lleva a la pestaña Base de datos del entorno con el respaldo marcado; la restauración sigue confirmándose ahí, con TOTP. Los `.env` cifrados no tienen botón.
   - Los nombres reservados para componentes son los campos de entorno, `domains`, `deploys` y `logs`: es un error de validación del registro y `project merge --component` los rechaza. No rompe configuraciones que funcionaban: con esos nombres el componente ya quedaba mal leído.
 - Alternativas descartadas: cambiar las rutas del panel a `/<env>/c/<componente>` (más cambios y no resolvía el choque con los campos de entorno) y abrir el diálogo de restaurar al llegar desde Backups (una acción destructiva no debería empezar sola).
+
+## D-086 – Panel en el celular: lectura y operación, administración en el computador
+- Fecha: 2026-12-17
+- Hito: P5
+- Contexto: el panel solo se adaptaba hasta unos 1100 px; en un celular el menú lateral ocupaba media pantalla. El usuario pidió una versión móvil y aceptó limitarla.
+- Decisión:
+  - Hasta 760 px de ancho: barra superior compacta (logo, buscar y avatar), barra de navegación inferior (Inicio, Apps, Backups y Más) y una hoja "Más" con Auditoría, Accesos, tema y cerrar sesión. Las tablas se ven como tarjetas, las pestañas del detalle son una fila deslizable que muestra siempre la activa, los diálogos suben desde abajo con botones grandes y los campos usan 16 px para que iOS no haga zoom.
+  - En el celular se ve todo y se hacen las acciones del nivel 2 (reiniciar, pausar, reanudar, volver a una release, promover, migrar, backup y reiniciar una base no protegida). La administración del nivel 3 (nueva app, editar el registro, variables, entornos, restaurar y copiar bases) muestra un aviso de que se hace desde un computador.
+  - El límite es solo de interfaz (servicio `Viewport` y las clases `desk`/`phone`). panel-api sigue exigiendo rol, CSRF y código TOTP igual que antes.
+- Alternativas descartadas: dejar todo el panel igual en el celular (editar YAML o escribir nombres para confirmar en un teclado táctil invita a errores en las acciones más delicadas), bloquear el nivel 3 en panel-api según el dispositivo (el tamaño de pantalla no es un dato confiable ni una barrera de seguridad) y una app nativa (otra base de código para lo mismo).

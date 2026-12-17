@@ -42,6 +42,14 @@ const MAX_LINES = 2000;
     .ln.err { color: #ff8a80; }
     .ts { color: #6f7b94; }
     .foot { font-size: 12px; margin: 8px 0 0; }
+    @media (max-width: 760px) {
+      .bar { flex-wrap: wrap; gap: 8px; }
+      .bar .segmented { flex: 1 1 100%; }
+      .bar .segmented button { flex: 1; justify-content: center; }
+      .bar > button { min-height: 36px; padding: 6px 14px; }
+      .search { width: 100%; order: 3; }
+      .term { height: calc(100dvh - 300px); min-height: 320px; padding: 10px; font-size: 11.5px; border-radius: 12px; }
+    }
   `,
 })
 export class LogsView implements OnDestroy {

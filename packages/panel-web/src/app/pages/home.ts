@@ -40,16 +40,16 @@ type Filter = 'all' | 'problems' | 'paused';
         }
       </div>
       <span class="updated faint">{{ updatedText() }}</span>
-      <button (click)="load()" [disabled]="loading()">
+      <button class="refresh" (click)="load()" [disabled]="loading()" aria-label="Actualizar">
         @if (loading()) {
           <span class="spinner"></span>
         } @else {
           <hangar-icon name="refresh" />
         }
-        Actualizar
+        <span class="refresh-label">Actualizar</span>
       </button>
       @if (session.can('admin') && list()) {
-        <button class="primary" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
+        <button class="primary desk" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
       }
     </header>
 
@@ -86,7 +86,7 @@ type Filter = 'all' | 'problems' | 'paused';
                 <span>último deploy {{ ago(l.unit.last_deploy) }}</span>
               }
               @if (session.can('admin')) {
-                <button class="hero-btn" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
+                <button class="hero-btn desk" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
               }
             </div>
           </div>
@@ -144,7 +144,7 @@ type Filter = 'all' | 'problems' | 'paused';
             }
           </div>
 
-          <div class="card lift stat">
+          <div class="card lift stat versions-card">
             <div class="stat-head"><span class="stat-ic blue"><hangar-icon name="cpu" [size]="18" /></span><h2>Versiones</h2></div>
             @if (sys(); as s) {
               <dl class="versions">
@@ -194,7 +194,7 @@ type Filter = 'all' | 'problems' | 'paused';
             <h2>Todavía no hay apps</h2>
             <p class="muted">Crea la primera con el asistente: registra los dominios, la base y el certificado.</p>
             @if (session.can('admin')) {
-              <button class="primary" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
+              <button class="primary desk" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
             }
           } @else {
             <p class="muted">Nada coincide con la búsqueda o el filtro.</p>
@@ -363,6 +363,37 @@ type Filter = 'all' | 'problems' | 'paused';
     .mini i { display: block; height: 100%; background: var(--primary); min-width: 2px; }
     .u-go { justify-self: end; }
     @media (max-width: 1250px) { .summary { grid-template-columns: 1fr 1fr; } .unit { grid-template-columns: 140px 1fr 150px 130px 20px; padding-left: 20px; } .u-res, .u-when { display: none; } }
+    @media (max-width: 760px) {
+      .updated, .refresh-label { display: none; }
+      .refresh { padding: 8px 10px; }
+      .hero { min-height: 0; padding: 20px 20px 18px; border-radius: 18px; margin-bottom: 12px; }
+      .hero h2 { font-size: 22px; }
+      .hero p { font-size: 12.5px; }
+      .hero-chips { gap: 6px; margin-top: 6px; }
+      .hero-chips span { padding: 5px 10px; font-size: 12px; }
+      .summary { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+      .summary .server { grid-column: 1 / -1; }
+      .summary .server .meters { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      .versions-card { display: none; }
+      .stat { padding: 14px 16px; gap: 8px; }
+      .big { font-size: 22px; }
+      .latest { flex-wrap: wrap; }
+      .latest .mono { overflow-wrap: anywhere; font-size: 12px; }
+      .problem { flex-wrap: wrap; }
+      .list-head { flex-wrap: wrap; margin: 18px 0 10px; }
+      .tools { flex-direction: column; align-items: stretch; width: 100%; margin: 0; }
+      .search input { width: 100%; }
+      .apps { gap: 10px; }
+      .app-top { flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px; }
+      .chips { order: 3; flex-basis: 100%; justify-content: flex-start; margin: 0; }
+      .manage { display: none; }
+      .unit { grid-template-columns: 1fr auto; grid-template-areas: 'env state' 'dom when'; gap: 4px 10px; padding: 11px 16px; }
+      .u-env { grid-area: env; }
+      .u-state { grid-area: state; justify-self: end; }
+      .u-domain { grid-area: dom; font-size: 13px; }
+      .u-when { grid-area: when; display: flex; justify-self: end; font-size: 12.5px; color: var(--muted); }
+      .u-rel, .u-res, .u-go { display: none; }
+    }
   `,
 })
 export class HomePage implements OnInit, OnDestroy {

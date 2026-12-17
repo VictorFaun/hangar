@@ -40,7 +40,10 @@ function apiDomainFor(webDomain: string, env: string): string {
       </div>
     </header>
 
-    <div class="page narrow">
+    <div class="page narrow phone">
+      <div class="desk-only"><hangar-icon name="monitor" [size]="18" /><span><strong>Crear una app o un proyecto</strong> se hace desde un computador: el asistente revisa dominios, DNS y el registro completo. <a routerLink="/apps">Volver a Apps</a></span></div>
+    </div>
+    <div class="page narrow desk">
       <ol class="steps">
         @for (s of stepNames; track $index) {
           <li [class.done]="$index < step()" [class.current]="$index === step()">

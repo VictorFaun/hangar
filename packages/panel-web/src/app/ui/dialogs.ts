@@ -93,6 +93,14 @@ export class Dialogs {
     .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
     @keyframes fade { from { opacity: 0; } }
     @keyframes pop { from { transform: scale(0.97); opacity: 0; } }
+    /* Celular: hoja que sube desde abajo, con botones grandes (D-086). */
+    @media (max-width: 760px) {
+      .overlay { place-items: end stretch; padding: 0; }
+      .dialog { width: 100%; border-radius: 20px 20px 0 0; border-bottom: 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom)); animation: sheet 0.24s var(--ease); }
+      .actions { display: grid; grid-template-columns: 1fr 1fr; }
+      .actions button { min-height: 46px; }
+      @keyframes sheet { from { transform: translateY(100%); } }
+    }
   `,
 })
 export class DialogHost {

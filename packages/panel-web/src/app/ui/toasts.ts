@@ -54,6 +54,7 @@ export class Toasts {
     .txt { display: grid; gap: 2px; flex: 1; min-width: 0; padding-top: 1px; }
     .txt span { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
     @keyframes in { from { transform: translateY(8px); opacity: 0; } }
+    @media (max-width: 760px) { .stack { left: 12px; right: 12px; width: auto; bottom: calc(80px + env(safe-area-inset-bottom)); } }
   `,
 })
 export class ToastHost {

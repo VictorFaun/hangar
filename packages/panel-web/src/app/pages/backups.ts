@@ -65,7 +65,7 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
                 <th>Archivo</th>
                 <th class="r">Tamaño</th>
                 <th>Fecha</th>
-                @if (isAdmin) {<th></th>}
+                @if (isAdmin) {<th class="desk"></th>}
               </tr>
             </thead>
             <tbody>
@@ -77,7 +77,7 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
                   <td class="r num">{{ bytes(f.size) }}</td>
                   <td class="nowrap" [title]="when(f.at)">{{ ago(f.at) }}</td>
                   @if (isAdmin) {
-                    <td class="r">
+                    <td class="r desk">
                       @if (target(f); as t) {
                         <a class="btn sm" [routerLink]="['/apps', t.app]" [queryParams]="t.query" title="Abre la base de datos de {{ f.ref }} con este respaldo marcado">
                           <hangar-icon name="restore" [size]="14" /> Restaurar
@@ -93,11 +93,14 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
           </table>
         </div>
         <p class="faint hint">
-          @if (isAdmin) {
-            Restaurar te lleva a la base de datos del entorno con el respaldo marcado; ahí se confirma con tu código TOTP. Los .env cifrados se recuperan desde el servidor.
-          } @else {
-            Restaurar un respaldo lo hace un administrador desde la base de datos del entorno, o con <span class="mono">hangar db restore</span>.
-          }
+          <span class="phone">Restaurar un respaldo se hace desde un computador.</span>
+          <span class="desk">
+            @if (isAdmin) {
+              Restaurar te lleva a la base de datos del entorno con el respaldo marcado; ahí se confirma con tu código TOTP. Los .env cifrados se recuperan desde el servidor.
+            } @else {
+              Restaurar un respaldo lo hace un administrador desde la base de datos del entorno, o con <span class="mono">hangar db restore</span>.
+            }
+          </span>
         </p>
       } @else if (!error()) {
         <p class="loading">Cargando…</p>
@@ -110,6 +113,12 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
         .value { font-size: 22px; font-weight: 650; }
     .hint { font-size: 12px; color: var(--muted); }
     .filters { display: flex; gap: 10px; margin-bottom: 12px; }
+    @media (max-width: 760px) {
+      .stats { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+      .stats .stat:first-child { grid-column: 1 / -1; }
+      .value { font-size: 19px; }
+      .filters { flex-direction: column; }
+    }
     .r { text-align: right; }
     .k-weekly { background: #e7edff; color: #2a46a8; }
     .k-snapshot { background: #fff3dd; color: #8a5a00; }

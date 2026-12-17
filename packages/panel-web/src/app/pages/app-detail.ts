@@ -7,6 +7,7 @@ import type { AppGroup, EnvDetail, MigrateStatus } from '../types';
 import { Dialogs } from '../ui/dialogs';
 import { Icon } from '../ui/icon';
 import { Toasts } from '../ui/toasts';
+import { Viewport } from '../ui/viewport';
 import { DatabasePanel } from './detail/database';
 import { EnvironmentsPanel } from './detail/environments';
 import { RegistryEditor } from './detail/registry';
@@ -214,8 +215,8 @@ const CONFIG_TEXT: Record<string, string> = {
                         <tr [class.current]="r.current">
                           <td class="mono">{{ r.release }}</td>
                           <td class="nowrap">{{ r.date }}</td>
-                          <td class="mono">{{ r.commit ?? '—' }}</td>
-                          <td>{{ r.branch ?? '—' }}</td>
+                          <td class="mono desk">{{ r.commit ?? '—' }}</td>
+                          <td class="desk">{{ r.branch ?? '—' }}</td>
                           <td class="muted">{{ r.promoted_from ? 'promovida desde ' + r.promoted_from : 'deploy' }}</td>
                           <td class="r">
                             @if (r.current) {
@@ -288,7 +289,9 @@ const CONFIG_TEXT: Record<string, string> = {
                     }
                   </dl>
                 </div>
-                @if (session.can('admin')) {
+                @if (session.can('admin') && viewport.mobile()) {
+                  <div class="section desk-only"><hangar-icon name="monitor" [size]="18" /><span><strong>Editar el registro</strong> se hace desde un computador: en una pantalla chica es fácil equivocarse con el YAML.</span></div>
+                } @else if (session.can('admin')) {
                   <div class="section"><hangar-registry [app]="app()" (saved)="reload()" /></div>
                 } @else {
                   <p class="hint">Sin secretos: los valores del <span class="mono">.env</span> nunca se muestran.</p>
@@ -320,9 +323,9 @@ const CONFIG_TEXT: Record<string, string> = {
               <td class="nowrap" [title]="when(x.at)">{{ ago(x.at) }}</td>
               <td class="nowrap"><hangar-icon [name]="kindIcon(x.kind)" [size]="14" class="faint" /> {{ kindText[x.kind ?? 'deploy'] }}</td>
               <td class="nowrap"><span class="mono">{{ rel(x.release).sha }}</span><span class="faint"> {{ rel(x.release).date }}</span></td>
-              <td>{{ x.branch ?? '—' }}</td>
+              <td class="desk">{{ x.branch ?? '—' }}</td>
               <td class="nowrap"><span class="tag">{{ originText[x.origin] ?? x.origin }}</span><span class="muted"> {{ x.actor }}</span></td>
-              <td class="r num nowrap">{{ duration(x.duration_ms) }}</td>
+              <td class="r num nowrap desk">{{ duration(x.duration_ms) }}</td>
               <td>
                 <span class="pill {{ resultTone(x.result) }}">{{ resultText[x.result] ?? x.result }}</span>
                 @if (x.message) {
@@ -398,6 +401,37 @@ const CONFIG_TEXT: Record<string, string> = {
     .config dt { color: var(--muted); font-weight: 600; }
     .config dt:nth-last-child(2), .config dd:last-child { border-bottom: 0; }
     @media (max-width: 1250px) { .facts { grid-template-columns: 1fr 1fr; } .layout { grid-template-columns: 1fr; } .subnav { position: static; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .sub-group { display: none; } }
+    @media (max-width: 760px) {
+      .topbar { display: none; }
+      .hero { flex-wrap: wrap; gap: 12px 14px; padding: 16px; }
+      .hero .thumb.lg { width: 46px; height: 46px; font-size: 20px; }
+      .hero-text { flex: 1; }
+      .title { font-size: 19px; flex-wrap: wrap; gap: 6px; }
+      .hero-sub { flex-wrap: wrap; gap: 6px 8px; font-size: 13px; }
+      .hero-sub .faint { display: none; }
+      .selectors { flex-basis: 100%; margin: 0; justify-content: flex-start; flex-direction: column; gap: 8px; }
+      .layout { gap: 12px; margin-top: 12px; }
+      .subnav { position: sticky; top: 56px; z-index: 5; display: flex; overflow-x: auto; scrollbar-width: none; padding: 6px; gap: 4px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); }
+      .subnav::-webkit-scrollbar { display: none; }
+      .subnav a { flex: none; padding: 8px 12px; gap: 8px; font-size: 13.5px; }
+      .subnav a:not(.active) hangar-icon { display: none; }
+      .facts { gap: 10px; }
+      .fact { padding: 12px 14px; }
+      .fact-main { font-size: 16px; }
+      .fact-main.mono { font-size: 15px; }
+      .actions { margin-top: 12px; }
+      .actions .card-head .hint { display: none; }
+      .act-grid { grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
+      .act { grid-template-columns: 1fr; justify-items: start; row-gap: 6px; padding: 12px; }
+      .act-ic { grid-row: auto; width: 36px; height: 36px; }
+      .act-d { display: none; }
+      .menu { left: auto; right: 0; min-width: 210px; }
+      .migs { grid-template-columns: 1fr; }
+      .mig { padding: 10px 16px; flex-wrap: wrap; }
+      .config dl { grid-template-columns: 1fr; }
+      .config dt { padding: 10px 16px 0; border-bottom: 0; font-size: 12.5px; }
+      .config dd { padding: 2px 16px 10px; overflow-wrap: anywhere; }
+    }
   `,
 })
 export class AppDetailPage {
@@ -406,6 +440,7 @@ export class AppDetailPage {
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
   protected readonly session = inject(Session);
+  protected readonly viewport = inject(Viewport);
   readonly app = input.required<string>();
   readonly env = input<string>();
   readonly unit = input<string>();
@@ -454,6 +489,8 @@ export class AppDetailPage {
   protected readonly promoteTargets = computed(() => this.envs().map((e) => e.env).filter((e) => e !== this.currentEnv()));
   protected readonly tabs = computed(() => {
     const admin = this.session.can('admin');
+    // En el celular no hay variables ni entornos: son de administración (D-086).
+    const desk = !this.viewport.mobile();
     const api = this.isApi();
     const t = (id: Tab, label: string, icon: string, count = 0, group = '') => ({ id, label, icon, count, group });
     return [
@@ -463,9 +500,9 @@ export class AppDetailPage {
       ...(api ? [t('migrations', 'Migraciones', 'layers', this.pendingCount())] : []),
       t('logs', 'Logs', 'terminal', 0, 'Operación'),
       ...(api ? [t('database', 'Base de datos', 'db')] : []),
-      ...(api && admin ? [t('vars', 'Variables', 'key')] : []),
+      ...(api && admin && desk ? [t('vars', 'Variables', 'key')] : []),
       t('config', 'Configuración', 'settings', 0, 'Ajustes'),
-      ...(admin ? [t('environments', 'Entornos', 'layers')] : []),
+      ...(admin && desk ? [t('environments', 'Entornos', 'layers')] : []),
     ];
   });
   protected readonly currentTab = computed<Tab>(() => {
@@ -501,6 +538,18 @@ export class AppDetailPage {
   protected readonly configText = CONFIG_TEXT;
 
   constructor() {
+    // Celular: las pestañas son una fila deslizable; la activa siempre queda a la vista.
+    effect(() => {
+      this.currentTab();
+      this.tabs();
+      this.detail();
+      if (!this.viewport.mobile()) return;
+      setTimeout(() => {
+        const nav = document.querySelector<HTMLElement>('.subnav');
+        const active = nav?.querySelector<HTMLElement>('a.active');
+        if (nav && active) nav.scrollTo({ left: active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2, behavior: 'smooth' });
+      }, 60);
+    });
     effect(() => {
       const app = this.app();
       this.reloadKey();

@@ -29,6 +29,9 @@ muestra las secciones entre la versión activa y la nueva.
   movimiento").
 - `hangar new --type project` y el asistente del panel crean proyectos web + API de una vez
   (`--web-repo`, `--routing same-domain`, `--env prod=tienda.cl,api.tienda.cl:main`).
+- Panel para celular: barra de navegación inferior, tablas como tarjetas, confirmaciones como hoja
+  inferior y logs a lo alto de la pantalla. En el celular se ve todo y se opera (nivel 2); la
+  administración (nivel 3) queda para el computador.
 - Backups del panel: botón Restaurar que abre la base de datos del entorno con el respaldo marcado.
 - Un componente no puede llamarse como un campo de entorno (`vars`, `migrations`, `database`…) ni
   `deploys` o `logs`: chocaba con el registro o con las rutas del panel.

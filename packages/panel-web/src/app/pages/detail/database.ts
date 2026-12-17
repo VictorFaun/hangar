@@ -4,6 +4,7 @@ import { ago, bytes, when } from '../../format';
 import type { BackupFile } from '../../types';
 import { Dialogs } from '../../ui/dialogs';
 import { Icon } from '../../ui/icon';
+import { Viewport } from '../../ui/viewport';
 import { Toasts } from '../../ui/toasts';
 
 const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', snapshot: 'snapshot' };
@@ -37,7 +38,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
                 <td class="nowrap" [title]="when(f.at)">{{ ago(f.at) }}</td>
                 <td class="r num">{{ bytes(f.size) }}</td>
                 <td class="r">
-                  @if (session.can('admin')) {
+                  @if (session.can('admin') && !viewport.mobile()) {
                     <button class="sm" (click)="restore(f)" [disabled]="!!busy()">
                       @if (busy() === 'restore:' + f.file) {<span class="spinner"></span>} @else {<hangar-icon name="restore" [size]="14" />}
                       Restaurar
@@ -52,7 +53,10 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
         </table>
       </div>
 
-      @if (session.can('admin') && sources().length) {
+      @if (session.can('admin') && viewport.mobile()) {
+        <div class="desk-only"><hangar-icon name="monitor" [size]="18" /><span><strong>Restaurar un respaldo o copiar datos de otro entorno</strong> se hace desde un computador. Desde aquí puedes hacer un backup.</span></div>
+      }
+      @if (session.can('admin') && sources().length && !viewport.mobile()) {
         <div class="card clone">
           <div class="card-head"><h2>Copiar datos de otro entorno</h2></div>
           <div class="clone-body">
@@ -95,6 +99,7 @@ export class DatabasePanel {
   private readonly dialogs = inject(Dialogs);
   private readonly toasts = inject(Toasts);
   protected readonly session = inject(Session);
+  protected readonly viewport = inject(Viewport);
   readonly app = input.required<string>();
   readonly env = input.required<string>();
   readonly component = input<string>();

@@ -418,6 +418,8 @@ Con el rol `admin` también puedes administrar sin terminal:
 
 Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorno o la app pide además escribir su nombre. Editar el registro pide el código solo si el cambio toca dominios.
 
+**En el celular** (pantallas de hasta 760 px) el panel cambia a una barra de navegación abajo (Inicio, Apps, Backups y Más), las tablas se ven como tarjetas y las confirmaciones suben desde abajo. Puedes ver todo y hacer las acciones de operación: reiniciar, pausar, volver a una release, promover, migrar y sacar un backup. Crear apps o entornos, editar el registro, cambiar variables y restaurar o copiar bases se hace desde un computador: en el celular esas opciones muestran un aviso. Es una decisión de uso: los permisos los sigue revisando el servidor, igual que en el computador.
+
 En **Accesos** (solo admin) ves los ingresos y también cada intento rechazado: peticiones desde fuera de Tailscale, sesiones vencidas, acciones sin permiso o con datos inválidos y códigos incorrectos. El filtro **Rechazos** muestra solo esos intentos. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
 
 1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
