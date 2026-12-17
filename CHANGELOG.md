@@ -5,6 +5,8 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Instalador probado en una VM con Ubuntu 24.04 mínimo: instala `libatomic1`, espera el candado de apt
+  y `pm2-apps` queda activo desde la primera instalación sin reiniciar.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,
   migraciones, Nginx avanzado y workflows reutilizables.
 - Operación: backups diarios con copia externa cifrada, `doctor --alert` por email y Telegram,

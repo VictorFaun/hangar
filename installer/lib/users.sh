@@ -6,7 +6,7 @@ ensure_user() {
   local user=$1
   if ! id "$user" >/dev/null 2>&1; then
     run adduser --disabled-password --gecos '' "$user"
-    CHANGED=1
+    mark_changed
   fi
 }
 
@@ -14,7 +14,7 @@ ensure_in_group() {
   local user=$1 group=$2
   if ! id -nG "$user" 2>/dev/null | tr ' ' '\n' | grep -qx "$group"; then
     run usermod -aG "$group" "$user"
-    CHANGED=1
+    mark_changed
   fi
 }
 
@@ -22,7 +22,7 @@ ensure_users() {
   step "Usuarios y grupos"
   if ! getent group hangar >/dev/null; then
     run groupadd --system hangar
-    CHANGED=1
+    mark_changed
   fi
   ensure_user apps
   ensure_user deploy
@@ -39,7 +39,7 @@ ensure_admin() {
   if ! id "$ADMIN_USER" >/dev/null 2>&1; then
     run adduser --disabled-password --gecos '' "$ADMIN_USER"
     created=1
-    CHANGED=1
+    mark_changed
   fi
   ensure_in_group "$ADMIN_USER" sudo
   [[ $DRY_RUN == 1 && $created == 1 ]] && return 0
@@ -55,7 +55,7 @@ ensure_admin() {
       else
         printf '%s\n' "$key" >>"$keys_file"
       fi
-      CHANGED=1
+      mark_changed
     fi
   done
   # Sin llaves configuradas: se copian las de quien instala (root o el usuario de sudo).
@@ -69,7 +69,7 @@ ensure_admin() {
     if [[ -n $source_keys && -s $source_keys ]]; then
       run cp "$source_keys" "$keys_file"
       log "llaves de $source_keys copiadas a $ADMIN_USER"
-      CHANGED=1
+      mark_changed
     fi
   fi
   if [[ $DRY_RUN != 1 ]]; then

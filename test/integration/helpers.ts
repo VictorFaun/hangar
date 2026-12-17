@@ -3,6 +3,7 @@
  * una VM de Multipass o, con HANGAR_TEST_HOST=<ip>, un VPS desechable por SSH (dev/vm.mjs).
  * Todas las pruebas se saltan si no hay ninguno de los dos.
  */
+import { Buffer } from 'node:buffer';
 import { execa, execaSync } from 'execa';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +53,9 @@ export interface Res {
   err: string;
 }
 
+/** Límite de un comando en la VM: menor que el de las pruebas (15 min) para que el fallo diga qué se colgó. */
+const EXEC_TIMEOUT_MS = 8 * 60 * 1000;
+
 export class Vm {
   /** IP del VPS en modo SSH; undefined con Multipass. */
   readonly host: string | undefined;
@@ -71,12 +75,22 @@ export class Vm {
   }
 
   /** Ejecuta un comando en la VM (lista de argumentos). */
-  async exec(args: string[], opts: { input?: string; sudo?: boolean } = {}): Promise<Res> {
+  async exec(args: string[], opts: { input?: string; sudo?: boolean; timeoutMs?: number } = {}): Promise<Res> {
     const full = [...(opts.sudo ? ['sudo'] : []), ...args];
     const [file, argv] = this.host
       ? ['ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${full.map(shq).join(' ')}`]]
-      : ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', ...full]];
-    const r = await execa(file, argv, { reject: false, ...(opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }) });
+      : // En Windows, multipass exec pierde las comillas: la línea viaja en base64 (dev/vm-run.sh).
+        ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, Buffer.from(full.map(shq).join(' ')).toString('base64')]];
+    // En Windows, multipass exec a veces no vuelve: se corta antes que el límite de la prueba.
+    const timeout = opts.timeoutMs ?? EXEC_TIMEOUT_MS;
+    const r = await execa(file, argv, {
+      reject: false,
+      timeout,
+      ...(opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }),
+    });
+    if (r.timedOut) {
+      return { code: 124, out: String(r.stdout ?? ''), err: `sin respuesta de ${file} tras ${timeout / 1000} s: ${full.join(' ').slice(0, 200)}\n${String(r.stderr ?? '')}` };
+    }
     return { code: r.exitCode ?? 1, out: String(r.stdout ?? ''), err: String(r.stderr ?? '') };
   }
 

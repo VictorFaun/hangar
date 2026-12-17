@@ -8,11 +8,12 @@ NODE_BIN=$RUNTIME_DIR/current/bin/node
 
 install_runtime() {
   step "Runtime de Node $RUNTIME_MAJOR para hangar"
+  # Los binarios oficiales de Node necesitan libatomic, que no viene en las imágenes mínimas de Ubuntu.
+  ensure_packages curl ca-certificates xz-utils libatomic1
   if [[ -x $NODE_BIN ]] && "$NODE_BIN" -v 2>/dev/null | grep -q "^v$RUNTIME_MAJOR\."; then
     log "ya instalado: $("$NODE_BIN" -v)"
     return 0
   fi
-  ensure_packages curl ca-certificates xz-utils
   local arch
   case $(uname -m) in
   x86_64) arch=x64 ;;
@@ -38,6 +39,7 @@ install_runtime() {
   mv -Tf "$RUNTIME_DIR/.current.tmp" "$RUNTIME_DIR/current"
   chown -R root:root "$RUNTIME_DIR"
   rm -rf "$tmp"
-  CHANGED=1
+  mark_changed
+  "$NODE_BIN" -v >/dev/null 2>&1 || die "el runtime $version no arranca: revisa las bibliotecas del sistema ($NODE_BIN -v)"
   log "instalado $version"
 }

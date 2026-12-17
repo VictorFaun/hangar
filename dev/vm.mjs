@@ -321,7 +321,9 @@ switch (command) {
       const r = ssh(rest);
       process.exit(r.status ?? 1);
     }
-    const r = multipass(['exec', VM, '--working-directory', MOUNT, '--', ...rest], { allowFail: true });
+    // En Windows, multipass exec pierde las comillas: la línea viaja en base64 (dev/vm-run.sh).
+    const line = Buffer.from(rest.map(shq).join(' ')).toString('base64');
+    const r = multipass(['exec', VM, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, line], { allowFail: true });
     process.exit(r.status ?? 1);
     break;
   }

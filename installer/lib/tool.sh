@@ -42,12 +42,12 @@ install_tool() {
         mv -T "$dest" "$old"
         mv -T "$staging" "$dest"
         rm -rf "$old"
-        CHANGED=1
+        mark_changed
         log "actualizado"
       fi
     else
       mv -T "$staging" "$dest"
-      CHANGED=1
+      mark_changed
       log "instalado"
     fi
   fi
@@ -62,7 +62,7 @@ activate_tool() {
   if [[ $current != "$VERSION" ]]; then
     run ln -sfn "$VERSION" "$OPT_DIR/.current.tmp"
     run mv -Tf "$OPT_DIR/.current.tmp" "$OPT_DIR/current"
-    CHANGED=1
+    mark_changed
     log "current → $VERSION"
   fi
   if [[ $(readlink /usr/local/bin/hangar 2>/dev/null || true) != "$OPT_DIR/current/bin/hangar" ]]; then

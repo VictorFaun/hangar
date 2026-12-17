@@ -42,7 +42,7 @@ run('TypeScript', process.execPath, [path.join(root, 'node_modules/typescript/bi
 // ShellCheck
 const shellFiles = (
   await Promise.all(
-    ['installer', 'scripts', 'templates', 'examples'].map((d) =>
+    ['installer', 'scripts', 'templates', 'examples', 'dev'].map((d) =>
       walk(path.join(root, d), async (f) => {
         if (f.endsWith('.sh')) return true;
         if (path.extname(f) !== '') return false;

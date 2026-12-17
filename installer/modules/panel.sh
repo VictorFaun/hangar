@@ -30,7 +30,7 @@ ensure_tailscale() {
   write_file /etc/apt/sources.list.d/tailscale.list 644 root:root \
     < <(printf 'deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu %s main\n' "$codename")
   apt_env
-  run apt-get update -q
+  run apt-get -o DPkg::Lock::Timeout=600 update -q
   ensure_packages tailscale
   run systemctl enable --now tailscaled
 }
@@ -51,7 +51,7 @@ tailscale_identity() {
 ensure_panel_user() {
   if ! id panel >/dev/null 2>&1; then
     run useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin panel
-    CHANGED=1
+    mark_changed
   fi
   ensure_dir "$DATA_DIR" 700 panel:panel
   # panel solo atraviesa /var/lib/hangar (root:hangar 770): no puede leer ni tocar state.json.

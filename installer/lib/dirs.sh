@@ -27,7 +27,7 @@ ensure_dirs() {
   for f in /var/lib/hangar/state.json /var/lib/hangar/audit.log; do
     if [[ ! -e $f ]]; then
       run install -m 660 -o root -g hangar /dev/null "$f"
-      CHANGED=1
+      mark_changed
     elif [[ $DRY_RUN != 1 ]]; then
       chown root:hangar "$f"
       chmod 660 "$f"
@@ -43,7 +43,7 @@ ensure_etc_git() {
   write_file /etc/hangar/.gitignore 644 root:root < <(printf '# Generado por hangar\nsecrets/\nsnippets/\n*.tmp\n')
   if [[ ! -d /etc/hangar/.git ]]; then
     run git -C /etc/hangar init -q -b main
-    CHANGED=1
+    mark_changed
   fi
   if [[ $DRY_RUN != 1 ]]; then
     git -C /etc/hangar config user.name "hangar"

@@ -7,7 +7,7 @@ ensure_base_packages() {
   apt_env
   if [[ $MODE == fresh ]]; then
     apt_update_once
-    run apt-get upgrade -y -q
+    run apt-get -o DPkg::Lock::Timeout=600 upgrade -y -q
   fi
   ensure_packages unattended-upgrades fail2ban ufw jq git curl ca-certificates xz-utils openssl acl rsync gzip
   ensure_command nginx nginx
@@ -35,7 +35,7 @@ ensure_timezone() {
   current=$(timedatectl show -p Timezone --value 2>/dev/null || true)
   if [[ $current != "$TIMEZONE" ]]; then
     run timedatectl set-timezone "$TIMEZONE"
-    CHANGED=1
+    mark_changed
   fi
   log "$TIMEZONE"
 }

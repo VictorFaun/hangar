@@ -29,7 +29,7 @@ ensure_firewall() {
   run ufw default allow outgoing >/dev/null
   if ! ufw status | grep -q 'Status: active'; then
     run ufw --force enable >/dev/null
-    CHANGED=1
+    mark_changed
   fi
   log "abiertos: $SSH_PORT, 80 y 443"
 }

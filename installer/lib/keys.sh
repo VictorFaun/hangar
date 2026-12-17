@@ -17,7 +17,7 @@ ensure_deploy_keys() {
       log "llave $scope ya instalada"
       continue
     fi
-    CHANGED=1
+    mark_changed
     if [[ $DRY_RUN == 1 ]]; then
       log "[dry-run] generaría la llave $scope"
       continue
@@ -42,7 +42,7 @@ ensure_server_secrets() {
   step "Secretos del servidor"
   local key=/etc/hangar/secrets/infra-push.key
   if [[ ! -f $key ]]; then
-    CHANGED=1
+    mark_changed
     if [[ $DRY_RUN == 1 ]]; then
       log "[dry-run] generaría $key"
     else
@@ -54,7 +54,7 @@ ensure_server_secrets() {
   fi
   local age_key=/etc/hangar/secrets/backup.age.key
   if [[ ! -f $age_key ]]; then
-    CHANGED=1
+    mark_changed
     if [[ $DRY_RUN == 1 ]]; then
       log "[dry-run] generaría $age_key"
     else

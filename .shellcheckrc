@@ -1,0 +1,2 @@
+# Los `source` de los scripts se resuelven desde el directorio de cada script, no desde el actual.
+source-path=SCRIPTDIR

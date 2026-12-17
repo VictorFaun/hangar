@@ -45,13 +45,16 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
     expect(r.out).toMatch(/127\.0\.0\.1:3306/);
     expect(r.out).toContain('permitrootlogin no');
     expect(r.out).toContain('passwordauthentication no');
-    expect(r.out).toMatch(/allowusers ubuntu deploy/);
+    // sshd -T muestra cada usuario de AllowUsers en su propia línea.
+    expect(r.out).toMatch(/^allowusers ubuntu$/m);
+    expect(r.out).toMatch(/^allowusers deploy$/m);
   });
 
   it('la llave standard solo puede ejecutar ci-gate (sin shell)', async () => {
     const r = await vm.sh('grep -c "command=\\"sudo -u apps /opt/hangar/current/bin/ci-gate --scope=" /home/deploy/.ssh/authorized_keys; sudo -l -U deploy');
     expect(r.out).toMatch(/^2$/m);
-    expect(r.out).toContain('/opt/hangar/current/bin/ci-gate --scope=standard');
+    // sudo -l escapa el = de los argumentos: --scope\=standard.
+    expect(r.out).toMatch(/\/opt\/hangar\/current\/bin\/ci-gate --scope\\?=standard/);
   });
 
   it('una segunda ejecución no cambia nada', async () => {
@@ -70,7 +73,7 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
   });
 
   it('ShellCheck pasa dentro de la VM', async () => {
-    await vm.sh('command -v shellcheck >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q shellcheck >/dev/null');
+    await vm.sh('command -v shellcheck >/dev/null || { apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q shellcheck >/dev/null; }');
     const r = await vm.exec(['bash', '-c', 'shopt -s nullglob; shellcheck -x -S style installer/install.sh installer/lib/*.sh installer/bin/* installer/modules/*.sh scripts/*.sh 2>&1']);
     expect(r.code, r.out).toBe(0);
   });

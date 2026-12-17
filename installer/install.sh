@@ -44,7 +44,6 @@ ACTIVATE=1
 SERVER_NAME=""
 ADMIN_USER=""
 SSH_PORT=22
-EMAIL=""
 TIMEZONE=""
 MODULE_MYSQL=true
 ADMIN_KEYS=()
@@ -102,7 +101,7 @@ pkg_hangar() {
   local js
   js=$(package_js)
   [[ -f $js ]] || die "no existe $js: compila con npm run build"
-  if [[ -x $NODE_BIN ]]; then
+  if [[ -x $NODE_BIN ]] && "$NODE_BIN" -v >/dev/null 2>&1; then
     "$NODE_BIN" "$js" "$@"
   elif [[ $DRY_RUN == 1 ]] && command -v node >/dev/null; then
     node "$js" "$@"
@@ -179,7 +178,6 @@ load_config() {
     SERVER_NAME) SERVER_NAME=$value ;;
     ADMIN_USER) ADMIN_USER=$value ;;
     SSH_PORT) SSH_PORT=$value ;;
-    EMAIL) EMAIL=$value ;;
     TIMEZONE) TIMEZONE=$value ;;
     MODULE_MYSQL) MODULE_MYSQL=$value ;;
     ADMIN_KEY) ADMIN_KEYS+=("$value") ;;
@@ -193,7 +191,7 @@ load_config() {
 seed_server_yml() {
   if [[ ! -f /etc/hangar/server.yml ]]; then
     run install -m 644 -o root -g root "$SEED_CONFIG" /etc/hangar/server.yml
-    CHANGED=1
+    mark_changed
   fi
 }
 
@@ -208,7 +206,7 @@ system_files() {
     die "no se pudieron escribir los archivos del sistema"
   }
   printf '%s\n' "$out" | sed 's/^/    /'
-  if grep -q 'actualizados' <<<"$out"; then CHANGED=1; fi
+  if grep -q 'actualizados' <<<"$out"; then mark_changed; fi
 }
 
 final_doctor() {

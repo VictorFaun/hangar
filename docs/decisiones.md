@@ -653,3 +653,24 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - Movimiento: solo un panel que se abre en un eje (menús y diálogos) y la hoja del celular. Se quitan las manchas, el brillo, el avión, la barra animada y la entrada en cascada de cada página.
   - `DESIGN.md` y `PRODUCT.md` en `packages/panel-web/` describen el sistema y el producto para futuros cambios de diseño.
 - Alternativas descartadas: "Señalética de seguridad" (la asignada por el sorteo de direcciones; el usuario prefirió la consola), "Mapa de metro" (la metáfora más usada para salud de servicios y se satura con muchas apps), el panel estándar con tarjetas blancas, y pulir el diseño naranjo (no resolvía los problemas de fondo).
+
+## D-088 – El instalador instala libatomic1 y espera el candado de apt
+- Fecha: 2026-12-17
+- Hito: M2
+- Contexto: en la imagen mínima de Ubuntu 24.04 de Multipass, el runtime oficial de Node no arrancaba porque le faltaba `libatomic.so.1`, y el error aparecía como "server.yml inválido". En un servidor recién creado, `unattended-upgrades` además puede tener tomado el candado de apt.
+- Decisión: `install_runtime` instala `libatomic1` junto con `curl`, `ca-certificates` y `xz-utils`, y comprueba que `node -v` arranque antes de seguir. Si no arranca, el error lo dice tal cual. Todas las llamadas a `apt-get` usan `-o DPkg::Lock::Timeout=600`, así que esperan hasta 10 minutos a que se libere el candado en vez de fallar.
+- Alternativas descartadas: usar el Node de los paquetes de Ubuntu (no es la versión 26 que exige el proyecto) y reintentar apt en un bucle propio (apt ya trae la espera).
+
+## D-089 – pm2-apps lo levanta systemd, no el daemon que dejó la instalación
+- Fecha: 2026-12-17
+- Hito: M2
+- Contexto: `pm2 install pm2-logrotate` dejaba un daemon de PM2 corriendo fuera de systemd. Al hacer `systemctl enable --now pm2-apps`, `pm2 resurrect` se conectaba a ese daemon y no se escribía el archivo de PID que systemd espera. El servicio quedaba fallido hasta reiniciar el servidor, y `hangar doctor` lo reportaba.
+- Decisión: solo cuando se crea la unidad (`pm2 startup`, que pasa una sola vez y con PM2 todavía sin apps), el instalador hace `pm2 save` y `pm2 kill`, y después arranca el servicio. Antes de levantarlo hace `systemctl reset-failed`. Si la unidad ya existe, en `--adopt` y `--upgrade`, no se toca el daemon, así que nunca se cortan apps.
+- Alternativas descartadas: cambiar la unidad a `Type=oneshot` (se aleja de lo que genera `pm2 startup` y de lo que los usuarios de PM2 conocen) y reiniciar el servidor al final (corta el servicio).
+
+## D-090 – Las pruebas de integración envían los comandos a la VM en base64
+- Fecha: 2026-12-17
+- Hito: M2
+- Contexto: en Windows, `multipass exec` pierde las comillas dobles de los argumentos, y a veces no vuelve aunque el comando ya haya terminado en la VM. ShellCheck nunca había corrido sobre el instalador, porque no está en el PATH del PC.
+- Decisión: `test/integration/helpers.ts` y `npm run vm -- exec` arman la línea con cada argumento entre comillas simples, la codifican en base64 y la ejecutan con `dev/vm-run.sh`, que la decodifica en la VM. Cada comando de las pruebas tiene un límite de 8 minutos, menor que el de la prueba, para que el fallo diga qué comando se colgó. Se agrega `.shellcheckrc` con `source-path=SCRIPTDIR` para que ShellCheck siga los `source` de cada script. Las asignaciones `CHANGED=1` pasan a ser la función `mark_changed`, y se quita la variable `EMAIL`, que el instalador no usaba.
+- Alternativas descartadas: usar SSH con la llave de Multipass (leerla exige permisos de administrador en Windows) y escapar las comillas para Windows (depende de cómo cada versión de Multipass vuelve a armar la línea).

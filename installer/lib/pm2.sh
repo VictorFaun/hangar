@@ -18,12 +18,12 @@ ensure_apps_node() {
   step "Node de las apps (nvm) y PM2"
   if [[ ! -s $APPS_HOME/.nvm/nvm.sh ]]; then
     as_apps git clone -q --depth 1 --branch "$NVM_VERSION" https://github.com/nvm-sh/nvm.git "$APPS_HOME/.nvm"
-    CHANGED=1
+    mark_changed
   fi
   if [[ -z $(apps_node_bin) ]]; then
     # shellcheck disable=SC2016  # el script se evalúa en la shell de apps
     as_apps bash -c 'source "$HOME/.nvm/nvm.sh" && nvm install "$1" >/dev/null && nvm alias default "$1" >/dev/null' _ "$APPS_NODE_DEFAULT"
-    CHANGED=1
+    mark_changed
   fi
   [[ $DRY_RUN == 1 && -z $(apps_node_bin) ]] && return 0
   local bin
@@ -31,20 +31,24 @@ ensure_apps_node() {
   [[ -n $bin ]] || die "no se encontró el Node de las apps"
   if [[ ! -x $bin/pm2 ]]; then
     as_apps env PATH="$bin:/usr/bin:/bin" npm install -g --no-fund --no-audit pm2
-    CHANGED=1
+    mark_changed
   fi
   if [[ ! -d $APPS_HOME/.pm2/modules/pm2-logrotate ]]; then
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 install pm2-logrotate
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 set pm2-logrotate:max_size 10M
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 set pm2-logrotate:retain 7
-    CHANGED=1
+    mark_changed
   fi
   if [[ ! -f /etc/systemd/system/pm2-apps.service ]]; then
     run env PATH="$bin:$PATH" "$bin/pm2" startup systemd -u apps --hp "$APPS_HOME"
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 save --force
-    CHANGED=1
+    # `pm2 install` dejó un daemon fuera de systemd. Si sigue vivo, el servicio no puede escribir su
+    # PID y systemd lo da por fallido. Recién instalado no tiene apps: se cierra y lo levanta systemd.
+    as_apps env PATH="$bin:/usr/bin:/bin" pm2 kill >/dev/null
+    mark_changed
   fi
   if ! systemctl is-active --quiet pm2-apps; then
+    run systemctl reset-failed pm2-apps 2>/dev/null || true
     run systemctl enable --now pm2-apps
   fi
   log "Node $("$bin/node" -v 2>/dev/null || echo '?') y PM2 para apps"

@@ -5,6 +5,10 @@
 DRY_RUN=${DRY_RUN:-0}
 CHANGED=0
 
+# Anota que la ejecución cambió algo (install.sh lo informa al final).
+# shellcheck disable=SC2034  # CHANGED la lee install.sh
+mark_changed() { CHANGED=1; }
+
 step() { printf '\n==> %s\n' "$*"; }
 log() { printf '    %s\n' "$*"; }
 warn() { printf 'aviso: %s\n' "$*" >&2; }
@@ -42,7 +46,7 @@ write_file() {
     fi
     return 0
   fi
-  CHANGED=1
+  mark_changed
   if [[ $DRY_RUN == 1 ]]; then
     printf '    [dry-run] escribir %s\n' "$path"
     diff -u "$path" "$tmp" 2>/dev/null | sed 's/^/      /' || true
@@ -58,7 +62,7 @@ write_file() {
 ensure_dir() {
   local path=$1 mode=$2 owner=$3
   if [[ ! -d $path ]]; then
-    CHANGED=1
+    mark_changed
     run install -d -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$path"
     return 0
   fi
@@ -83,7 +87,7 @@ APT_UPDATED=0
 apt_update_once() {
   if [[ $APT_UPDATED == 0 ]]; then
     apt_env
-    run apt-get update -q
+    run apt-get -o DPkg::Lock::Timeout=600 update -q
     APT_UPDATED=1
   fi
 }
@@ -97,8 +101,8 @@ ensure_packages() {
   if ((${#missing[@]} > 0)); then
     apt_update_once
     log "instalando: ${missing[*]}"
-    run apt-get install -y -q --no-install-recommends "${missing[@]}"
-    CHANGED=1
+    run apt-get -o DPkg::Lock::Timeout=600 install -y -q --no-install-recommends "${missing[@]}"
+    mark_changed
   fi
 }
 
