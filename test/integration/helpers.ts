@@ -4,6 +4,8 @@
  * Todas las pruebas se saltan si no hay ninguno de los dos.
  */
 import { Buffer } from 'node:buffer';
+import { randomBytes } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { execa, execaSync } from 'execa';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,19 +77,30 @@ export class Vm {
   }
 
   /** Ejecuta un comando en la VM (lista de argumentos). */
-  async exec(args: string[], opts: { input?: string; sudo?: boolean; timeoutMs?: number } = {}): Promise<Res> {
+  async exec(args: string[], opts: { input?: string | Buffer; sudo?: boolean; timeoutMs?: number } = {}): Promise<Res> {
     const full = [...(opts.sudo ? ['sudo'] : []), ...args];
+    let line = full.map(shq).join(' ');
+    let stdinFile = '';
+    if (!this.host && opts.input !== undefined) {
+      // En Windows, multipass exec no cierra la entrada estándar: los datos van por un archivo de la
+      // carpeta montada (dev/.vm/ está en .gitignore) y se borran al terminar.
+      const name = randomBytes(8).toString('hex');
+      stdinFile = path.join(ROOT, 'dev', '.vm', 'stdin', name);
+      await mkdir(path.dirname(stdinFile), { recursive: true });
+      await writeFile(stdinFile, opts.input, { mode: 0o600 });
+      line += ` < ${shq(`${MOUNT}/dev/.vm/stdin/${name}`)}`;
+    }
     const [file, argv] = this.host
-      ? ['ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${full.map(shq).join(' ')}`]]
+      ? ['ssh', [...sshArgs(this.host), `cd ${shq(MOUNT)} 2>/dev/null || cd ~; ${line}`]]
       : // En Windows, multipass exec pierde las comillas: la línea viaja en base64 (dev/vm-run.sh).
-        ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, Buffer.from(full.map(shq).join(' ')).toString('base64')]];
+        ['multipass', ['exec', this.name, '--working-directory', MOUNT, '--', 'bash', `${MOUNT}/dev/vm-run.sh`, Buffer.from(line).toString('base64')]];
     // En Windows, multipass exec a veces no vuelve: se corta antes que el límite de la prueba.
     const timeout = opts.timeoutMs ?? EXEC_TIMEOUT_MS;
     const r = await execa(file, argv, {
       reject: false,
       timeout,
-      ...(opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }),
-    });
+      ...(this.host && opts.input !== undefined ? { input: opts.input } : { stdin: 'ignore' as const }),
+    }).finally(() => (stdinFile ? rm(stdinFile, { force: true }) : undefined));
     if (r.timedOut) {
       return { code: 124, out: String(r.stdout ?? ''), err: `sin respuesta de ${file} tras ${timeout / 1000} s: ${full.join(' ').slice(0, 200)}\n${String(r.stderr ?? '')}` };
     }

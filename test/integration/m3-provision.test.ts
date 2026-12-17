@@ -93,12 +93,13 @@ describe.skipIf(!hasTarget)('M3: apply, env, vars y remove en la VM', () => {
       expect(r.code, r.out + r.err).toBe(0);
     }
     const r = await vm.sh(
-      'ls -A /srv/apps; ls /etc/nginx/sites-enabled | grep -c "^hangar-" || true; ls /etc/ssl/hangar 2>/dev/null; ' +
+      'ls -A /srv/apps; ls /etc/nginx/sites-enabled | grep -v "^hangar-default.conf$" | grep -c "^hangar-" || true; ls /etc/ssl/hangar 2>/dev/null; ' +
         'mysql -N -e "SHOW DATABASES" | grep -cE "^(demo|demo_qa|clinica)$" || true; ' +
         'mysql -N -e "SELECT COUNT(*) FROM mysql.user WHERE User LIKE \'demo%\' OR User LIKE \'clinica%\'"; ' +
         'sudo -u apps bash -c "source ~/.nvm/nvm.sh >/dev/null; pm2 jlist" | grep -c demo || true; ' +
         'jq ".units | length" /var/lib/hangar/state.json; ls /etc/hangar/apps',
     );
+    // hangar-default.conf es el servidor por defecto del sistema (cierra dominios desconocidos): se queda.
     const lines = r.out.trim().split('\n');
     expect(lines).toEqual(['0', '0', '0', '0', '0']);
     // Los respaldos sí quedan
