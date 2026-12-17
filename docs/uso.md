@@ -317,6 +317,12 @@ mysql.createPool({
 
 Otros clientes (Prisma, TypeORM, Sequelize) tienen una opción equivalente o aceptan `ssl`.
 
+Hangar lo detecta en tres momentos:
+
+- **En cada deploy**, si la app depende de `mysql2` y su código no menciona `allowPublicKeyRetrieval`, `serverPublicKey` ni `ssl`, muestra un aviso. No bloquea el deploy.
+- **Si el healthcheck del deploy falla** por este error, el mensaje explica la causa y el arreglo.
+- **`hangar doctor`** consulta el healthcheck de cada API. Si la API no responde 200, o si su log de errores de las últimas 24 horas muestra el error, lo informa con la misma ayuda. Como `doctor --alert` corre cada hora, te enteras cuando MySQL se reinicia y la app empieza a fallar.
+
 ## Nginx
 
 Se ajusta en el bloque `nginx` del registro (para la app, un entorno o una ruta), y se aplica con `hangar apply`:
@@ -362,7 +368,7 @@ hangar remove api-tienda            # respalda todo y borra la app (pide escribi
 ```bash
 hangar status                         # apps y entornos: estado, dominio, puerto, release, CPU, RAM
 hangar logs api-tienda@prod --follow  # PM2 y Nginx; --app o --nginx para filtrar, -n líneas
-hangar doctor                         # servicios, configuración, certificados, disco, RAM, procesos y backups
+hangar doctor                         # servicios, configuración, certificados, disco, RAM, procesos, healthcheck de las APIs y backups
 hangar alert test                     # prueba el canal de alertas
 ```
 
@@ -380,7 +386,7 @@ El instalador las deja en `/etc/cron.d/hangar`, con la hora de `server.timezone`
 
 ### Alertas
 
-`doctor --alert` avisa por el canal de `alerts` cuando aparece un problema: disco sobre 80 %, RAM sobre 90 %, un certificado a menos de 7 días de vencer, un proceso que se reinicia en bucle, o un backup de más de 26 horas. Los avisos menores (disco sobre 70 %, certificado a menos de 21 días, versión nueva de Hangar) solo aparecen en `hangar doctor`. No repite el mismo aviso cada hora: manda un recordatorio cada 24 horas mientras siga y un aviso cuando se resuelve.
+`doctor --alert` avisa por el canal de `alerts` cuando aparece un problema: disco sobre 80 %, RAM sobre 90 %, un certificado a menos de 7 días de vencer, un proceso que se reinicia en bucle, una API que no responde su healthcheck, o un backup de más de 26 horas. Los avisos menores (disco sobre 70 %, certificado a menos de 21 días, versión nueva de Hangar) solo aparecen en `hangar doctor`. No repite el mismo aviso cada hora: manda un recordatorio cada 24 horas mientras siga y un aviso cuando se resuelve.
 
 ### Backups
 

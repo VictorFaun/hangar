@@ -317,6 +317,19 @@ describe('deploy', () => {
     expect(st.last_deploy!.result).toBe('reverted');
   });
 
+  it('si el healthcheck falla por un problema conocido, el mensaje explica cómo arreglarlo', async () => {
+    env = await setup();
+    env.sys.net = fakeNet({
+      fetch: (async () => new Response('{"error":"Server requested authentication using caching_sha2_password, which needs the server\'s RSA public key."}', { status: 500 })) as typeof fetch,
+    });
+    const { io: i, output } = io();
+    expect(await runGate(env.sys, 'standard', 'deploy api-tienda ccccccc qa usuario/api-tienda', i)).toBe(GateExit.DEPLOY_REVERTED);
+    const message = (lastResult(output).results[0] as { message?: string }).message ?? '';
+    expect(message).toContain('respondió 500: la app no se puede autenticar en MySQL 8');
+    expect(message).toContain('allowPublicKeyRetrieval: true');
+    expect((await readState(env.sys)).units['api-tienda-qa']!.last_deploy!.message).toContain('allowPublicKeyRetrieval');
+  });
+
   it('despliega una web con su config.json y la comprueba en el Nginx local', async () => {
     env = await setup();
     const web = [{ name: 'index.html', body: '<html>' }];

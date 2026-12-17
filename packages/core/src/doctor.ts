@@ -1,7 +1,10 @@
 /** `hangar doctor`: revisiones de salud del servidor. */
 import * as fs from 'node:fs/promises';
+import path from 'node:path';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
 import { exists, readLink, readText, writeFile } from './fsx';
+import { hintFor, readTail } from './hints';
+import { idOf } from './vars';
 import { sendAlert, type Alert, type AlertDelivery } from './alerts';
 import { readBackupStatus } from './backups';
 import { certExpiry, certMode, certPaths } from './certs';
@@ -233,6 +236,44 @@ export const processChecks: DoctorCheck = async (sys, ctx) => {
   return out;
 };
 
+/** Horas en que un error del log de la app todavía se considera reciente. */
+const RECENT_LOG_HOURS = 24;
+
+/**
+ * Las APIs en línea responden su healthcheck (un intento), y su log de errores reciente no muestra
+ * problemas conocidos. Si el error es conocido, el mensaje trae la ayuda (D-095).
+ */
+export const healthChecks: DoctorCheck = async (sys, ctx) => {
+  const units = (await appliedUnits(sys, ctx)).filter(({ u, s }) => u.type === 'api' && s.current && !s.paused && s.port);
+  if (units.length === 0) return [];
+  const out: CheckResult[] = [];
+  for (const { u, s } of units) {
+    let status: number | undefined;
+    let body = '';
+    let failure: string | undefined;
+    try {
+      const res = await sys.net.fetch(`http://127.0.0.1:${s.port}${u.healthcheck}`, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
+      status = res.status;
+      if (status !== 200) body = (await res.text().catch(() => '')).slice(0, 2000);
+    } catch (e) {
+      failure = (e as Error).message;
+    }
+    const log = path.join(sys.paths.logsDir(idOf(u)), 'error.log');
+    const stat = await fs.stat(log).catch(() => undefined);
+    const recent = stat && sys.now().getTime() - stat.mtime.getTime() < RECENT_LOG_HOURS * 3_600_000;
+    const logHint = recent ? hintFor(await readTail(log, 16 * 1024)) : undefined;
+    if (status !== 200) {
+      const why = status ? `respondió ${status}` : `no respondió (${failure ?? 'sin detalle'})`;
+      const hint = hintFor(body) ?? logHint;
+      out.push(err(`health-${u.vhost}`, `${u.ref}: el healthcheck ${u.healthcheck} ${why}${hint ? `: ${hint}` : ''}`));
+    } else if (logHint) {
+      out.push(warn(`applog-${u.vhost}`, `${u.ref}: el log de errores de las últimas ${RECENT_LOG_HOURS} horas muestra un problema conocido: ${logHint}`));
+    }
+  }
+  if (out.length === 0) out.push(ok('health', `${units.length} API(s) responden su healthcheck`));
+  return out;
+};
+
 export const backupChecks: DoctorCheck = async (sys, ctx) => {
   if (!ctx.model) return [];
   const status = await readBackupStatus(sys);
@@ -324,7 +365,7 @@ export async function doctorAlert(sys: Sys, server: ServerConfig, report: Doctor
 }
 
 /** Revisiones registradas. */
-export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, backupChecks, dnsChecks, versionCheck];
+export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, healthChecks, backupChecks, dnsChecks, versionCheck];
 
 export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS): Promise<DoctorReport> {
   let model: ConfigModel | undefined;

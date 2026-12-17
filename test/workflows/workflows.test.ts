@@ -57,7 +57,7 @@ describe.skipIf(!bash || !hasCommand('tar'))('pasos de Bash', () => {
     }
     const res = await r.run(stepScript(api, 'build', 'Empaquetar (sin node_modules, .git ni .env)'), { cwd: src });
     expect(res.code, res.out).toBe(0);
-    const list = String((await execa('tar', ['-tzf', 'hangar-package.tar.gz'], { cwd: r.temp })).stdout).split('\n');
+    const list = String((await execa('tar', ['-tzf', 'hangar-package.tar.gz'], { cwd: r.temp })).stdout).split(/\r?\n/); // el tar de Windows termina las líneas con \r\n
     expect(list).toContain('./server.js');
     expect(list).toContain('./migrations/001-notas.sql');
     expect(list.filter((f) => /node_modules|\.git\/|\.env/.test(f))).toEqual([]);
@@ -77,7 +77,7 @@ describe.skipIf(!bash || !hasCommand('tar'))('pasos de Bash', () => {
 
     const pack = await r.run(stepScript(web, 'build', 'Empaquetar'), { cwd: src, env: { OUTPUT: 'www' } });
     expect(pack.code, pack.out).toBe(0);
-    const list = String((await execa('tar', ['-tzf', 'hangar-package.tar.gz'], { cwd: r.temp })).stdout).split('\n');
+    const list = String((await execa('tar', ['-tzf', 'hangar-package.tar.gz'], { cwd: r.temp })).stdout).split(/\r?\n/); // el tar de Windows termina las líneas con \r\n
     expect(list).toContain('./index.html');
     expect(list).toContain('./assets/app.js');
   });

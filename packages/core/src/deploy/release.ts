@@ -15,6 +15,7 @@ import { assertRelease, RE, type Ref } from '../naming';
 import { APPS_USER, deleteProcess, ensureNodeVersion, startOrReload, writeEcosystem } from '../pm2';
 import { pushDeploy, readState, unitState, updateState, type DeployRecord, type ReleaseMeta } from '../state';
 import { mutate, query, record, type Sys } from '../sys';
+import { hintFor, mysql2Warning, readTail } from '../hints';
 import { idOf } from '../vars';
 
 const NODE_MARKER = '.hangar-node';
@@ -120,14 +121,23 @@ async function prepareStatic(sys: Sys, u: ResolvedEnv, dir: string): Promise<voi
 // Healthcheck
 // ---------------------------------------------------------------------------
 
-export async function apiHealth(sys: Sys, u: ResolvedEnv, port: number, attempts = 30): Promise<{ ok: boolean; status?: number; message?: string }> {
+export interface HealthResult {
+  ok: boolean;
+  status?: number;
+  message?: string;
+  /** Inicio del cuerpo de una respuesta que no fue 200 (para reconocer problemas conocidos). */
+  body?: string;
+}
+
+export async function apiHealth(sys: Sys, u: ResolvedEnv, port: number, attempts = 30): Promise<HealthResult> {
   const url = `http://127.0.0.1:${port}${u.healthcheck}`;
-  let last: { ok: boolean; status?: number; message?: string } = { ok: false, message: 'sin respuesta' };
+  let last: HealthResult = { ok: false, message: 'sin respuesta' };
   for (let i = 0; i < attempts; i++) {
     try {
       const res = await sys.net.fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
       last = { ok: res.status === 200, status: res.status };
       if (last.ok) return last;
+      last.body = (await res.text().catch(() => '')).slice(0, 2000);
     } catch (err) {
       last = { ok: false, message: (err as Error).message };
     }
@@ -167,7 +177,7 @@ async function startApi(sys: Sys, u: ResolvedEnv, release: string, paused: boole
   if (!paused) await startOrReload(sys, u);
 }
 
-async function health(sys: Sys, u: ResolvedEnv, port: number | undefined, paused: boolean) {
+async function health(sys: Sys, u: ResolvedEnv, port: number | undefined, paused: boolean): Promise<HealthResult> {
   if (paused) return { ok: true, message: 'entorno pausado: no se comprueba' };
   return u.type === 'api' ? apiHealth(sys, u, port!) : staticHealth(sys, u);
 }
@@ -206,7 +216,14 @@ export async function activateRelease(sys: Sys, u: ResolvedEnv, release: string,
 
     sys.log.step(`Preparando ${release} en ${u.ref}…`);
     await linkShared(sys, u, dir);
-    if (u.type === 'api') sys.log.info(`  ${await installDependencies(sys, u, dir, previous)}`);
+    if (u.type === 'api') {
+      sys.log.info(`  ${await installDependencies(sys, u, dir, previous)}`);
+      // Aviso preventivo (D-095): no bloquea el deploy.
+      if (u.database) {
+        const warning = await mysql2Warning(dir);
+        if (warning) sys.log.warn(`${u.ref}: ${warning}`);
+      }
+    }
     else await prepareStatic(sys, u, dir);
 
     if (opts.beforeActivate) {
@@ -224,7 +241,10 @@ export async function activateRelease(sys: Sys, u: ResolvedEnv, release: string,
     const h = sys.dryRun ? { ok: true } : await health(sys, u, port, paused);
 
     if (!h.ok) {
-      const why = h.status ? `respondió ${h.status}` : (h.message ?? 'no respondió');
+      const base = h.status ? `respondió ${h.status}` : (h.message ?? 'no respondió');
+      // Si el error es un problema conocido, se explica (D-095).
+      const hint = u.type === 'api' ? (hintFor(h.body) ?? hintFor(await readTail(path.join(sys.paths.logsDir(id), 'error.log'), 16 * 1024))) : undefined;
+      const why = hint ? `${base}: ${hint}` : base;
       sys.log.warn(`${u.ref}: el healthcheck falló (${why}); se vuelve a ${previous ?? 'nada'}`);
       if (previous && previous !== release) {
         await switchTo(sys, u, previous);

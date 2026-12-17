@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { alertTest, sendAlert } from '../src/alerts';
 import { loadConfig } from '../src/config/load';
 import type { ServerConfig } from '../src/config/types';
-import { backupChecks, certChecks, doctorAlert, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, type DoctorReport } from '../src/doctor';
+import { backupChecks, certChecks, doctorAlert, healthChecks, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, type DoctorReport } from '../src/doctor';
 import { cleanup, logFiles, logs, status } from '../src/ops';
 import { updateState } from '../src/state';
 import type { MailMessage, Sys } from '../src/sys';
@@ -134,6 +134,38 @@ describe('doctor', () => {
     const r = await processChecks(env.sys, { model, memory });
     expect(r.map((c) => c.id)).toEqual(['proc-api-tienda-prod', 'restarts-api-tienda-prod']);
     expect(r[1]!.message).toContain('se reinició 4 veces');
+  });
+
+  it('healthcheck de las APIs: un error conocido trae la ayuda (los entornos en pausa no cuentan)', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    const asked: string[] = [];
+    const answer = { status: 200, body: 'ok' };
+    const sys: Sys = {
+      ...env.sys,
+      net: fakeNet({ fetch: (async (url: string) => (asked.push(url), new Response(answer.body, { status: answer.status }))) as typeof fetch }),
+    };
+    expect((await healthChecks(sys, { model, memory: {} })).map((c) => [c.id, c.level])).toEqual([['health', 'ok']]);
+    expect(asked).toEqual(['http://127.0.0.1:3001/health']);
+
+    answer.status = 500;
+    answer.body = JSON.stringify({ error: "Server requested authentication using caching_sha2_password, which needs the server's RSA public key." });
+    const failed = await healthChecks(sys, { model, memory: {} });
+    expect(failed.map((c) => [c.id, c.level])).toEqual([['health-api-tienda-prod', 'error']]);
+    expect(failed[0]!.message).toContain('respondió 500: la app no se puede autenticar en MySQL 8');
+    expect(failed[0]!.message).toContain('allowPublicKeyRetrieval: true');
+
+    // Responde, pero el log de errores reciente muestra el problema: aviso.
+    answer.status = 200;
+    const log = path.join(env.root, 'srv/apps/api-tienda/prod/shared/logs/error.log');
+    await mkdir(path.dirname(log), { recursive: true });
+    await fsWrite(log, 'Error: Public Key Retrieval is not allowed\n');
+    await utimes(log, env.sys.now(), env.sys.now());
+    expect((await healthChecks(sys, { model, memory: {} })).map((c) => [c.id, c.level])).toEqual([['applog-api-tienda-prod', 'warning']]);
+    // Un log viejo ya no se considera.
+    const old = new Date(env.sys.now().getTime() - 3 * 86_400_000);
+    await utimes(log, old, old);
+    expect((await healthChecks(sys, { model, memory: {} })).map((c) => c.id)).toEqual(['health']);
   });
 
   it('certificados por vencer y backups atrasados', async () => {

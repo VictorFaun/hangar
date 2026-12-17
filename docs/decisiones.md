@@ -704,3 +704,13 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: al recuperar un servidor, `install.sh --fresh` genera su propio par `infra-push.key` / `infra-push.key.pub`, y el usuario restaura solo la llave privada que guardó. Con `-i`, OpenSSH ofrece la llave pública del `.pub` si existe. Ofrecía la de la instalación nueva, que el repo infra no conoce, y `config restore` fallaba con "Permission denied (publickey)", sin ninguna pista de la causa.
 - Decisión: antes de usar la llave de infra (`config push` y `config restore`), hangar calcula la pública con `ssh-keygen -y`. Si `infra-push.key.pub` no coincide, lo reescribe (600) y lo avisa. Si coincide, no lo toca. `docs/uso.md` aclara que basta con restaurar la llave privada.
 - Alternativas descartadas: pedir al usuario que también restaure o borre el `.pub` (es fácil de olvidar y el error no lo explica) y no pasar la llave con `-i` (ssh usaría las llaves de root, que no corresponden).
+
+## D-095 – Avisos de problemas conocidos de las apps (mysql2 con MySQL 8)
+- Fecha: 2026-12-17
+- Hito: M8 (pedido del usuario)
+- Contexto: con D-091, una app con `mysql2` sin `allowPublicKeyRetrieval` deja de conectarse después de cada reinicio de MySQL. Hangar solo decía "el healthcheck falló (respondió 500)", y `doctor` no lo notaba, porque el proceso seguía `online` en PM2. El usuario puede no saber que su app usa `mysql2`.
+- Decisión: nuevo módulo `core/src/hints.ts` con los problemas conocidos (patrón del mensaje y ayuda). Se usa en tres puntos:
+  1. En el deploy de una API con base, si `package.json` depende de `mysql2` y el código (sin `node_modules`, hasta 3000 archivos) no menciona `allowPublicKeyRetrieval`, `serverPublicKey` ni `ssl`, se muestra un aviso que no bloquea.
+  2. Si el healthcheck del deploy falla, se busca el patrón en el cuerpo de la respuesta y en los últimos 16 KB de `error.log`. Si aparece, la ayuda va en el mensaje, en el estado y en el panel.
+  3. Nuevo chequeo `healthChecks` de `doctor`: un intento al healthcheck de cada API en línea. Si no responde 200 es un error (`health-<vhost>`); si el log de errores de las últimas 24 horas muestra un problema conocido, es un aviso. `self-update` no se revierte por los `health-*` nuevos, porque la actualización no toca las apps.
+- Alternativas descartadas: revisar en la instalación (todavía no hay apps), bloquear el deploy (una app puede usar TLS u otra solución que la búsqueda no reconoce) y revisar solo los logs (la app de ejemplo, como muchas, devuelve el error en la respuesta y no lo escribe en el log).

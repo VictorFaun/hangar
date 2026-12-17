@@ -277,7 +277,9 @@ async function applyUpdate(sys: Sys, from: string, to: string, pkg: string): Pro
       throw new HangarError(`hangar doctor de la versión ${to} no respondió: ${doctor.stderr.trim()}`);
     }
     const before = errorIds(pre);
-    const newErrors = [...errorIds(post)].filter((id) => !before.has(id));
+    // El healthcheck de las APIs va directo a su puerto: la actualización no lo cambia, y una app
+    // que empieza a fallar sola no es motivo para volver atrás (D-095).
+    const newErrors = [...errorIds(post)].filter((id) => !before.has(id) && !id.startsWith('health-'));
     if (newErrors.length > 0) {
       const detail = post.checks.filter((c) => c.level === 'error' && newErrors.includes(c.id)).map((c) => c.message);
       throw new HangarError(`hangar doctor encontró problemas nuevos con ${to}: ${detail.join('; ')}`);

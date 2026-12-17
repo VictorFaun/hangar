@@ -12,6 +12,8 @@ muestra las secciones entre la versión activa y la nueva.
   de un comando que no arranca dicen por qué. La guía explica cómo conectar `mysql2` a MySQL 8.
 - Recuperación de un servidor: `infra.repo` acepta cualquier servidor git (no solo GitHub), y
   hangar regenera `infra-push.key.pub` si no corresponde a la llave privada restaurada.
+- `doctor` consulta el healthcheck de cada API. Los problemas conocidos (como `mysql2` con MySQL 8
+  sin `allowPublicKeyRetrieval`) se avisan en el deploy y en `doctor`, con la forma de arreglarlos.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,
   migraciones, Nginx avanzado y workflows reutilizables.
 - Operación: backups diarios con copia externa cifrada, `doctor --alert` por email y Telegram,
