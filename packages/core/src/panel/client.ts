@@ -137,7 +137,7 @@ export interface EnvAddInput {
 }
 
 /** Comando de migraciones propio: texto simple, sin saltos de línea ni caracteres de shell. */
-const MIGRATIONS_COMMAND = /^[A-Za-z0-9 ._:/=@+-]{1,200}$/;
+const MIGRATIONS_COMMAND = /^(?!-)[A-Za-z0-9 ._:/=@+-]{1,200}$/;
 const BACKUP_NAME = /^[A-Za-z0-9._-]+\.sql\.gz$/;
 
 /** Validaciones que panel-api hace antes de pedir el código TOTP. */

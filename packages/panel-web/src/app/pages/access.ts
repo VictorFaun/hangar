@@ -1,4 +1,4 @@
-import { Component, inject, signal, type OnInit } from '@angular/core';
+import { Component, computed, inject, signal, type OnInit } from '@angular/core';
 import { Api, errorText } from '../api';
 import { ago, when } from '../format';
 import type { PanelEvent } from '../types';
@@ -10,7 +10,14 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
   logout: ['cerró sesión', 'idle'],
   reauth: ['confirmó con TOTP', 'ok'],
   'reauth-fallida': ['falló la confirmación', 'warn'],
+  rechazado: ['petición rechazada', 'bad'],
+  'sin-sesion': ['sin sesión', 'warn'],
+  'sesion-vencida': ['sesión vencida', 'warn'],
+  'fuera-de-red': ['fuera de Tailscale', 'bad'],
 };
+
+/** Eventos que son un intento rechazado (P5). */
+const DENIED = new Set(['rechazado', 'sin-sesion', 'sesion-vencida', 'fuera-de-red', 'login-fallido', 'login-bloqueado', 'reauth-fallida']);
 
 @Component({
   selector: 'hangar-access',
@@ -18,7 +25,11 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
     <header class="topbar">
       <div class="titles">
         <h1>Accesos al panel</h1>
-        <div class="sub">Ingresos, intentos fallidos y bloqueos. Solo lo ven los administradores.</div>
+        <div class="sub">Ingresos, intentos fallidos, peticiones rechazadas y bloqueos. Solo lo ven los administradores.</div>
+      </div>
+      <div class="segmented">
+        <button [class.active]="!onlyDenied()" (click)="onlyDenied.set(false)">Todo</button>
+        <button [class.active]="onlyDenied()" (click)="onlyDenied.set(true)">Rechazos @if (deniedCount()) {<span class="badge">{{ deniedCount() }}</span>}</button>
       </div>
     </header>
     <div class="page">
@@ -31,7 +42,7 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
             <tr><th>Cuándo</th><th>Usuario</th><th>IP</th><th>Evento</th><th>Detalle</th></tr>
           </thead>
           <tbody>
-            @for (e of rows(); track $index) {
+            @for (e of shown(); track $index) {
               <tr>
                 <td class="nowrap" [title]="when(e.ts)">{{ ago(e.ts) }}</td>
                 <td>{{ e.username }}</td>
@@ -47,11 +58,19 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
       </div>
     </div>
   `,
+  styles: `
+    .topbar .titles { flex: 1; }
+    .badge { font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--bad-dot); color: #fff; font-weight: 700; margin-left: 4px; }
+    td.muted { font-family: var(--mono); font-size: 12.5px; }
+  `,
 })
 export class AccessPage implements OnInit {
   private readonly api = inject(Api);
   protected readonly rows = signal<PanelEvent[]>([]);
   protected readonly error = signal('');
+  protected readonly onlyDenied = signal(false);
+  protected readonly shown = computed(() => (this.onlyDenied() ? this.rows().filter((e) => DENIED.has(e.event)) : this.rows()));
+  protected readonly deniedCount = computed(() => this.rows().filter((e) => DENIED.has(e.event)).length);
   protected readonly ago = ago;
   protected readonly when = when;
 

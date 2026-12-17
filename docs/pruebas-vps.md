@@ -86,6 +86,15 @@ Después del paso 3 el VPS queda sin apps, así que el paso 4 puede ir sin reins
 2. Borra `dev/keys/`: son llaves de servidores que ya no existen (la carpeta está en `.gitignore`).
 3. Quita las variables `HANGAR_TEST_HOST*` de la sesión para volver al modo Multipass.
 
+## Panel
+
+Con el módulo del panel activo y Tailscale instalado en el VPS y en tu PC:
+
+1. Desde tu PC **sin** Tailscale, `curl -k https://<ip-pública>/api/auth/me` y `curl -k https://<ip-pública>:3900/` no responden. El panel no escucha en la IP pública.
+2. Con Tailscale, `https://<nombre>.ts.net` abre el login.
+3. Desde el VPS, `curl -H 'X-Forwarded-For: 203.0.113.9' http://127.0.0.1:3900/api/apps` responde 403 "el panel solo responde por Tailscale". En el panel, Accesos → Rechazos muestra el intento como "fuera de Tailscale".
+4. Con un usuario `lector`, intentar reiniciar una app responde 403 y queda en Rechazos.
+
 ## Seguridad
 
 - Las pruebas no verifican la llave de host del VPS (`StrictHostKeyChecking=no`), porque cambia en cada reinstalación. Por eso el servidor tiene que ser de prueba y desechable: nunca apuntes `HANGAR_TEST_HOST` a un servidor real.

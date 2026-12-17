@@ -3,6 +3,7 @@
  * autoriza; la lógica está en @hangar/core y las acciones van a `hangar` por sudo.
  */
 import { readFile, stat } from 'node:fs/promises';
+import { BlockList, isIP } from 'node:net';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -47,8 +48,32 @@ export interface PanelAppOptions {
   webDir?: string;
   /** IP del proxy de confianza (Nginx en el mismo servidor). */
   trustProxy?: string | boolean;
+  /** Redes desde las que se acepta el panel (CIDR). Por defecto, Tailscale y el propio servidor. */
+  networks?: string[];
   logger?: boolean;
 }
+
+/** Tailscale (CGNAT 100.64.0.0/10 y fd7a:115c:a1e0::/48) y loopback. Nginx ya filtra lo mismo. */
+export const PANEL_NETWORKS = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48', '127.0.0.0/8', '::1/128'];
+
+/** Comprueba si una IP está en alguna de las redes. Una IP inválida nunca está. */
+export function networkFilter(cidrs: string[]): (ip: string) => boolean {
+  const list = new BlockList();
+  for (const c of cidrs) {
+    const [addr, bits] = c.split('/') as [string, string | undefined];
+    const type = isIP(addr) === 6 ? 'ipv6' : 'ipv4';
+    list.addSubnet(addr, Number(bits ?? (type === 'ipv6' ? 128 : 32)), type);
+  }
+  return (ip) => {
+    const plain = ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip;
+    const v = isIP(plain);
+    return v !== 0 && list.check(plain, v === 6 ? 'ipv6' : 'ipv4');
+  };
+}
+
+/** Rechazos que se anotan como eventos de acceso (P5), como máximo por IP y minuto. */
+const DENIAL_STATUSES = new Set([400, 401, 403, 404, 405, 413, 415, 429]);
+const MAX_DENIALS_PER_MINUTE = 30;
 
 /** Límite de intentos de login por IP, además del bloqueo por usuario. */
 const LOGIN_WINDOW_MS = 5 * 60_000;
@@ -113,19 +138,63 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   const cookieBase = { httpOnly: true, secure, sameSite: 'strict' as const, path: '/' };
   const loginHits = new Map<string, number[]>();
   const streams = new Map<string, number>();
+  const allowed = networkFilter(opts.networks ?? PANEL_NETWORKS);
+  const denials = new Map<string, { minute: number; count: number }>();
 
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? '127.0.0.1', bodyLimit: 64 * 1024 });
+  /** Anota un intento rechazado, sin inundar la base si alguien insiste. */
+  const recordDenial = (req: FastifyRequest, status: number, reason: string): void => {
+    const minute = Math.floor(now().getTime() / 60_000);
+    const d = denials.get(req.ip);
+    const entry = d && d.minute === minute ? d : { minute, count: 0 };
+    entry.count++;
+    denials.set(req.ip, entry);
+    if (denials.size > 10_000) denials.clear();
+    if (entry.count > MAX_DENIALS_PER_MINUTE) return;
+    const where = (req.url.split('?')[0] ?? '').replace(/[^\x20-\x7e]/g, '?').slice(0, 160);
+    opts.store.event(now(), req.session?.username ?? 'anonimo', req.ip, status === 401 ? (req.cookies[SESSION] ? 'sesion-vencida' : 'sin-sesion') : 'rechazado', `${status} ${req.method} ${where}: ${reason}`.slice(0, 300));
+  };
+
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? '127.0.0.1',
+    bodyLimit: 64 * 1024,
+    // Un campo de más o de otro tipo es un error, no algo que se borre o se convierta en silencio.
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
+  });
   await app.register(cookie);
+  // Solo JSON: un formulario o texto plano de otro sitio ni se lee (415).
+  app.removeContentTypeParser('text/plain');
 
   const actor = (req: FastifyRequest): PanelActor => ({ username: req.session?.username ?? 'anonimo', ip: req.ip });
 
+  // Segunda barrera de red, detrás del allow/deny de Nginx: fuera de Tailscale no hay panel.
+  app.addHook('onRequest', async (req, reply) => {
+    if (allowed(req.ip)) return;
+    opts.store.event(now(), 'anonimo', req.ip.slice(0, 64), 'fuera-de-red', `${req.method} ${(req.url.split('?')[0] ?? '').slice(0, 160)}`);
+    return reply.code(403).send({ error: 'el panel solo responde por Tailscale' });
+  });
+
   app.addHook('onSend', async (req, reply, payload) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) reply.header(k, v);
-    if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+    if (req.url.startsWith('/api/')) {
+      reply.header('cache-control', 'no-store');
+      const status = reply.statusCode;
+      // El login anota sus propios fallos; /me sin cookie es la app comprobando si hay sesión.
+      const own = req.url.startsWith('/api/auth/login') || req.url.startsWith('/api/auth/totp') || req.url.startsWith('/api/auth/reauth');
+      const probe = req.url === '/api/auth/me' && status === 401 && !req.cookies[SESSION];
+      if (DENIAL_STATUSES.has(status) && allowed(req.ip) && !probe && !(own && status === 401)) {
+        let reason = '';
+        try {
+          reason = String((JSON.parse(String(payload)) as { error?: unknown }).error ?? '');
+        } catch {
+          /* sin cuerpo JSON */
+        }
+        recordDenial(req, status, reason);
+      }
+    }
     return payload;
   });
 
-  app.addHook('preHandler', async (req, reply) => {
+  // Sesión, CSRF y rol antes de leer el cuerpo: quien no puede actuar no llega ni a la validación.
+  app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
     const config = req.routeOptions.config;
     // Peticiones que cambian algo: solo del mismo sitio (además de SameSite=Strict y CSRF).
@@ -135,13 +204,13 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
     if (config.public) return;
     const token = req.cookies[SESSION];
     const session = opts.store.session(token, now());
-    if (!session) return reply.code(401).send({ error: 'tu sesión venció: vuelve a ingresar' });
+    if (!session) return reply.code(401).send({ error: token ? 'tu sesión venció: vuelve a ingresar' : 'no has iniciado sesión' });
+    req.session = session;
+    req.sessionToken = token;
     if (unsafe && !PanelStore.csrfMatches(session, req.headers['x-csrf-token'] as string | undefined)) {
       return reply.code(403).send({ error: 'falta el token CSRF o no es válido: recarga la página' });
     }
     if (!roleAllows(session.role, config.role ?? 'lector')) return reply.code(403).send({ error: `necesitas el rol ${config.role}` });
-    req.session = session;
-    req.sessionToken = token;
   });
 
   app.setErrorHandler((err, req, reply) => {

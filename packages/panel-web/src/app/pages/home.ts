@@ -35,14 +35,8 @@ type Filter = 'all' | 'problems' | 'paused';
           <h1>Apps</h1>
           <div class="sub">{{ apps().length }} apps · {{ rows().length }} entornos en este servidor</div>
         } @else {
-          <h1>Hola, {{ session.me()?.username }}</h1>
-          <div class="sub">
-            @if (sys(); as s) {
-              {{ s.hostname }} · {{ s.versions.os ?? 'Linux' }} · encendido hace {{ uptime(s.uptime_s) }}
-            } @else {
-              El estado de tu servidor y de tus apps
-            }
-          </div>
+          <h1>Inicio</h1>
+          <div class="sub">El estado de tu servidor y de tus apps</div>
         }
       </div>
       <span class="updated faint">{{ updatedText() }}</span>
@@ -54,7 +48,7 @@ type Filter = 'all' | 'problems' | 'paused';
         }
         Actualizar
       </button>
-      @if (session.can('admin')) {
+      @if (session.can('admin') && list()) {
         <button class="primary" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
       }
     </header>
@@ -65,9 +59,53 @@ type Filter = 'all' | 'problems' | 'paused';
       }
 
       @if (!list()) {
-        <div class="summary">
-          <div class="card stat server">
-            <div class="stat-head"><span class="stat-ic violet"><hangar-icon name="server" [size]="18" /></span><h2>Servidor</h2></div>
+        <section class="hero" [class.attention]="counts().problems > 0">
+          <div class="hero-pattern" aria-hidden="true"></div>
+          <div class="hero-text">
+            <span class="hello">Hola, {{ session.me()?.username }}</span>
+            <h2>
+              @if (counts().problems > 0) {
+                {{ counts().problems }} {{ counts().problems === 1 ? 'entorno necesita' : 'entornos necesitan' }} atención
+              } @else if (rows().length) {
+                Todo funciona bien
+              } @else {
+                Tu servidor está listo
+              }
+            </h2>
+            <p>
+              @if (sys(); as s) {
+                {{ s.hostname }} · {{ s.versions.os ?? 'Linux' }} · encendido hace {{ uptime(s.uptime_s) }}
+              } @else {
+                Conectando con el servidor…
+              }
+            </p>
+            <div class="hero-chips">
+              <span><strong class="num">{{ apps().length }}</strong> apps</span>
+              <span><i class="dot ok live"></i><strong class="num">{{ counts().online }}</strong> en línea</span>
+              @if (latest(); as l) {
+                <span>último deploy {{ ago(l.unit.last_deploy) }}</span>
+              }
+              @if (session.can('admin')) {
+                <button class="hero-btn" (click)="newApp()"><hangar-icon name="plus" />Nueva app</button>
+              }
+            </div>
+          </div>
+          <svg class="hero-art" viewBox="0 0 300 190" fill="none" aria-hidden="true">
+            <ellipse cx="150" cy="176" rx="132" ry="10" fill="#000" opacity=".12" />
+            <path d="M30 172V100a120 70 0 0 1 240 0v72z" fill="#fff" opacity=".95" />
+            <path d="M30 100a120 70 0 0 1 240 0" stroke="#fed7aa" stroke-width="6" />
+            <path d="M66 172v-58h168v58" fill="#ffedd5" />
+            <path d="M66 126h168M66 140h168M66 154h168" stroke="#fdba74" stroke-width="2" opacity=".6" />
+            <g class="plane"><path d="M118 104h64l14 8-14 8h-64l-10-8z" fill="#ea580c" /><path d="M146 104l-14-18h10l22 18zM146 120l-14 18h10l22-18z" fill="#c2410c" /><path d="M110 112l-12-10h7l12 10z" fill="#c2410c" /><circle cx="186" cy="112" r="2.4" fill="#fff" /></g>
+            <g class="spark s1"><path d="M262 30v14M255 37h14" stroke="#fff" stroke-width="3" stroke-linecap="round" /></g>
+            <g class="spark s2"><path d="M40 46v10M35 51h10" stroke="#fff" stroke-width="2.5" stroke-linecap="round" /></g>
+            <circle class="spark s3" cx="226" cy="64" r="3.5" fill="#fff" />
+          </svg>
+        </section>
+
+        <div class="summary stagger">
+          <div class="card lift stat server">
+            <div class="stat-head"><span class="stat-ic brandic"><hangar-icon name="server" [size]="18" /></span><h2>Servidor</h2></div>
             @if (sys(); as s) {
               <div class="meters">
                 @for (m of meters(s); track m.label) {
@@ -83,7 +121,7 @@ type Filter = 'all' | 'problems' | 'paused';
             }
           </div>
 
-          <div class="card stat">
+          <div class="card lift stat">
             <div class="stat-head"><span class="stat-ic green"><hangar-icon name="layers" [size]="18" /></span><h2>Entornos</h2></div>
             <span class="big num">{{ rows().length }}<small> en {{ apps().length }} apps</small></span>
             <div class="counts">
@@ -93,7 +131,7 @@ type Filter = 'all' | 'problems' | 'paused';
             </div>
           </div>
 
-          <div class="card stat">
+          <div class="card lift stat">
             <div class="stat-head"><span class="stat-ic orange"><hangar-icon name="rocket" [size]="18" /></span><h2>Último deploy</h2></div>
             @if (latest(); as l) {
               <span class="big">{{ ago(l.unit.last_deploy) }}</span>
@@ -106,7 +144,7 @@ type Filter = 'all' | 'problems' | 'paused';
             }
           </div>
 
-          <div class="card stat">
+          <div class="card lift stat">
             <div class="stat-head"><span class="stat-ic blue"><hangar-icon name="cpu" [size]="18" /></span><h2>Versiones</h2></div>
             @if (sys(); as s) {
               <dl class="versions">
@@ -163,9 +201,9 @@ type Filter = 'all' | 'problems' | 'paused';
           }
         </div>
       } @else {
-        <div class="apps">
+        <div class="apps stagger">
           @for (g of groups(); track g.name) {
-            <article class="card app" [class.has-problem]="g.problems > 0">
+            <article class="card lift app" [class.has-problem]="g.problems > 0">
               <div class="app-top" (click)="openApp(g.name)">
                 <span class="thumb {{ g.type }}">{{ g.name.slice(0, 1).toUpperCase() }}</span>
                 <div class="app-title">
@@ -235,11 +273,35 @@ type Filter = 'all' | 'problems' | 'paused';
   `,
   styles: `
     .updated { font-size: 12.5px; }
+    .hero { position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center; gap: 24px; min-height: 196px; padding: 28px 32px; margin-bottom: 18px; border-radius: 20px; color: #fff; background: linear-gradient(120deg, #ff8f3f 0%, #f26b1d 38%, #d9480f 100%); box-shadow: 0 20px 44px -22px rgba(217, 72, 15, 0.75); }
+    .hero.attention { background: linear-gradient(120deg, #ffa53f 0%, #f2851d 40%, #c2410c 100%); }
+    .hero-pattern { position: absolute; inset: 0; z-index: -1; background: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.25) 1.2px, transparent 0) 0 0 / 20px 20px, radial-gradient(420px 260px at 85% 120%, rgba(255, 220, 120, 0.55), transparent 70%), radial-gradient(360px 220px at 0% -10%, rgba(255, 255, 255, 0.28), transparent 70%); mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.55), #000); }
+    .hero-pattern::after { content: ''; position: absolute; inset: -40%; background: conic-gradient(from 0deg, transparent 0 70%, rgba(255, 255, 255, 0.18) 80%, transparent 90%); animation: spin 18s linear infinite; }
+    @keyframes spin { to { transform: rotate(1turn); } }
+    .hero-text { flex: 1; min-width: 0; display: grid; gap: 6px; }
+    .hello { font-size: 13px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; opacity: 0.85; }
+    .hero h2 { color: #fff; font-size: 30px; font-weight: 760; letter-spacing: -0.025em; line-height: 1.15; margin: 0; }
+    .hero p { margin: 0; color: #ffe8d8; font-size: 14px; }
+    .hero-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .hero-chips span { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); backdrop-filter: blur(6px); font-size: 13px; color: #fff; border: 1px solid rgba(255, 255, 255, 0.22); }
+    .hero-chips strong { font-weight: 760; }
+    .hero-art { width: 300px; height: 190px; flex: none; margin: -10px 0 -24px; filter: drop-shadow(0 14px 18px rgba(120, 30, 0, 0.25)); }
+    .hero-art .plane { animation: hover 5s ease-in-out infinite; }
+    .hero-art .spark { transform-box: fill-box; transform-origin: center; animation: twinkle 3s ease-in-out infinite; }
+    .hero-art .s2 { animation-delay: -1s; }
+    .hero-art .s3 { animation-delay: -2s; }
+    @keyframes hover { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(6px, -5px); } }
+    @keyframes twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7); } 50% { opacity: 1; transform: scale(1.1); } }
+    .hero-btn { margin-left: 4px; padding: 6px 14px; border-radius: 999px; background: #fff; color: #c2410c; border: 0; box-shadow: 0 8px 20px -8px rgba(80, 20, 0, 0.5); }
+    .hero-btn:hover { background: #fff7f0; color: #9a3412; }
+    @media (max-width: 1100px) { .hero-art { display: none; } }
     .summary { display: grid; grid-template-columns: 1.4fr 1fr 1fr 0.9fr; gap: 16px; margin-bottom: 18px; }
     .stat { padding: 18px 20px; display: grid; gap: 10px; align-content: start; }
     .stat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
     .stat-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
-    .stat-ic.violet { background: var(--primary-soft); color: var(--accent-ink); }
+    .stat-ic.brandic { background: var(--primary-soft); color: var(--accent-ink); }
+    .stat-ic { transition: transform 0.3s var(--ease); }
+    .stat:hover .stat-ic { transform: rotate(-8deg) scale(1.08); }
     .stat-ic.green { background: var(--ok-bg); color: var(--ok); }
     .stat-ic.orange { background: var(--warn-bg); color: var(--warn); }
     .stat-ic.blue { background: var(--env-qa-bg); color: var(--env-qa); }
@@ -247,7 +309,7 @@ type Filter = 'all' | 'problems' | 'paused';
     .m-top { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); font-weight: 600; margin-bottom: 4px; }
     .m-hint { font-size: 11.5px; color: var(--faint); }
     .bar { height: 7px; background: var(--idle-bg); border-radius: 4px; overflow: hidden; }
-    .bar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+    .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary-2), var(--primary)); border-radius: 4px; transform-origin: left; animation: grow 0.9s var(--ease) both 0.15s; }
     .bar i.mid { background: var(--warn-dot); }
     .bar i.high { background: var(--bad-dot); }
     .big { font-size: 28px; font-weight: 740; letter-spacing: -0.02em; line-height: 1.1; }

@@ -346,12 +346,14 @@ Empieza cuando `v1.0.0` está instalada y estable. Se prueba en la misma VM, con
 
 ### P5 – Pruebas de seguridad
 
-- [ ] Acceso desde fuera de Tailscale
-- [ ] Rol menor intentando acciones de admin
-- [ ] Argumentos manipulados: nombres inexistentes, `../`, caracteres especiales
-- [ ] CSRF sin token y sesión vencida
+- [x] Acceso desde fuera de Tailscale
+- [x] Rol menor intentando acciones de admin
+- [x] Argumentos manipulados: nombres inexistentes, `../`, caracteres especiales
+- [x] CSRF sin token y sesión vencida
 
 **Listo cuando:** todos los intentos fallan y quedan registrados.
+
+*Estado: `packages/panel-api/test/security.test.ts` prueba los cuatro casos contra todas las rutas que cambian algo. Comprueba que cada intento falla, que no llega a hangar y que queda en Accesos. Falta repetir las comprobaciones de red en un servidor con Tailscale (`docs/pruebas-vps.md`, sección "Panel"). D-083.*
 
 ## Proyectos de ejemplo para probar
 

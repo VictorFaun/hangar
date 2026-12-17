@@ -590,3 +590,30 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el usuario pidió mejorar el diseño tomando como referencia el panel de Hostinger.
 - Decisión: se toma la estructura de ese tipo de paneles, no su marca: barra superior blanca con buscador, barra lateral blanca, acento violeta propio, tarjetas redondeadas, una tarjeta por app en la lista y un menú lateral propio dentro de cada app (Resumen, Releases, Deploys, Migraciones, Logs, Base de datos, Variables, Configuración y Entornos). Se mantienen el tema oscuro, las fuentes del sistema y ningún recurso externo (CSP). Las páginas de administración son componentes propios en `pages/detail/`, y la restauración de respaldos vive en Base de datos de cada entorno.
 - Alternativas descartadas: copiar colores, logo o textos de Hostinger (es otra marca) y una librería de componentes.
+
+## D-083 – Pruebas de seguridad del panel y registro de rechazos
+- Fecha: 2026-12-16
+- Hito: P5
+- Contexto: P5 pide que todo intento indebido falle y quede registrado. Hasta ahora solo quedaban los fallos de login y de TOTP. Las pruebas encontraron además que Fastify validaba el cuerpo antes de revisar la sesión, borraba en silencio los campos de más, convertía tipos y aceptaba `text/plain`, y que una rama podía empezar con guion.
+- Decisión:
+  - panel-api tiene una segunda barrera de red: solo responde a 100.64.0.0/10, fd7a:115c:a1e0::/48 y loopback, aunque Nginx ya filtra lo mismo. Solo confía en `X-Forwarded-For` si viene de 127.0.0.1.
+  - Toda respuesta 400, 401, 403, 404, 405, 413, 415 o 429 de `/api/` queda en los eventos de acceso, con usuario, IP, ruta y motivo. Los eventos son "fuera-de-red", "sin-sesion", "sesion-vencida" y "rechazado".
+  - Se omiten `/api/auth/me` sin cookie (es la app comprobando si hay sesión) y los 401 del login y del TOTP (ya los registra el store).
+  - El registro tiene un tope de 30 eventos por IP y minuto, para que nadie llene la base insistiendo.
+  - Sesión, CSRF y rol se revisan en `onRequest`, antes de leer el cuerpo.
+  - AJV queda sin `removeAdditional` ni `coerceTypes`, y solo se acepta JSON.
+  - Ramas (`naming`) y comandos de migración no pueden empezar con `-`: git no admite esas ramas y no deben parecer una opción de la línea de comandos.
+  - Las pruebas están en `packages/panel-api/test/security.test.ts`. Las de red en un servidor real están en `docs/pruebas-vps.md`.
+- Alternativas descartadas: registrar solo en el log de Fastify (no se ve en el panel) y confiar solo en Nginx para la red (una mala configuración dejaría el panel expuesto).
+
+## D-084 – Color naranjo, fondo y animaciones del panel
+- Fecha: 2026-12-16
+- Hito: P5
+- Contexto: el usuario pidió más elementos de diseño (un fondo, algo de animación) y cambiar el color principal de violeta a naranjo.
+- Decisión:
+  - El color principal es naranjo (#ea580c, con #f97316 en degradados), con grises cálidos en claro y oscuro.
+  - La zona de trabajo tiene de fondo una retícula de puntos que se desvanece, arcos de hangar y manchas cálidas que derivan despacio.
+  - Inicio tiene un banner con saludo, el estado general y una ilustración propia de un hangar con un avión que flota.
+  - Animaciones: entrada en cascada de las páginas, tarjetas que se levantan al pasar el mouse, punto "en línea" que late, barras que se llenan, una línea de color que recorre la barra superior y tarjetas flotantes en el login.
+  - Todo es CSS y SVG propio, sin recursos externos (CSP), y se desactiva con `prefers-reduced-motion`.
+- Alternativas descartadas: una librería de animación (otra dependencia para efectos simples) e imágenes de fondo (más peso y fuera de la CSP sin cambios).

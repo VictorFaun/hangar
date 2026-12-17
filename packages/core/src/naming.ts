@@ -16,7 +16,8 @@ export const RE = {
   database: /^[a-z][a-z0-9_]{0,63}$/,
   release: /^\d{8}-\d{6}-[0-9a-f]{7}$/,
   commit: /^[0-9a-f]{7,40}$/,
-  branch: /^[A-Za-z0-9._/-]{1,100}$/,
+  // Sin guion al inicio (D-083): git no admite esas ramas y no deben parecer una opción.
+  branch: /^(?!-)[A-Za-z0-9._/-]{1,100}$/,
   repo: /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/,
   envKey: /^[A-Za-z_][A-Za-z0-9_]*$/,
   linuxUser: /^[a-z_][a-z0-9_-]{0,31}$/,

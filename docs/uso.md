@@ -405,7 +405,9 @@ Con el rol `admin` también puedes administrar sin terminal:
 - **Base de datos**: restaurar un respaldo y copiar datos desde otro entorno, siempre anonimizados.
 - **Entornos**: crear uno nuevo (con revisión previa) o quitar uno, y eliminar la app. Antes de borrar, hangar respalda las bases.
 
-Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorno o la app pide además escribir su nombre. Editar el registro pide el código solo si el cambio toca dominios. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
+Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorno o la app pide además escribir su nombre. Editar el registro pide el código solo si el cambio toca dominios.
+
+En **Accesos** (solo admin) ves los ingresos y también cada intento rechazado: peticiones desde fuera de Tailscale, sesiones vencidas, acciones sin permiso o con datos inválidos y códigos incorrectos. El filtro **Rechazos** muestra solo esos intentos. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
 
 1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
 2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.

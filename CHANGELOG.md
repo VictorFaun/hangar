@@ -22,5 +22,10 @@ muestra las secciones entre la versión activa y la nueva.
 - Administración en el panel (rol admin, con código TOTP): asistente de nueva app con revisión de
   DNS y vista previa, edición del registro con diff, variables de solo escritura, restaurar y
   copiar bases, y crear o quitar entornos y apps. Nuevo diseño del panel.
+- Pruebas de seguridad del panel. Todo intento rechazado queda en Accesos (con filtro Rechazos). Hay
+  una segunda barrera de red en panel-api: solo responde a Tailscale y al propio servidor. La sesión,
+  CSRF y el rol se revisan antes de leer el cuerpo, y un campo de más o de otro tipo se rechaza.
+- Panel con color principal naranjo, fondo decorativo y animaciones suaves (respeta "reducir
+  movimiento").
 - `hangar new --preview`, `hangar edit --print | --stdin` y `hangar vars set --stdin`, para usar
   sin terminal.
