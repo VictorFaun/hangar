@@ -216,6 +216,10 @@ describe('regla de sudoers del panel', () => {
     await h.previewNewApp(a, spec);
     await h.newApp(a, spec, true);
     await h.newApp(a, { ...spec, type: 'static', migrations: undefined }, false);
+    const project = { name: 'shop', type: 'project' as const, repo: 'org/shop-api', webRepo: 'org/shop-web', environments: [{ name: 'prod', domain: 'shop.cl', apiDomain: 'api.shop.cl', branch: 'main' }, { name: 'qa', domain: 'qa.shop.cl' }] };
+    await h.newApp(a, project, false);
+    expect(calls.at(-1)).toContain('new shop --type project --repo org/shop-api --web-repo org/shop-web --env prod=shop.cl,api.shop.cl:main --env qa=qa.shop.cl --migrations sql --yes');
+    await h.previewNewApp(a, { ...project, routing: 'same-domain', environments: [{ name: 'prod', domain: 'shop.cl' }] });
     await h.registryText(a, 'tienda');
     await h.previewEdit(a, 'tienda', 'name: tienda\n');
     await h.saveEdit(a, 'tienda', 'name: tienda\n');
@@ -234,6 +238,10 @@ describe('regla de sudoers del panel', () => {
     expect(() => h.newApp(a, { ...spec, repo: 'x; rm' }, false)).toThrow(/repo inválido/);
     expect(() => h.newApp(a, { ...spec, environments: [{ name: 'prod', domain: 'a b' }] }, false)).toThrow(/dominio inválido/);
     expect(() => h.newApp(a, { ...spec, migrationsCommand: 'npm run x && curl evil' }, false)).toThrow(/comando de migraciones/);
+    expect(() => h.newApp(a, { ...spec, webRepo: 'org/web' }, false)).toThrow(/solo para proyectos/);
+    expect(() => h.newApp(a, { ...project, webRepo: 'org/web;id' }, false)).toThrow(/repo de la web inválido/);
+    expect(() => h.newApp(a, { ...project, environments: [{ name: 'prod', domain: 'shop.cl', apiDomain: 'api,shop.cl' }] }, false)).toThrow(/dominio inválido/);
+    expect(() => h.newApp(a, { ...project, routing: 'same-domain' }, false)).toThrow(/no tiene dominio propio/);
     expect(() => h.envAdd(a, 'tienda', 'demo', { domains: ['../x'] }, true)).toThrow(/dominio inválido/);
     expect(() => h.rollback(a, r, '../x')).toThrow(/release inválida/);
     expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);

@@ -1,12 +1,15 @@
 import { Component, computed, inject, signal, type OnInit } from '@angular/core';
-import { Api, errorText } from '../api';
+import { RouterLink } from '@angular/router';
+import { Api, errorText, Session } from '../api';
 import { ago, bytes, when } from '../format';
-import type { BackupList } from '../types';
+import type { BackupFile, BackupList } from '../types';
+import { Icon } from '../ui/icon';
 
 const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', env: '.env cifrado' } as const;
 
 @Component({
   selector: 'hangar-backups',
+  imports: [RouterLink, Icon],
   template: `
     <header class="topbar">
       <div class="titles">
@@ -62,6 +65,7 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
                 <th>Archivo</th>
                 <th class="r">Tamaño</th>
                 <th>Fecha</th>
+                @if (isAdmin) {<th></th>}
               </tr>
             </thead>
             <tbody>
@@ -72,14 +76,29 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
                   <td class="mono">{{ f.file }}</td>
                   <td class="r num">{{ bytes(f.size) }}</td>
                   <td class="nowrap" [title]="when(f.at)">{{ ago(f.at) }}</td>
+                  @if (isAdmin) {
+                    <td class="r">
+                      @if (target(f); as t) {
+                        <a class="btn sm" [routerLink]="['/apps', t.app]" [queryParams]="t.query" title="Abre la base de datos de {{ f.ref }} con este respaldo marcado">
+                          <hangar-icon name="restore" [size]="14" /> Restaurar
+                        </a>
+                      }
+                    </td>
+                  }
                 </tr>
               } @empty {
-                <tr><td colspan="5" class="empty">No hay respaldos con este filtro.</td></tr>
+                <tr><td [attr.colspan]="isAdmin ? 6 : 5" class="empty">No hay respaldos con este filtro.</td></tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="faint hint">Restaurar un backup se hará desde aquí en la etapa de administración (pide el código TOTP). Por ahora: <span class="mono">hangar db restore</span>.</p>
+        <p class="faint hint">
+          @if (isAdmin) {
+            Restaurar te lleva a la base de datos del entorno con el respaldo marcado; ahí se confirma con tu código TOTP. Los .env cifrados se recuperan desde el servidor.
+          } @else {
+            Restaurar un respaldo lo hace un administrador desde la base de datos del entorno, o con <span class="mono">hangar db restore</span>.
+          }
+        </p>
       } @else if (!error()) {
         <p class="loading">Cargando…</p>
       }
@@ -96,10 +115,13 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
     .k-snapshot { background: #fff3dd; color: #8a5a00; }
     .k-env { background: #f1e9ff; color: #6b3fb8; }
     p.hint { margin: 10px 2px 0; font-size: 12.5px; }
+    a.btn.sm { padding: 5px 11px; font-size: 13px; border-radius: 8px; gap: 6px; text-decoration: none; }
+    a.btn.sm:hover { background: var(--surface-hover); border-color: var(--primary); color: var(--primary); }
   `,
 })
 export class BackupsPage implements OnInit {
   private readonly api = inject(Api);
+  protected readonly isAdmin = inject(Session).can('admin');
   protected readonly data = signal<BackupList | null>(null);
   protected readonly error = signal('');
   protected readonly ref = signal('');
@@ -118,6 +140,14 @@ export class BackupsPage implements OnInit {
   );
   protected readonly total = computed(() => (this.data()?.files ?? []).reduce((n, f) => n + f.size, 0));
   protected readonly ago = ago;
+
+  /** Destino del enlace Restaurar: `<app>[/<comp>]@<env>` → pestaña Base de datos con el archivo marcado. */
+  protected target(f: BackupFile): { app: string; query: Record<string, string> } | null {
+    if (f.kind === 'env') return null;
+    const m = /^([a-z][a-z0-9-]*)(?:\/([a-z][a-z0-9]*))?@([a-z][a-z0-9-]*)$/.exec(f.ref);
+    if (!m) return null;
+    return { app: m[1]!, query: { env: m[3]!, ...(m[2] ? { unit: m[2] } : {}), tab: 'database', snapshot: f.file } };
+  }
   protected readonly when = when;
   protected readonly bytes = bytes;
 

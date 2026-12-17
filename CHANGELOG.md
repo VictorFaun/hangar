@@ -27,5 +27,10 @@ muestra las secciones entre la versión activa y la nueva.
   CSRF y el rol se revisan antes de leer el cuerpo, y un campo de más o de otro tipo se rechaza.
 - Panel con color principal naranjo, fondo decorativo y animaciones suaves (respeta "reducir
   movimiento").
+- `hangar new --type project` y el asistente del panel crean proyectos web + API de una vez
+  (`--web-repo`, `--routing same-domain`, `--env prod=tienda.cl,api.tienda.cl:main`).
+- Backups del panel: botón Restaurar que abre la base de datos del entorno con el respaldo marcado.
+- Un componente no puede llamarse como un campo de entorno (`vars`, `migrations`, `database`…) ni
+  `deploys` o `logs`: chocaba con el registro o con las rutas del panel.
 - `hangar new --preview`, `hangar edit --print | --stdin` y `hangar vars set --stdin`, para usar
   sin terminal.

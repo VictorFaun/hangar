@@ -89,6 +89,60 @@ describe('hangar new', () => {
     expect(await exists(env.sys.paths.appFile('web-nueva'))).toBe(false);
     expect(dry.changes.length).toBeGreaterThan(0);
   });
+
+  it('crea un proyecto web + API con dominios por componente y la URL de la API en la web', async () => {
+    env = await setup();
+    const spec: NewAppSpec = {
+      name: 'tienda',
+      type: 'project',
+      repo: 'mi-org/tienda-api',
+      webRepo: 'mi-org/tienda-web',
+      migrations: 'sql',
+      environments: [
+        { name: 'prod', domain: 'www.tienda.cl', branch: 'main' },
+        { name: 'qa', domain: 'qa.tienda.cl', branch: 'qa' },
+        { name: 'demo', domain: 'demo.tienda.cl', apiDomain: 'api-demo.tienda.cl' },
+      ],
+    };
+    const text = renderNewApp(spec);
+    expect(text).toContain('components:\n  api:\n    type: api\n    repo: mi-org/tienda-api\n');
+    expect(text).toContain('  web:\n    type: static\n    repo: mi-org/tienda-web\n');
+    expect(text).toContain('apiUrl: ${api.url}');
+    expect(text).toContain('    domains:\n      web: www.tienda.cl\n      api: api.tienda.cl\n');
+    expect(text).toContain('      api: qa-api.tienda.cl\n');
+    await newApp(env.sys, await loadConfig(env.sys.paths), spec);
+    const model = await loadConfig(env.sys.paths);
+    expect(model.issues.filter((i) => i.level === 'error')).toEqual([]);
+    const app = model.apps.get('tienda')!;
+    expect(app.isProject).toBe(true);
+    expect(app.units.map((u) => [u.env, u.component, u.domain]).sort()).toEqual([
+      ['demo', 'api', 'api-demo.tienda.cl'],
+      ['demo', 'web', 'demo.tienda.cl'],
+      ['prod', 'api', 'api.tienda.cl'],
+      ['prod', 'web', 'www.tienda.cl'],
+      ['qa', 'api', 'qa-api.tienda.cl'],
+      ['qa', 'web', 'qa.tienda.cl'],
+    ]);
+  });
+
+  it('proyecto same-domain: un solo dominio por entorno y la API bajo /api', async () => {
+    env = await setup();
+    const spec: NewAppSpec = { name: 'consultorio', type: 'project', repo: 'mi-org/consultorio', routing: 'same-domain', environments: [{ name: 'prod', domain: 'consultorio.cl', branch: 'main' }] };
+    const text = renderNewApp(spec);
+    expect(text).toContain('routing: same-domain');
+    expect(text).toContain('  web:\n    type: static\n    repo: mi-org/consultorio\n');
+    expect(text).not.toContain('cors_origins');
+    expect(text).not.toMatch(/^ {6}api: /m);
+    await newApp(env.sys, await loadConfig(env.sys.paths), spec);
+    const model = await loadConfig(env.sys.paths);
+    expect(model.issues.filter((i) => i.level === 'error')).toEqual([]);
+    const units = model.apps.get('consultorio')!.units;
+    expect(units.find((u) => u.component === 'web')!.domain).toBe('consultorio.cl');
+    expect(units.find((u) => u.component === 'web')!.apiMounts?.length).toBe(1);
+    expect(() => renderNewApp({ ...spec, environments: [{ name: 'prod', domain: 'consultorio.cl', apiDomain: 'api.consultorio.cl' }] })).toThrow(/solo para proyectos con routing subdomains/);
+    expect(() => renderNewApp({ ...API, webRepo: 'a/b' })).toThrow(/solo para proyectos/);
+    expect(() => renderNewApp({ ...spec, webRepo: 'mal repo' })).toThrow(/repo de la web inválido/);
+  });
 });
 
 describe('hangar edit', () => {

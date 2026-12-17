@@ -286,6 +286,25 @@ environments:
     );
   });
 
+  it('componentes con nombres reservados (campos de entorno y rutas del panel)', () => {
+    const { messages } = check(`name: demo
+base_domain: demo.cl
+components:
+  web: { type: static }
+  logs: { type: api }
+  vars: { type: api }
+environments:
+  prod: {}
+`);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/components\.logs: "logs" es un nombre reservado/),
+        expect.stringMatching(/components\.vars: "vars" es un nombre reservado/),
+      ]),
+    );
+    expect(messages.filter((m) => m.includes('reservado'))).toHaveLength(2);
+  });
+
   it('migraciones sin base y command sin comando', () => {
     const { messages } = check(`name: demo
 type: api

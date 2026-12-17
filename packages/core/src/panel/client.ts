@@ -121,9 +121,14 @@ export interface MigrateStatusRow {
 /** Formulario del asistente de nueva app (plan 2.2). */
 export interface NewAppInput {
   name: string;
-  type: 'api' | 'static';
+  type: 'api' | 'static' | 'project';
+  /** En un proyecto, el repo de la API. */
   repo: string;
-  environments: { name: string; domain: string; branch?: string }[];
+  /** Solo proyectos. */
+  webRepo?: string;
+  routing?: 'subdomains' | 'same-domain';
+  /** `domain`: el de la app o, en un proyecto, el de la web. `apiDomain`: solo proyectos con subdomains. */
+  environments: { name: string; domain: string; apiDomain?: string; branch?: string }[];
   migrations?: 'none' | 'sql' | 'command';
   migrationsCommand?: string;
 }
@@ -159,17 +164,33 @@ function domain(s: string): string {
 /** Valida el formulario del asistente y arma los argumentos de `hangar new` (sin el modo). */
 export function newAppArgs(i: NewAppInput): string[] {
   name(i.name, 'app');
-  if (i.type !== 'api' && i.type !== 'static') throw new InvalidInputError('tipo inválido: usa api o static');
+  if (i.type !== 'api' && i.type !== 'static' && i.type !== 'project') throw new InvalidInputError('tipo inválido: usa api, static o project');
   if (!RE.repo.test(i.repo)) throw new InvalidInputError(`repo inválido: "${i.repo}" (usa owner/repo)`);
   if (i.environments.length === 0 || i.environments.length > 10) throw new InvalidInputError('indica entre 1 y 10 entornos');
+  const project = i.type === 'project';
+  if (!project && (i.webRepo !== undefined || i.routing !== undefined || i.environments.some((e) => e.apiDomain !== undefined))) {
+    throw new InvalidInputError('repo de la web, routing y dominio de la API son solo para proyectos');
+  }
   const args = ['new', i.name, '--type', i.type, '--repo', i.repo];
+  if (i.webRepo !== undefined) {
+    if (!RE.repo.test(i.webRepo)) throw new InvalidInputError(`repo de la web inválido: "${i.webRepo}" (usa owner/repo)`);
+    args.push('--web-repo', i.webRepo);
+  }
+  if (i.routing !== undefined) {
+    if (i.routing !== 'subdomains' && i.routing !== 'same-domain') throw new InvalidInputError('routing inválido: usa subdomains o same-domain');
+    args.push('--routing', i.routing);
+  }
   for (const e of i.environments) {
     name(e.name, 'entorno');
     domain(e.domain);
+    if (e.apiDomain !== undefined) {
+      if (i.routing === 'same-domain') throw new InvalidInputError('con same-domain la API no tiene dominio propio');
+      domain(e.apiDomain);
+    }
     if (e.branch !== undefined && !RE.branch.test(e.branch)) throw new InvalidInputError(`rama inválida: "${e.branch}"`);
-    args.push('--env', `${e.name}=${e.domain}${e.branch ? `:${e.branch}` : ''}`);
+    args.push('--env', `${e.name}=${e.domain}${e.apiDomain ? `,${e.apiDomain}` : ''}${e.branch ? `:${e.branch}` : ''}`);
   }
-  if (i.type === 'api') {
+  if (i.type === 'api' || project) {
     const m = i.migrations ?? 'sql';
     if (!['none', 'sql', 'command'].includes(m)) throw new InvalidInputError('migraciones inválidas: usa none, sql o command');
     args.push('--migrations', m);

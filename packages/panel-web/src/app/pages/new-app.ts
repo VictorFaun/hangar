@@ -9,16 +9,26 @@ import { ChangesList } from './detail/changes';
 const NAME = /^[a-z][a-z0-9-]{0,30}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
-const BRANCH = /^[A-Za-z0-9._/-]{1,100}$/;
+const BRANCH = /^(?!-)[A-Za-z0-9._/-]{1,100}$/;
 const COMMAND = /^[A-Za-z0-9 ._:/=@+-]{1,200}$/;
 
 interface EnvRow {
   name: string;
   domain: string;
+  /** Solo proyectos con la API en su propio dominio; vacío: api.<dominio de la web>. */
+  api: string;
   branch: string;
 }
 
-/** Asistente de nueva app (plan 2.2): datos, entornos y revisión con DNS y vista previa. Solo admin. */
+/** Igual que defaultApiDomain de core: api.tienda.cl en prod y qa-api.tienda.cl para qa.tienda.cl. */
+function apiDomainFor(webDomain: string, env: string): string {
+  if (!webDomain) return env === 'prod' || !env ? 'api.tienda.cl' : `${env}-api.tienda.cl`;
+  const web = webDomain.replace(/^www\./, '');
+  if (env !== 'prod' && web.startsWith(`${env}.`)) return `${env}-api.${web.slice(env.length + 1)}`;
+  return `api.${web}`;
+}
+
+/** Asistente de nueva app o proyecto web + API (plan 2.2): datos, entornos y revisión con DNS y vista previa. Solo admin. */
 @Component({
   selector: 'hangar-new-app',
   imports: [RouterLink, Icon, ChangesList],
@@ -54,20 +64,42 @@ interface EnvRow {
                 <strong>Web estática</strong>
                 <span class="muted">Angular, Ionic o cualquier build: Nginx sirve los archivos.</span>
               </button>
+              <button type="button" class="type" [class.sel]="type() === 'project'" (click)="type.set('project')">
+                <span class="thumb project"><hangar-icon name="layers" [size]="22" /></span>
+                <strong>Proyecto web + API</strong>
+                <span class="muted">Una web y su API que se despliegan juntas; la web recibe la URL de la API.</span>
+              </button>
             </div>
             <div class="field-row">
               <label class="field">
-                Nombre de la app
-                <input [value]="name()" (input)="name.set($any($event.target).value.trim())" placeholder="api-tienda" spellcheck="false" autofocus />
+                {{ project() ? 'Nombre del proyecto' : 'Nombre de la app' }}
+                <input [value]="name()" (input)="name.set($any($event.target).value.trim())" [placeholder]="project() ? 'tienda' : 'api-tienda'" spellcheck="false" autofocus />
                 <span class="help">Minúsculas, números y guiones. No se puede cambiar después.</span>
               </label>
               <label class="field">
-                Repositorio de GitHub
+                {{ project() ? 'Repositorio de la API' : 'Repositorio de GitHub' }}
                 <input [value]="repo()" (input)="repo.set($any($event.target).value.trim())" placeholder="mi-org/api-tienda" spellcheck="false" />
-                <span class="help">El único repo que puede desplegar esta app.</span>
+                <span class="help">{{ project() ? 'El único repo que puede desplegar la API.' : 'El único repo que puede desplegar esta app.' }}</span>
               </label>
             </div>
-            @if (type() === 'api') {
+            @if (project()) {
+              <div class="field-row">
+                <label class="field">
+                  Repositorio de la web
+                  <input [value]="webRepo()" (input)="webRepo.set($any($event.target).value.trim())" [placeholder]="repo() || 'mi-org/web-tienda'" spellcheck="false" />
+                  <span class="help">Vacío: el mismo repo de la API (monorepo).</span>
+                </label>
+                <div class="field">
+                  ¿Dónde responde la API?
+                  <div class="segmented routing">
+                    <button type="button" [class.active]="routing() === 'subdomains'" (click)="routing.set('subdomains')">En su propio dominio</button>
+                    <button type="button" [class.active]="routing() === 'same-domain'" (click)="routing.set('same-domain')">Bajo /api de la web</button>
+                  </div>
+                  <span class="help">{{ routing() === 'subdomains' ? 'Por ejemplo tienda.cl y api.tienda.cl, con CORS ya configurado.' : 'Un solo dominio: tienda.cl para la web y tienda.cl/api para la API.' }}</span>
+                </div>
+              </div>
+            }
+            @if (type() !== 'static') {
               <div class="field-row">
                 <label class="field">
                   Migraciones
@@ -93,13 +125,26 @@ interface EnvRow {
         @case (1) {
           <div class="card body">
             <h2>Entornos y dominios</h2>
-            <p class="muted">Cada entorno tiene su dominio{{ type() === 'api' ? ', su base de datos' : '' }} y su rama. Sin rama, el entorno se despliega a mano.</p>
-            <div class="envs">
-              <div class="env-head"><span>Entorno</span><span>Dominio</span><span>Rama</span><span></span></div>
+            <p class="muted">
+              @if (project()) {
+                Cada entorno tiene el dominio de la web{{ apiOwnDomain() ? ' y el de la API' : '' }}, su base de datos y su rama. Sin rama, el entorno se despliega a mano.
+              } @else {
+                Cada entorno tiene su dominio{{ type() === 'api' ? ', su base de datos' : '' }} y su rama. Sin rama, el entorno se despliega a mano.
+              }
+            </p>
+            <div class="envs" [class.with-api]="apiOwnDomain()">
+              <div class="env-head">
+                <span>Entorno</span><span>{{ project() ? 'Web' : 'Dominio' }}</span>
+                @if (apiOwnDomain()) {<span>API</span>}
+                <span>Rama</span><span></span>
+              </div>
               @for (e of envs(); track $index) {
                 <div class="env-row">
                   <input [value]="e.name" (input)="setEnv($index, 'name', $any($event.target).value)" placeholder="prod" spellcheck="false" />
-                  <input [value]="e.domain" (input)="setEnv($index, 'domain', $any($event.target).value)" [placeholder]="$index === 0 ? 'api.tienda.cl' : 'qa-api.tienda.cl'" spellcheck="false" />
+                  <input [value]="e.domain" (input)="setEnv($index, 'domain', $any($event.target).value)" [placeholder]="domainHint($index)" spellcheck="false" />
+                  @if (apiOwnDomain()) {
+                    <input [value]="e.api" (input)="setEnv($index, 'api', $any($event.target).value)" [placeholder]="apiFor(e.domain, e.name)" spellcheck="false" />
+                  }
                   <input [value]="e.branch" (input)="setEnv($index, 'branch', $any($event.target).value)" placeholder="deploy manual" spellcheck="false" />
                   <button type="button" class="ghost sm" (click)="removeEnv($index)" [disabled]="envs().length === 1" aria-label="Quitar entorno"><hangar-icon name="x" [size]="15" /></button>
                 </div>
@@ -182,7 +227,7 @@ interface EnvRow {
           <label class="apply-now"><input type="checkbox" [checked]="applyNow()" (change)="applyNow.set($any($event.target).checked)" /> Aplicar ahora (carpetas, base, vhost y certificado)</label>
           <button class="primary" (click)="create()" [disabled]="busy() || !canCreate()" [title]="canCreate() ? '' : 'Primero los dominios deben apuntar al servidor'">
             @if (busy()) {<span class="spinner"></span>} @else {<hangar-icon name="rocket" />}
-            Crear app
+            {{ project() ? 'Crear proyecto' : 'Crear app' }}
           </button>
         }
       </div>
@@ -198,7 +243,9 @@ interface EnvRow {
     .steps li.done .num { background: var(--ok-dot); color: #fff; }
     .body { padding: 22px 24px; display: grid; gap: 18px; }
     .body p { margin: -8px 0 0; }
-    .types { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .routing { display: flex; margin-top: 2px; }
+    .routing button { flex: 1; }
     .type { display: grid; justify-items: start; justify-content: start; align-content: start; gap: 6px; padding: 18px; text-align: left; white-space: normal; border-radius: 14px; border: 2px solid var(--border); box-shadow: none; }
     .type strong { font-size: 15px; }
     .type .muted { font-weight: 450; font-size: 13px; }
@@ -206,6 +253,7 @@ interface EnvRow {
     .type:hover { border-color: var(--primary); }
     .envs { display: grid; gap: 8px; }
     .env-head, .env-row { display: grid; grid-template-columns: 150px 1fr 190px 36px; gap: 10px; align-items: center; }
+    .with-api .env-head, .with-api .env-row { grid-template-columns: 120px 1fr 1fr 150px 36px; }
     .env-head { font-size: 12.5px; font-weight: 650; color: var(--muted); }
     .add { justify-self: start; }
     .dns { display: grid; gap: 6px; }
@@ -233,14 +281,19 @@ export class NewAppPage {
   private readonly router = inject(Router);
   protected readonly stepNames = ['La app', 'Entornos', 'Revisión'];
   protected readonly step = signal(0);
-  protected readonly type = signal<'api' | 'static'>('api');
+  protected readonly type = signal<'api' | 'static' | 'project'>('api');
+  protected readonly project = computed(() => this.type() === 'project');
+  protected readonly routing = signal<'subdomains' | 'same-domain'>('subdomains');
+  /** Proyecto con la API en su propio dominio: el entorno pide dos dominios. */
+  protected readonly apiOwnDomain = computed(() => this.project() && this.routing() === 'subdomains');
   protected readonly name = signal('');
   protected readonly repo = signal('');
+  protected readonly webRepo = signal('');
   protected readonly migrations = signal<'none' | 'sql' | 'command'>('sql');
   protected readonly command = signal('npm run migrate');
   protected readonly envs = signal<EnvRow[]>([
-    { name: 'prod', domain: '', branch: 'main' },
-    { name: 'qa', domain: '', branch: 'qa' },
+    { name: 'prod', domain: '', api: '', branch: 'main' },
+    { name: 'qa', domain: '', api: '', branch: 'qa' },
   ]);
   protected readonly preview = signal<(RegistryPreview & { text: string }) | null>(null);
   protected readonly applyNow = signal(true);
@@ -251,20 +304,42 @@ export class NewAppPage {
   protected readonly canCreate = computed(() => !!this.preview() && !this.preview()!.applyError && (this.badDns().length === 0 || !this.applyNow()));
 
   private input(): NewAppInput {
+    const project = this.project();
+    const web = this.webRepo();
     return {
       name: this.name(),
       type: this.type(),
       repo: this.repo(),
-      environments: this.envs().map((e) => ({ name: e.name.trim(), domain: e.domain.trim().toLowerCase(), ...(e.branch.trim() ? { branch: e.branch.trim() } : {}) })),
-      ...(this.type() === 'api' ? { migrations: this.migrations(), ...(this.migrations() === 'command' ? { migrationsCommand: this.command().trim() } : {}) } : {}),
+      ...(project && web && web !== this.repo() ? { webRepo: web } : {}),
+      ...(project ? { routing: this.routing() } : {}),
+      environments: this.envs().map((e) => {
+        const api = e.api.trim().toLowerCase();
+        return {
+          name: e.name.trim(),
+          domain: e.domain.trim().toLowerCase(),
+          ...(this.apiOwnDomain() && api ? { apiDomain: api } : {}),
+          ...(e.branch.trim() ? { branch: e.branch.trim() } : {}),
+        };
+      }),
+      ...(this.type() !== 'static' ? { migrations: this.migrations(), ...(this.migrations() === 'command' ? { migrationsCommand: this.command().trim() } : {}) } : {}),
     };
+  }
+
+  protected domainHint(i: number): string {
+    if (this.project()) return i === 0 ? 'tienda.cl' : 'qa.tienda.cl';
+    return i === 0 ? 'api.tienda.cl' : 'qa-api.tienda.cl';
+  }
+
+  protected apiFor(web: string, env: string): string {
+    return apiDomainFor(web.trim().toLowerCase(), env.trim());
   }
 
   private validate(step: number): string {
     if (step === 0) {
       if (!NAME.test(this.name())) return 'El nombre debe empezar con una letra y tener solo minúsculas, números y guiones (máximo 31).';
       if (!REPO.test(this.repo())) return 'El repositorio va como owner/repo, por ejemplo mi-org/api-tienda.';
-      if (this.type() === 'api' && this.migrations() === 'command' && !COMMAND.test(this.command().trim())) return 'El comando de migraciones solo puede tener letras, números, espacios y . _ : / = @ + -';
+      if (this.project() && this.webRepo() && !REPO.test(this.webRepo())) return 'El repositorio de la web va como owner/repo, por ejemplo mi-org/web-tienda.';
+      if (this.type() !== 'static' && this.migrations() === 'command' && !COMMAND.test(this.command().trim())) return 'El comando de migraciones solo puede tener letras, números, espacios y . _ : / = @ + -';
     }
     if (step === 1) {
       const seen = new Set<string>();
@@ -272,7 +347,9 @@ export class NewAppPage {
         if (!NAME.test(e.name)) return `Revisa el nombre del entorno "${e.name}".`;
         if (seen.has(e.name)) return `El entorno ${e.name} está repetido.`;
         seen.add(e.name);
-        if (!HOST.test(e.domain)) return `Revisa el dominio de ${e.name}.`;
+        if (!HOST.test(e.domain)) return `Revisa el dominio ${this.project() ? 'de la web ' : ''}de ${e.name}.`;
+        if (e.apiDomain !== undefined && !HOST.test(e.apiDomain)) return `Revisa el dominio de la API de ${e.name}.`;
+        if (this.apiOwnDomain() && (e.apiDomain ?? apiDomainFor(e.domain, e.name)) === e.domain) return `En ${e.name} la web y la API necesitan dominios distintos.`;
         if (e.branch && !BRANCH.test(e.branch)) return `Revisa la rama de ${e.name}.`;
       }
     }
@@ -286,7 +363,7 @@ export class NewAppPage {
   addEnv(): void {
     const used = new Set(this.envs().map((e) => e.name));
     const name = ['qa', 'demo', 'dev', 'staging'].find((n) => !used.has(n)) ?? '';
-    this.envs.set([...this.envs(), { name, domain: '', branch: '' }]);
+    this.envs.set([...this.envs(), { name, domain: '', api: '', branch: '' }]);
   }
 
   removeEnv(i: number): void {
@@ -325,7 +402,7 @@ export class NewAppPage {
     try {
       const r = await this.api.act('/api/apps', { ...this.input(), apply: this.applyNow() }, `Crear ${this.name()} necesita tu código TOTP.`);
       if (r === undefined) return;
-      this.toasts.show('ok', `${this.name()} creada`, this.applyNow() ? 'Siguiente paso: hangar ci setup para conectar el repo.' : 'Aplícala cuando los DNS estén listos.');
+      this.toasts.show('ok', `${this.name()} ${this.project() ? 'creado' : 'creada'}`, this.applyNow() ? 'Siguiente paso: hangar ci setup para conectar el repo.' : 'Aplícala cuando los DNS estén listos.');
       await this.router.navigate(['/apps', this.name()]);
     } catch (e) {
       this.error.set(errorText(e));

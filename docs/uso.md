@@ -204,6 +204,17 @@ environments:
 
 Con `base_domain`, los dominios se generan solos: en prod `clinica.cl` y `api.clinica.cl`; en qa `qa.clinica.cl` y `qa-api.clinica.cl`. Con `routing: same-domain` la API se sirve bajo `/api` del dominio de la web.
 
+Para crear un proyecto nuevo con su web y su API de una vez: `hangar new tienda --type project` (pregunta los dos repos, si la API va en su propio dominio o bajo `/api`, y los dominios de cada entorno). Sin terminal:
+
+```bash
+hangar new tienda --type project --repo mi-org/tienda-api --web-repo mi-org/tienda-web \
+  --env prod=tienda.cl:main --env qa=qa.tienda.cl,qa-api.tienda.cl:qa --migrations sql
+```
+
+En `--env`, después del dominio de la web va, separado por coma, el de la API; si falta, se usa `api.tienda.cl` en prod y `qa-api.tienda.cl` para `qa.tienda.cl`. Con `--routing same-domain` cada entorno lleva un solo dominio. En el panel es la opción "Proyecto web + API" de Nueva app.
+
+Un componente no puede llamarse como un campo de entorno (`vars`, `migrations`, `database`, `branch`…) ni `deploys` o `logs`.
+
 Para convertir apps que ya existen en un proyecto, sin perder releases ni datos: `hangar project merge web-clinica api-clinica --as clinica`. `hangar project split clinica` hace lo contrario.
 
 ## Conectar el repo de GitHub
@@ -402,7 +413,7 @@ Con el rol `admin` también puedes administrar sin terminal:
 - **Nueva app** (botón en la barra lateral): un asistente en tres pasos (la app, los entornos y una revisión). La revisión comprueba el DNS de cada dominio y muestra el registro y todo lo que se va a crear. Si un dominio todavía no apunta al servidor, te dice qué registro A agregar y no deja crear la app hasta que lo vuelvas a comprobar.
 - **Configuración**: editas el registro de la app (Nginx incluido), ves el diff con **Ver cambios** y lo aplicas con **Guardar y aplicar**.
 - **Variables**: los valores nunca se muestran; solo se reemplazan. El valor viaja por la entrada estándar de `hangar` y nunca queda en los argumentos ni en los logs de sudo.
-- **Base de datos**: restaurar un respaldo y copiar datos desde otro entorno, siempre anonimizados.
+- **Base de datos**: restaurar un respaldo y copiar datos desde otro entorno, siempre anonimizados. En Backups, el botón Restaurar de cada respaldo abre la base de datos de ese entorno con el respaldo marcado.
 - **Entornos**: crear uno nuevo (con revisión previa) o quitar uno, y eliminar la app. Antes de borrar, hangar respalda las bases.
 
 Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorno o la app pide además escribir su nombre. Editar el registro pide el código solo si el cambio toca dominios.

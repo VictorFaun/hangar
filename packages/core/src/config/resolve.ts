@@ -41,6 +41,13 @@ export const ENV_FIELDS = [
 
 const PROJECT_ENV_ONLY = ['domains'] as const;
 
+/**
+ * Nombres que un componente no puede usar (D-085): los campos de entorno, porque en un
+ * entorno de proyecto las demás claves son bloques de componente, y las rutas del panel
+ * que siguen al entorno (`/api/apps/<app>/<env>/deploys`, `.../logs`).
+ */
+export const RESERVED_COMPONENTS: readonly string[] = [...ENV_FIELDS, ...PROJECT_ENV_ONLY, 'deploys', 'logs'];
+
 export const DEFAULTS = {
   node: '24',
   healthcheck: '/health',
@@ -252,6 +259,10 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
   const hasWeb = components.includes('web');
   const apiComponents = components.filter((c) => raw.components[c]!.type === 'api');
   const units: ResolvedEnv[] = [];
+
+  for (const c of components) {
+    if (RESERVED_COMPONENTS.includes(c)) issue(ctx, 'error', ['components', c], `"${c}" es un nombre reservado: elige otro nombre para el componente`);
+  }
 
   if (routing === 'same-domain') {
     if (!hasWeb) issue(ctx, 'error', ['routing'], 'routing: same-domain necesita un componente llamado "web"');

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import { audited } from '../audit';
 import { getApp, loadConfig, type ConfigModel } from '../config/load';
-import { ENV_FIELDS, mergeLayers } from '../config/resolve';
+import { ENV_FIELDS, mergeLayers, RESERVED_COMPONENTS } from '../config/resolve';
 import type { RawApp, RawComponent, RawProject, RawProjectEnv, ResolvedApp, ResolvedEnv } from '../config/types';
 import { InvalidInputError } from '../errors';
 import { ensureDir, exists, isDir, listDir, move, readLink, remove, symlinkAtomic } from '../fsx';
@@ -202,7 +202,9 @@ export async function projectMerge(sys: Sys, model: ConfigModel, names: string[]
   for (const c of opts.components ?? []) {
     const m = /^([^=]+)=(.+)$/.exec(c);
     if (!m) throw new InvalidInputError(`usa --component <app>=<componente> (recibí "${c}")`);
-    chosen.set(assertName(m[1]!), assertComponent(m[2]!));
+    const comp = assertComponent(m[2]!);
+    if (RESERVED_COMPONENTS.includes(comp)) throw new InvalidInputError(`"${comp}" es un nombre reservado: elige otro nombre para el componente`);
+    chosen.set(assertName(m[1]!), comp);
   }
   const apps: { app: ResolvedApp; raw: RawApp; component: string }[] = [];
   for (const n of names) {

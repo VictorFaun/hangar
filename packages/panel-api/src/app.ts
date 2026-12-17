@@ -508,13 +508,15 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   // Asistente de nueva app (plan 2.2) y edición del registro.
   const newAppProps = {
     name: str(40),
-    type: { type: 'string', enum: ['api', 'static'] },
+    type: { type: 'string', enum: ['api', 'static', 'project'] },
     repo: str(200),
+    webRepo: str(200),
+    routing: { type: 'string', enum: ['subdomains', 'same-domain'] },
     environments: {
       type: 'array',
       minItems: 1,
       maxItems: 10,
-      items: { type: 'object', required: ['name', 'domain'], additionalProperties: false, properties: { name: str(40), domain: str(253), branch: str(100) } },
+      items: { type: 'object', required: ['name', 'domain'], additionalProperties: false, properties: { name: str(40), domain: str(253), apiDomain: str(253), branch: str(100) } },
     },
     migrations: { type: 'string', enum: ['none', 'sql', 'command'] },
     migrationsCommand: str(200),

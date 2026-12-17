@@ -3,7 +3,7 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { renderNewApp } from '@hangar/core';
+import { defaultApiDomain, renderNewApp } from '@hangar/core';
 import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo } from '@hangar/core';
 
 const DAY = 86_400_000;
@@ -490,23 +490,43 @@ export class DemoHangarRunner implements HangarRunner {
       }
       case 'new': {
         const envs = many('--env').map((e) => {
-          const [name, rest] = e.split('=') as [string, string];
-          const [domain, branch] = rest.split(':') as [string, string | undefined];
-          return { name, domain, ...(branch ? { branch } : {}) };
+          const m = /^([^=]+)=([^:,]+)(?:,([^:]+))?(?::(.+))?$/.exec(e)!;
+          return { name: m[1]!, domain: m[2]!, ...(m[3] ? { apiDomain: m[3] } : {}), ...(m[4] ? { branch: m[4] } : {}) };
         });
-        const type = opt('--type') as 'api' | 'static';
+        const type = opt('--type') as 'api' | 'static' | 'project';
+        const routing = opt('--routing') as 'subdomains' | 'same-domain' | undefined;
+        const webRepo = opt('--web-repo');
         const mc = opt('--migrations-command');
-        const spec = { name: a1!, type, repo: opt('--repo')!, environments: envs, ...(type === 'api' ? { migrations: (opt('--migrations') ?? 'sql') as 'sql', ...(mc ? { migrationsCommand: mc } : {}) } : {}) };
+        const spec = {
+          name: a1!,
+          type,
+          repo: opt('--repo')!,
+          environments: envs,
+          ...(webRepo ? { webRepo } : {}),
+          ...(routing ? { routing } : {}),
+          ...(type !== 'static' ? { migrations: (opt('--migrations') ?? 'sql') as 'sql', ...(mc ? { migrationsCommand: mc } : {}) } : {}),
+        };
         if (this.appUnits(a1!).length > 0) throw new HangarCallError(`ya existe el registro de "${a1}"`, 4);
-        const used = envs.find((e) => this.units.some((u) => u.domain === e.domain));
-        if (used) throw new HangarCallError(`el dominio ${used.domain} ya lo usa otra app`, 2);
         const text = renderNewApp(spec);
+        // Unidades que se crean: una por entorno, o api y web por entorno en un proyecto.
+        const planned = envs.flatMap((e) =>
+          type === 'project'
+            ? [
+                { env: e, ref: `${a1}/api@${e.name}`, path: `${a1}-api`, type: 'api' as const, domain: routing === 'same-domain' ? undefined : (e.apiDomain ?? defaultApiDomain(e.domain, e.name)) },
+                { env: e, ref: `${a1}/web@${e.name}`, path: `${a1}-web`, type: 'static' as const, domain: e.domain },
+              ]
+            : [{ env: e, ref: `${a1}@${e.name}`, path: a1!, type, domain: e.domain }],
+        );
+        const domains = planned.flatMap((u) => (u.domain ? [u.domain] : []));
+        const used = domains.find((d) => this.units.some((u) => u.domain === d));
+        if (used) throw new HangarCallError(`el dominio ${used} ya lo usa otra app`, 2);
         if (args.includes('--preview')) {
-          return { app: a1, text, changes: this.applyChanges(a1!, envs, type), dns: this.dns(envs.map((e) => e.domain)), ip: '203.0.113.10', domainsChanged: true };
+          const changes = planned.flatMap((u) => this.applyChanges(u.path, [{ name: u.env.name, domain: u.domain ?? `${u.env.domain} (/api)` }], u.type));
+          return { app: a1, text, changes, dns: this.dns(domains), ip: '203.0.113.10', domainsChanged: true };
         }
         let port = Math.max(...this.units.map((u) => u.port ?? 3000)) + 1;
-        for (const e of envs) {
-          this.units.push({ ref: `${a1}@${e.name}`, type, domain: e.domain, ...(type === 'api' ? { port: port++ } : {}), state: args.includes('--apply') ? 'sin release' : 'sin aplicar', ago: 0, result: 'ok', fresh: true, ...(e.branch ? { branch: e.branch } : {}) });
+        for (const u of planned) {
+          this.units.push({ ref: u.ref, type: u.type, domain: u.domain ?? u.env.domain, ...(u.type === 'api' ? { port: port++ } : {}), state: args.includes('--apply') ? 'sin release' : 'sin aplicar', ago: 0, result: 'ok', fresh: true, ...(u.env.branch ? { branch: u.env.branch } : {}) });
         }
         this.registries.set(a1!, text);
         this.record(actor, 'new', { app: a1, type, envs: envs.map((e) => e.name) });

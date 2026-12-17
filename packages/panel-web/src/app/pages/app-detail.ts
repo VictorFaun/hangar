@@ -276,7 +276,7 @@ const CONFIG_TEXT: Record<string, string> = {
                 <hangar-vars [app]="app()" [env]="currentEnv()!" [component]="component()" [ref]="d.ref" />
               }
               @case ('database') {
-                <hangar-database [app]="app()" [env]="currentEnv()!" [component]="component()" [ref]="d.ref" [isProtected]="isProtected()" [envs]="envNames()" (changed)="reload()" />
+                <hangar-database [app]="app()" [env]="currentEnv()!" [component]="component()" [ref]="d.ref" [isProtected]="isProtected()" [envs]="envNames()" [highlight]="snapshot()" (changed)="reload()" />
               }
               @case ('config') {
                 <div class="card config">
@@ -410,6 +410,8 @@ export class AppDetailPage {
   readonly env = input<string>();
   readonly unit = input<string>();
   readonly tab = input<string>();
+  /** Respaldo marcado al llegar desde Backups (enlace Restaurar). */
+  readonly snapshot = input<string>();
 
   protected readonly group = signal<AppGroup | null>(null);
   protected readonly detail = signal<EnvDetail | null>(null);

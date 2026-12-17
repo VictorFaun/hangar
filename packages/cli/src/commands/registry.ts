@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Command } from 'commander';
 import {
   apply,
+  defaultApiDomain,
   defaultDatabase,
   InvalidInputError,
   loadConfig,
@@ -27,6 +28,8 @@ import { applyWithPreview, type DryRun } from './apps';
 interface NewOptions extends DryRun {
   type?: string;
   repo?: string;
+  webRepo?: string;
+  routing?: string;
   env?: string[];
   migrations?: string;
   migrationsCommand?: string;
@@ -55,47 +58,70 @@ async function editFromStdin({ sys, out }: ReturnType<typeof cliSys>, app: strin
   return 0;
 }
 
-/** `<entorno>=<dominio>[:<rama>]`. Sin rama, el entorno es de deploy manual. */
+/**
+ * `<entorno>=<dominio>[:<rama>]`. Sin rama, el entorno es de deploy manual. En un proyecto,
+ * `<entorno>=<web>[,<api>][:<rama>]`: sin dominio de API se usa api.<web>.
+ */
 export function parseEnvOption(text: string): NewEnvSpec {
-  const m = /^([^=]+)=([^:]+)(?::(.+))?$/.exec(text);
+  const m = /^([^=]+)=([^:,]+)(?:,([^:]+))?(?::(.+))?$/.exec(text);
   if (!m) throw new InvalidInputError(`--env inválido: "${text}" (usa <entorno>=<dominio>[:<rama>], por ejemplo prod=api.tienda.cl:main)`);
-  return { name: m[1]!, domain: m[2]!, ...(m[3] ? { branch: m[3] } : {}) };
+  return { name: m[1]!, domain: m[2]!, ...(m[3] ? { apiDomain: m[3] } : {}), ...(m[4] ? { branch: m[4] } : {}) };
 }
+
+const TYPES = ['api', 'static', 'project'];
+const ROUTINGS = ['subdomains', 'same-domain'];
 
 const DEFAULT_BRANCH: Record<string, string> = { prod: 'main', qa: 'qa', dev: 'develop' };
 
 /** Completa con preguntas lo que no vino en las opciones (solo con terminal). */
 async function wizard(name: string, o: NewOptions): Promise<NewAppSpec> {
-  const type = (o.type ?? ((await ask('Tipo (api o static) [api]: ')) || 'api')) as NewAppSpec['type'];
-  const repo = o.repo ?? (await ask('Repo de GitHub (<owner>/<repo>): '));
+  const type = (o.type ?? ((await ask('Tipo (api, static o project = web + API) [api]: ')) || 'api')) as NewAppSpec['type'];
+  const project = type === 'project';
+  const repo = o.repo ?? (await ask(project ? 'Repo de la API (<owner>/<repo>): ' : 'Repo de GitHub (<owner>/<repo>): '));
+  const webRepo = project ? (o.webRepo ?? ((await ask(`Repo de la web [${repo}]: `)) || repo)) : undefined;
+  const routing = project ? ((o.routing ?? ((await ask('La API en su propio dominio (subdomains) o bajo /api de la web (same-domain) [subdomains]: ')) || 'subdomains')) as NewAppSpec['routing']) : undefined;
   const environments = (o.env ?? []).map(parseEnvOption);
   if (environments.length === 0) {
     const names = ((await ask('Entornos, separados por coma [prod,qa]: ')) || 'prod,qa').split(',').map((s) => s.trim()).filter(Boolean);
     for (const env of names) {
-      const domain = await ask(`  Dominio de ${env}: `);
+      const domain = await ask(project ? `  Dominio de la web en ${env}: ` : `  Dominio de ${env}: `);
+      const apiDomain = project && routing !== 'same-domain' ? (await ask(`  Dominio de la API en ${env} [${defaultApiDomain(domain, env)}]: `)) || undefined : undefined;
       const suggested = DEFAULT_BRANCH[env] ?? '';
       const branch = await ask(`  Rama que despliega en ${env} (vacío: deploy manual)${suggested ? ` [${suggested}]` : ''}: `);
       const chosen = branch || suggested;
-      environments.push({ name: env, domain, ...(chosen && chosen !== '-' ? { branch: chosen } : {}) });
+      environments.push({ name: env, domain, ...(apiDomain ? { apiDomain } : {}), ...(chosen && chosen !== '-' ? { branch: chosen } : {}) });
     }
   }
   let migrations = o.migrations as NewAppSpec['migrations'];
   let migrationsCommand = o.migrationsCommand;
-  if (type === 'api' && !migrations) {
+  if ((type === 'api' || project) && !migrations) {
     migrations = ((await ask('Migraciones (none, sql o command) [none]: ')) || 'none') as NewAppSpec['migrations'];
     if (migrations === 'command' && !migrationsCommand) migrationsCommand = (await ask('  Comando de migraciones [npm run migrate]: ')) || 'npm run migrate';
   }
-  return { name, type, repo, environments, ...(migrations ? { migrations } : {}), ...(migrationsCommand ? { migrationsCommand } : {}) };
+  return {
+    name,
+    type,
+    repo,
+    ...(webRepo && webRepo !== repo ? { webRepo } : {}),
+    ...(routing ? { routing } : {}),
+    environments,
+    ...(migrations ? { migrations } : {}),
+    ...(migrationsCommand ? { migrationsCommand } : {}),
+  };
 }
 
 function specFromOptions(name: string, o: NewOptions): NewAppSpec {
   const missing = [!o.type && '--type', !o.repo && '--repo', !o.env?.length && '--env'].filter(Boolean);
   if (missing.length > 0) throw new InvalidInputError(`sin terminal hay que indicar ${missing.join(', ')}`);
+  if (!TYPES.includes(o.type!)) throw new InvalidInputError(`--type inválido: ${o.type} (api, static o project)`);
+  if (o.routing && !ROUTINGS.includes(o.routing)) throw new InvalidInputError(`--routing inválido: ${o.routing} (subdomains o same-domain)`);
   if (o.migrations && !['none', 'sql', 'command'].includes(o.migrations)) throw new InvalidInputError(`--migrations inválido: ${o.migrations} (none, sql o command)`);
   return {
     name,
     type: o.type as NewAppSpec['type'],
     repo: o.repo!,
+    ...(o.webRepo ? { webRepo: o.webRepo } : {}),
+    ...(o.routing ? { routing: o.routing as NewAppSpec['routing'] } : {}),
     environments: o.env!.map(parseEnvOption),
     ...(o.migrations ? { migrations: o.migrations as NewAppSpec['migrations'] } : {}),
     ...(o.migrationsCommand ? { migrationsCommand: o.migrationsCommand } : {}),
@@ -105,12 +131,14 @@ function specFromOptions(name: string, o: NewOptions): NewAppSpec {
 export function registerRegistryCommands(program: Command): void {
   program
     .command('new')
-    .description('Crea el registro de una app sola (pregunta tipo, repo y entornos)')
+    .description('Crea el registro de una app sola o de un proyecto web + API (pregunta tipo, repo y entornos)')
     .argument('<app>', 'nombre de la app (minúsculas, números y guiones)')
-    .option('--type <tipo>', 'api o static')
-    .option('--repo <owner/repo>', 'repo de GitHub que puede desplegar')
-    .option('--env <entorno=dominio[:rama]...>', 'entornos; sin rama, deploy manual (por ejemplo prod=api.tienda.cl:main)')
-    .option('--migrations <modo>', 'api: none, sql o command')
+    .option('--type <tipo>', 'api, static o project (web + API)')
+    .option('--repo <owner/repo>', 'repo de GitHub que puede desplegar (en un proyecto, el de la API)')
+    .option('--web-repo <owner/repo>', 'proyecto: repo de la web (por defecto el mismo de --repo)')
+    .option('--routing <modo>', 'proyecto: subdomains (la API en su dominio, por defecto) o same-domain (bajo /api de la web)')
+    .option('--env <entorno=dominio[:rama]...>', 'entornos; sin rama, deploy manual (por ejemplo prod=api.tienda.cl:main; en un proyecto prod=tienda.cl,api.tienda.cl:main)')
+    .option('--migrations <modo>', 'api o proyecto: none, sql o command')
     .option('--migrations-command <comando>', 'con --migrations command, por ejemplo "npm run migrate"')
     .option('--apply', 'aplica la app después de crear el registro')
     .option('--preview', 'muestra el registro, los cambios que haría apply y el estado del DNS, sin escribir nada')
@@ -147,7 +175,7 @@ export function registerRegistryCommands(program: Command): void {
         out.result(r, () =>
           [
             g.dryRun ? `Se escribiría ${r.file}:\n\n${r.text}` : `Registro creado: ${r.file}`,
-            ...(spec.type === 'api' ? [`Bases: ${spec.environments.map((e) => `${e.name}=${e.database ?? defaultDatabase(name, e.name)}`).join(', ')}`] : []),
+            ...(spec.type !== 'static' ? [`Bases: ${spec.environments.map((e) => `${e.name}=${e.database ?? defaultDatabase(name, e.name)}`).join(', ')}`] : []),
             '',
             'Siguientes pasos:',
             `  1. Apunta el DNS de cada dominio a este servidor.`,

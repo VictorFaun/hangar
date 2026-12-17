@@ -31,7 +31,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
           <thead><tr><th>Respaldo</th><th>Tipo</th><th>Cuándo</th><th class="r">Tamaño</th><th class="r"></th></tr></thead>
           <tbody>
             @for (f of files(); track f.file) {
-              <tr>
+              <tr [class.marked]="f.file === highlight()" [attr.id]="f.file === highlight() ? 'marked-backup' : null">
                 <td class="mono nowrap">{{ f.file }}</td>
                 <td><span class="tag">{{ kindText[f.kind] ?? f.kind }}</span></td>
                 <td class="nowrap" [title]="when(f.at)">{{ ago(f.at) }}</td>
@@ -79,6 +79,11 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
     .cols:has(> .card:only-child) { grid-template-columns: 1fr; }
     .card-head h2 { margin-bottom: 2px; }
+    tr.marked td { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+    tr.marked td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+    tr.marked { animation: mark 1.6s var(--ease) 2; }
+    @keyframes mark { 50% { filter: brightness(1.08); } }
+    @media (prefers-reduced-motion: reduce) { tr.marked { animation: none; } }
     .clone-body { padding: 16px 20px 20px; display: grid; gap: 14px; }
     .clone-body p { margin: 0; font-size: 13px; }
     .flow { display: flex; align-items: center; gap: 8px; color: var(--faint); }
@@ -97,6 +102,8 @@ export class DatabasePanel {
   readonly isProtected = input(false);
   /** Los otros entornos de la app, para copiar datos. */
   readonly envs = input<string[]>([]);
+  /** Archivo que se marca y se muestra al cargar (viene del enlace Restaurar de Backups). */
+  readonly highlight = input<string>();
   readonly changed = output<void>();
 
   protected readonly all = signal<BackupFile[]>([]);
@@ -112,6 +119,10 @@ export class DatabasePanel {
 
   constructor() {
     effect(() => void this.load(this.app()));
+    effect(() => {
+      const h = this.highlight();
+      if (h && this.files().some((f) => f.file === h)) setTimeout(() => document.getElementById('marked-backup')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+    });
     effect(() => {
       const s = this.sources();
       if (!s.includes(this.from())) this.from.set(s.includes('prod') ? 'prod' : (s[0] ?? ''));

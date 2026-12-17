@@ -138,9 +138,11 @@ export interface RegistryPreview {
 
 export interface NewAppInput {
   name: string;
-  type: 'api' | 'static';
+  type: 'api' | 'static' | 'project';
   repo: string;
-  environments: { name: string; domain: string; branch?: string }[];
+  webRepo?: string;
+  routing?: 'subdomains' | 'same-domain';
+  environments: { name: string; domain: string; apiDomain?: string; branch?: string }[];
   migrations?: 'none' | 'sql' | 'command';
   migrationsCommand?: string;
 }

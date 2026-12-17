@@ -617,3 +617,14 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - Animaciones: entrada en cascada de las páginas, tarjetas que se levantan al pasar el mouse, punto "en línea" que late, barras que se llenan, una línea de color que recorre la barra superior y tarjetas flotantes en el login.
   - Todo es CSS y SVG propio, sin recursos externos (CSP), y se desactiva con `prefers-reduced-motion`.
 - Alternativas descartadas: una librería de animación (otra dependencia para efectos simples) e imágenes de fondo (más peso y fuera de la CSP sin cambios).
+
+## D-085 – Proyectos desde hangar new, Restaurar en Backups y nombres reservados
+- Fecha: 2026-12-17
+- Hito: P5
+- Contexto: el asistente solo creaba apps solas (un proyecto se armaba con `project merge`), Backups no permitía restaurar y un componente llamado `deploys`, `logs`, `vars` o `migrations` chocaba con las rutas del panel (`/api/apps/<app>/<env>/logs` gana sobre `/<env>/<componente>`). Además, en un entorno de proyecto las claves que son campos de entorno nunca se leen como bloque de componente.
+- Decisión:
+  - `hangar new --type project` crea un proyecto con componentes `api` y `web` (la web recibe `apiUrl: ${api.url}`; con subdomains la API lleva `cors_origins: auto`). Opciones `--web-repo` (por defecto el mismo repo) y `--routing`. En `--env`, `<entorno>=<web>[,<api>][:<rama>]`. El dominio de la API por defecto sigue la convención de `base_domain`: `api.<web>` en prod y `<env>-api.<resto>` si la web empieza con el entorno. Los dominios se escriben en `domains:` de cada entorno, sin `base_domain`, para que lo escrito en el asistente sea lo que queda.
+  - El asistente del panel agrega la opción "Proyecto web + API" con los mismos datos; el sudoers no cambia (`new *`).
+  - El botón Restaurar de Backups lleva a la pestaña Base de datos del entorno con el respaldo marcado; la restauración sigue confirmándose ahí, con TOTP. Los `.env` cifrados no tienen botón.
+  - Los nombres reservados para componentes son los campos de entorno, `domains`, `deploys` y `logs`: es un error de validación del registro y `project merge --component` los rechaza. No rompe configuraciones que funcionaban: con esos nombres el componente ya quedaba mal leído.
+- Alternativas descartadas: cambiar las rutas del panel a `/<env>/c/<componente>` (más cambios y no resolvía el choque con los campos de entorno) y abrir el diálogo de restaurar al llegar desde Backups (una acción destructiva no debería empezar sola).
