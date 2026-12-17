@@ -192,6 +192,15 @@ describe('module', () => {
     expect(env.runner.calls.at(-1)!.args[1]).toBe('disable');
   });
 
+  it('muestra los avisos del script aunque termine bien', async () => {
+    env = await testEnv();
+    await env.put('etc/hangar/server.yml', SERVER());
+    env.runner.on('bash', { stdout: '==> Módulo panel\n', stderr: 'W: algo de apt\naviso: Tailscale no está conectado\n' });
+    await setModule(env.sys, 'demo', true);
+    expect(env.logs).toContain('warn: Tailscale no está conectado');
+    expect(env.logs.join('\n')).not.toContain('algo de apt');
+  });
+
   it('rechaza módulos inexistentes o inválidos y no marca el módulo si el instalador falla', async () => {
     env = await testEnv();
     await env.put('etc/hangar/server.yml', SERVER());

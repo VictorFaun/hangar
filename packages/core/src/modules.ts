@@ -59,6 +59,8 @@ async function runScript(sys: Sys, module: string, action: 'enable' | 'disable')
   const script = path.join(modulesDir(sys), `${module}.sh`);
   const r = await mutate(sys, 'bash', [script, action], { env: { DRY_RUN: sys.dryRun ? '1' : '0' }, timeoutMs: 1_800_000 }, `módulo ${module}`);
   if (r.exitCode !== 0) throw new HangarError(`el instalador del módulo ${module} falló: ${(r.stderr || r.stdout).trim().split('\n').slice(-5).join('\n')}`);
+  // Los avisos del script van a stderr: sin esto se pierden cuando el módulo termina bien.
+  for (const line of r.stderr.split('\n')) if (line.startsWith('aviso: ')) sys.log.warn(line.slice('aviso: '.length));
   return r.stdout;
 }
 

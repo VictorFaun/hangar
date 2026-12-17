@@ -13,6 +13,8 @@ stage_package() {
   else
     cp "$PKG_ROOT/dist/hangar.js" "$PKG_ROOT/dist/ci-gate.js" "$PKG_ROOT/dist/package.json" "$dest/bin/"
     cp "$PKG_ROOT/installer/bin/hangar" "$PKG_ROOT/installer/bin/ci-gate" "$dest/bin/"
+    # Desde el repo, el panel compilado está en dist/panel (en el paquete de release, en panel/).
+    if [[ -d $PKG_ROOT/dist/panel ]]; then cp -a "$PKG_ROOT/dist/panel" "$dest/"; fi
   fi
   for item in templates schema installer migrations panel CHANGELOG.md; do
     [[ -e $PKG_ROOT/$item ]] && cp -a "$PKG_ROOT/$item" "$dest/"

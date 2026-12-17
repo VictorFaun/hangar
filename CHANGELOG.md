@@ -16,6 +16,8 @@ muestra las secciones entre la versión activa y la nueva.
   sin `allowPublicKeyRetrieval`) se avisan en el deploy y en `doctor`, con la forma de arreglarlos.
   También reconoce el paquete `mysql` antiguo, variables de base con otros nombres, `localhost`
   resuelto como `::1`, puertos fijos u ocupados, paquetes en `devDependencies` y `engines.node`.
+- `hangar module enable` muestra los avisos del instalador del módulo (por ejemplo, que Tailscale
+  todavía no está conectado). Instalar desde el repo incluye el panel.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,
   migraciones, Nginx avanzado y workflows reutilizables.
 - Operación: backups diarios con copia externa cifrada, `doctor --alert` por email y Telegram,
