@@ -34,7 +34,7 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 
 - Etapa 2 (panel) empezada antes de tiempo por pedido del usuario (D-067): P1 a P4 con el código terminado (panel-api, panel-web con tema claro y oscuro, módulo `panel`, `hangar panel user`, comandos `deploys`, `system`, `audit` y `backup list`, acciones del nivel 2, administración del nivel 3 y pruebas de seguridad P5); falta probarlos en un servidor con Tailscale (`docs/pruebas-vps.md`, sección "Panel"). La Etapa 2 queda con el código terminado. `npm run panel:demo` abre el panel con datos de ejemplo
 - Hito en curso: **M9 – Versión 1.0.0**. Hecho: `hangar new` y `edit`, modo VPS de las pruebas de integración, README, `docs/uso.md`, `docs/pruebas-vps.md`, `docs/m9-prueba.md` y versión 1.0.0 en `package.json`. Falta (necesita al usuario): VPS de prueba, repos de GitHub, `v1.0.0-rc.1`, checklist y tag `v1.0.0`
-- Hitos terminados: M0, M1. M2 a M8 con el código terminado; falta correr en la VM las pruebas de test/integration/ (m2 a m8, en ese orden: m2 deja el snapshot "instalado") porque el PC del usuario no tiene la virtualización activada (se pueden correr en un VPS: `docs/pruebas-vps.md`). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
+- Hitos terminados: M0 a M8. Las pruebas de integración de M2 a M8 pasan completas en una VM de Multipass en Windows (37 pruebas, 2026-12-17; D-088 a D-094). M0 pendiente de confirmar `npm test` en GitHub tras el primer push
 
 Al cerrar un hito: marca sus tareas con `[x]` en `docs/guia-construccion.md`, actualiza esta sección y haz commit.
 
