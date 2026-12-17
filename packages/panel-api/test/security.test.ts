@@ -171,6 +171,17 @@ describe('P5: acceso desde fuera de Tailscale', () => {
     expect(store.events().some((e) => e.event === 'login-fallido')).toBe(false);
   });
 
+  it('en modo ip solo entran las IP permitidas: Tailscale ya no sirve (D-098)', async () => {
+    const app = await buildPanelApp({ store, hangar: new PanelHangar(new SpyRunner()), now, access: 'ip', networks: ['203.0.113.9/32', '198.51.100.0/24', '127.0.0.0/8', '::1/128'] });
+    const call = (ip: string) => app.inject({ method: 'GET', url: '/api/auth/me', remoteAddress: '127.0.0.1', headers: { 'x-forwarded-for': ip } });
+    for (const ip of ['203.0.113.9', '198.51.100.77']) expect((await call(ip)).statusCode, ip).toBe(401);
+    for (const ip of ['203.0.113.10', '100.64.0.1', '198.51.101.1']) {
+      const r = await call(ip);
+      expect(r.statusCode, ip).toBe(403);
+      expect(r.json()).toEqual({ error: 'el panel no responde desde esta IP' });
+    }
+  });
+
   it('una conexión directa que no viene de Nginx tampoco, ni falsificando X-Forwarded-For', async () => {
     const { app } = await setup();
     const direct = await app.inject({ url: '/api/auth/me', remoteAddress: '203.0.113.5', headers: { 'x-forwarded-for': '100.64.0.9' } });

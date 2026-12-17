@@ -3,13 +3,14 @@
  * solo en 127.0.0.1 (Nginx lo publica en la IP de Tailscale).
  *
  * Variables: HANGAR_PANEL_LISTEN (127.0.0.1:3900), HANGAR_PANEL_DB (/var/lib/hangar/panel/panel.db),
- * HANGAR_BIN (/opt/hangar/current/bin/hangar).
+ * HANGAR_BIN (/opt/hangar/current/bin/hangar), HANGAR_PANEL_ACCESS (tailscale o ip) y
+ * HANGAR_PANEL_NETWORKS (redes permitidas separadas por comas; las escribe el módulo panel).
  * Solo desarrollo: HANGAR_PANEL_DEMO=1 (datos de ejemplo, usuario demo y cookies sin Secure)
  * y HANGAR_PANEL_WEB=<carpeta de panel-web compilado>.
  */
 import { userInfo } from 'node:os';
 import path from 'node:path';
-import { hotp, base32Decode, PanelHangar, PanelStore, SERVER_PATHS, SudoHangarRunner, totpCounter } from '@hangar/core';
+import { hotp, base32Decode, LOOPBACK_NETWORKS, normalizeNetwork, PanelHangar, PanelStore, SERVER_PATHS, SudoHangarRunner, TAILSCALE_NETWORKS, totpCounter } from '@hangar/core';
 import { buildPanelApp } from './app';
 import { DemoHangarRunner } from './demo';
 
@@ -28,6 +29,27 @@ if (demo && userInfo().username === 'panel') {
   process.exit(2);
 }
 
+// Por dónde se entra (D-098). Un valor inválido detiene el arranque: nunca se abre de más.
+const access = env.HANGAR_PANEL_ACCESS || 'tailscale';
+if (access !== 'tailscale' && access !== 'ip') {
+  console.error(`HANGAR_PANEL_ACCESS debe ser tailscale o ip, no ${access}`);
+  process.exit(2);
+}
+// En modo tailscale las redes son siempre las de Tailscale; en modo ip, las de server.yml.
+const networks: string[] = access === 'tailscale' ? [...TAILSCALE_NETWORKS] : [];
+for (const entry of access === 'ip' ? (env.HANGAR_PANEL_NETWORKS ?? '').split(',').filter(Boolean) : []) {
+  const n = normalizeNetwork(entry);
+  if (!n.cidr) {
+    console.error(`HANGAR_PANEL_NETWORKS: ${n.error}`);
+    process.exit(2);
+  }
+  networks.push(n.cidr);
+}
+if (networks.length === 0) {
+  console.error('HANGAR_PANEL_NETWORKS está vacío: en modo ip hacen falta las IP permitidas');
+  process.exit(2);
+}
+
 const dbFile = env.HANGAR_PANEL_DB ?? (demo ? path.resolve('panel-demo.db') : SERVER_PATHS.panelDb);
 const store = new PanelStore(dbFile);
 
@@ -42,6 +64,8 @@ const app = await buildPanelApp({
   store,
   hangar,
   secureCookies: !demo,
+  access,
+  networks: [...networks, ...LOOPBACK_NETWORKS],
   ...(env.HANGAR_PANEL_WEB ? { webDir: env.HANGAR_PANEL_WEB } : {}),
   logger: !demo,
 });

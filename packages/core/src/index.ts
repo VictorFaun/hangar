@@ -53,3 +53,4 @@ export * from './insights';
 export * from './panel/crypto';
 export * from './panel/store';
 export * from './panel/client';
+export * from './panel/access';

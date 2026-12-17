@@ -441,12 +441,40 @@ Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorn
 
 **En el celular** (pantallas de hasta 760 px) el panel cambia a una barra de navegación abajo (Inicio, Apps, Backups y Más), las tablas se ven como tarjetas y las confirmaciones suben desde abajo. Puedes ver todo y hacer las acciones de operación: reiniciar, pausar, volver a una release, promover, migrar y sacar un backup. Crear apps o entornos, editar el registro, cambiar variables y restaurar o copiar bases se hace desde un computador: en el celular esas opciones muestran un aviso. Es una decisión de uso: los permisos los sigue revisando el servidor, igual que en el computador.
 
-En **Accesos** (solo admin) ves los ingresos y también cada intento rechazado: peticiones desde fuera de Tailscale, sesiones vencidas, acciones sin permiso o con datos inválidos y códigos incorrectos. El filtro **Rechazos** muestra solo esos intentos. Solo se llega a él desde tus dispositivos conectados a [Tailscale](https://tailscale.com): nunca escucha en la IP pública.
+En **Accesos** (solo admin) ves los ingresos y también cada intento rechazado: peticiones desde fuera de la red permitida, sesiones vencidas, acciones sin permiso o con datos inválidos y códigos incorrectos. El filtro **Rechazos** muestra solo esos intentos.
+
+### Por dónde se entra
+
+El panel tiene dos modos de acceso, que se eligen en `server.yml`. En los dos se entra con usuario, contraseña y código TOTP.
+
+- **Tailscale** (por defecto): solo desde tus dispositivos conectados a [Tailscale](https://tailscale.com). El panel nunca escucha en la IP pública. Es la opción más segura y funciona desde cualquier lugar.
+- **IP específicas**: el panel tiene su propio dominio, con certificado de Let's Encrypt como las apps, y solo responde a las IP que indiques. Desde cualquier otra IP, Nginx responde 403 y panel-api repite el filtro. Sirve si tienes una IP fija (oficina, VPN propia), sin instalar Tailscale. Si tu IP cambia (internet de casa o del celular), quedas fuera hasta actualizar la lista desde el servidor.
+
+```yaml
+panel:
+  access: ip                  # tailscale (por defecto) o ip
+  domain: panel.midominio.cl  # un registro A que apunte al servidor; no puede ser el de una app
+  allow_ips:                  # IP o rangos (máximo 20; un rango no puede ser más amplio que /16)
+    - 203.0.113.10
+    - 198.51.100.0/24
+```
+
+Para cambiar de modo, o la lista de IP, edita `server.yml` y corre `sudo hangar module enable panel` otra vez. Al volver a Tailscale, el vhost del dominio se quita.
+
+### Activarlo con Tailscale
 
 1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
 2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.
 3. Crea tu usuario: `sudo hangar panel user add victor --role admin`. Escribe la contraseña (mínimo 12 caracteres) y escanea el QR con Google Authenticator, Authy o similar. El código del QR no se vuelve a mostrar.
 4. Instala Tailscale en tu PC o celular y abre `https://<nombre-del-servidor>.<tu-red>.ts.net`.
+
+### Activarlo con IP específicas
+
+1. Crea el registro A del dominio del panel y agrega el bloque `panel:` a `/etc/hangar/server.yml` (arriba).
+2. `sudo hangar module enable panel`: emite el certificado, crea el usuario `panel`, el servicio y el vhost. No instala Tailscale.
+3. Crea tu usuario con `sudo hangar panel user add …` (paso 3 de arriba) y abre `https://panel.midominio.cl` desde una de las IP permitidas.
+
+### Uso
 
 Roles: `lector` ve todo, sin acciones; `operador` y `admin` pueden usar las acciones. En un entorno protegido (como `prod`) el panel te pide escribir el nombre de la app antes de pausar, migrar o volver atrás, y pide tu código TOTP para promover a él (vale 5 minutos). El panel nunca reinicia la base de un entorno protegido: para eso usa `hangar db reset` en el servidor. El panel parte en tema oscuro; el claro se elige abajo a la izquierda y queda guardado en ese navegador. Atajos: `/` busca una app o dominio; `g` y luego `i`, `a`, `b` o `u` va a Inicio, Apps, Backups o Auditoría. Otros comandos: `hangar panel user list`, `remove`, `reset-totp` (si perdiste el celular), `password` y `hangar panel events` (ingresos y bloqueos). Cinco intentos fallidos bloquean la cuenta por 15 minutos, y la sesión vence tras 30 minutos sin uso u 8 horas en total.
 

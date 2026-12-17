@@ -238,4 +238,38 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect((await vm.sh('test -s /var/lib/hangar/panel/panel.db')).code).toBe(0);
     expect((await vm.sh('sudo -u panel sudo -n /opt/hangar/current/bin/hangar status --json')).code).not.toBe(0);
   }, 300_000);
+
+  it('modo ip: dominio propio, solo desde las IP permitidas (D-098)', async () => {
+    const ip = await vm.ip();
+    const domain = `panel.${ip}.sslip.io`;
+    await vm.sh('cp /etc/hangar/server.yml /root/server.yml.antes-panel-ip');
+    // Solo la IP de la VM: desde la VM se entra, desde este PC no.
+    await vm.exec(['tee', '-a', '/etc/hangar/server.yml'], { sudo: true, input: `panel:\n  access: ip\n  domain: ${domain}\n  allow_ips: [${ip}]\n` });
+    const r = await vm.hangar('module', 'enable', 'panel');
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain(`panel listo en https://${domain}`);
+    expect((await vm.sh('systemctl show hangar-panel -p Environment')).out).toContain(`HANGAR_PANEL_NETWORKS=${ip}/32`);
+    expect((await vm.sh('test -e /etc/cron.d/hangar-panel')).code).not.toBe(0);
+
+    const curl = (url: string) => vm.sh(`curl -sk -o /dev/null -w '%{http_code}' --resolve ${domain}:443:${ip} --resolve ${domain}:80:${ip} ${url}`);
+    // Desde una IP permitida: llega a panel-api (401 sin sesión) y a panel-web.
+    for (let i = 0; i < 20 && (await curl(`https://${domain}/api/auth/me`)).out !== '401'; i++) await new Promise((res) => setTimeout(res, 1000));
+    expect((await curl(`https://${domain}/api/auth/me`)).out).toBe('401');
+    expect((await curl(`https://${domain}/`)).out).toBe('200');
+    expect((await curl(`http://${domain}/`)).out).toBe('301');
+    // Desde este PC (otra IP): Nginx rechaza.
+    const fromPc = await execa('curl', ['-sk', '-o', process.platform === 'win32' ? 'NUL' : '/dev/null', '-w', '%{http_code}', '--resolve', `${domain}:443:${ip}`, `https://${domain}/api/auth/me`], { reject: false });
+    expect(fromPc.stdout).toBe('403');
+    // panel-api ya no acepta Tailscale, aunque alguien llegue con esa IP.
+    const ts = await vm.sh("curl -s -H 'X-Forwarded-For: 100.64.0.1' http://127.0.0.1:3900/api/auth/me");
+    expect(ts.out).toContain('el panel no responde desde esta IP');
+
+    // Volver a Tailscale (sin conectar): el vhost público se quita.
+    await vm.sh('cp /root/server.yml.antes-panel-ip /etc/hangar/server.yml');
+    const back = await vm.hangar('module', 'enable', 'panel');
+    expect(back.code, back.out + back.err).toBe(0);
+    expect((await vm.sh('test -e /etc/nginx/sites-enabled/hangar-panel.conf')).code).not.toBe(0);
+    expect((await vm.sh('systemctl show hangar-panel -p Environment')).out).toContain('HANGAR_PANEL_ACCESS=tailscale');
+    expect((await curl(`https://${domain}/api/auth/me`)).out).not.toBe('401');
+  }, 600_000);
 });

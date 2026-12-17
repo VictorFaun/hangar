@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Módulo panel (plan 2.1 y 2.4): Tailscale, usuario panel, su regla de sudoers, el servicio
-# panel-api y el vhost de Nginx que escucha solo en la IP de Tailscale.
+# Módulo panel (plan 2.1 y 2.4): usuario panel, su regla de sudoers, el servicio panel-api y el
+# vhost de Nginx. Dos modos de acceso (panel: en server.yml, D-098):
+#   tailscale (por defecto): instala Tailscale y el vhost escucha solo en su IP.
+#   ip: el vhost escucha en un dominio propio y solo acepta las IP permitidas.
+# hangar module enable panel lo llama con PANEL_ACCESS, PANEL_NETWORKS y, en modo ip,
+# PANEL_DOMAIN, PANEL_CERT y PANEL_KEY (el certificado ya emitido).
 # Uso: modules/panel.sh enable|disable   (DRY_RUN=1 para no cambiar nada)
 # Deshabilitarlo detiene el panel y quita su vhost y su regla de sudoers; conserva panel.db.
 set -Eeuo pipefail
@@ -16,6 +20,22 @@ UNIT=/etc/systemd/system/hangar-panel.service
 VHOST=/etc/nginx/sites-available/hangar-panel.conf
 VHOST_LINK=/etc/nginx/sites-enabled/hangar-panel.conf
 CRON=/etc/cron.d/hangar-panel
+
+ACCESS=${PANEL_ACCESS:-tailscale}
+NETWORKS=${PANEL_NETWORKS:-100.64.0.0/10,fd7a:115c:a1e0::/48}
+DOMAIN=${PANEL_DOMAIN:-}
+CERT=${PANEL_CERT:-}
+KEY=${PANEL_KEY:-}
+
+# hangar ya validó estos valores; se revisan otra vez porque van a archivos de configuración.
+check_inputs() {
+  [[ $ACCESS == tailscale || $ACCESS == ip ]] || die "modo de acceso inválido: $ACCESS"
+  [[ $NETWORKS =~ ^[0-9a-fA-F:./]+(,[0-9a-fA-F:./]+)*$ ]] || die "redes del panel inválidas: $NETWORKS"
+  if [[ $ACCESS == ip ]]; then
+    [[ $DOMAIN =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "dominio del panel inválido: $DOMAIN"
+    [[ $CERT =~ ^/etc/[A-Za-z0-9_./-]+$ && $KEY =~ ^/etc/[A-Za-z0-9_./-]+$ ]] || die "rutas del certificado del panel inválidas"
+  fi
+}
 
 ensure_tailscale() {
   if command -v tailscale >/dev/null 2>&1; then
@@ -68,7 +88,7 @@ ensure_sudoers() {
 }
 
 ensure_service() {
-  write_file "$UNIT" 644 root:root <"$TEMPLATES/hangar-panel.service"
+  write_file "$UNIT" 644 root:root < <(sed -e "s|{{ACCESS}}|$ACCESS|g" -e "s|{{NETWORKS}}|$NETWORKS|g" "$TEMPLATES/hangar-panel.service")
   run systemctl daemon-reload
   run systemctl enable hangar-panel.service
   run systemctl restart hangar-panel.service
@@ -83,9 +103,14 @@ ensure_vhost() {
   write_file /etc/sysctl.d/60-hangar-panel.conf 644 root:root < <(printf 'net.ipv4.ip_nonlocal_bind = 1\n')
   run sysctl -q -p /etc/sysctl.d/60-hangar-panel.conf
   write_file "$VHOST" 644 root:root < <(sed -e "s/{{TS_IP}}/$ip/g" -e "s/{{TS_NAME}}/$name/g" "$TEMPLATES/nginx.conf")
-  [[ -L $VHOST_LINK ]] || run ln -sfn "$VHOST" "$VHOST_LINK"
   # Renovación mensual del certificado (Tailscale lo emite por 90 días).
   write_file "$CRON" 644 root:root < <(printf '# Generado por hangar\n17 4 1 * * root tailscale cert --cert-file %s/tls.crt --key-file %s/tls.key %s && systemctl reload nginx\n' "$TLS_DIR" "$TLS_DIR" "$name")
+  activate_vhost
+}
+
+# Activa un vhost nuevo; si nginx -t falla, se quita y Nginx sigue como estaba.
+activate_vhost() {
+  [[ -L $VHOST_LINK ]] || run ln -sfn "$VHOST" "$VHOST_LINK"
   if [[ $DRY_RUN != 1 ]]; then
     if ! nginx -t -q; then
       rm -f "$VHOST_LINK"
@@ -95,16 +120,53 @@ ensure_vhost() {
   fi
 }
 
+# Modo ip: dominio propio con su certificado y solo las IP permitidas.
+ensure_vhost_ip() {
+  local allow='' net
+  local -a nets
+  IFS=, read -ra nets <<<"$NETWORKS"
+  for net in "${nets[@]}"; do allow+="  allow $net;"$'\n'; done
+  allow=${allow%$'\n'}
+  # El certificado de Tailscale ya no se renueva: el panel no escucha ahí.
+  [[ -f $CRON ]] && run rm -f "$CRON"
+  write_file "$VHOST" 644 root:root < <(
+    while IFS= read -r line; do
+      if [[ $line == '{{ALLOW}}' ]]; then printf '%s\n' "$allow"; else
+        line=${line//'{{DOMAIN}}'/$DOMAIN}
+        line=${line//'{{CERT}}'/$CERT}
+        line=${line//'{{KEY}}'/$KEY}
+        printf '%s\n' "$line"
+      fi
+    done <"$TEMPLATES/nginx-ip.conf"
+  )
+  activate_vhost
+}
+
 case ${1:-} in
   enable)
     step "Módulo panel"
     [[ -f /opt/hangar/current/panel/api.js ]] || die "esta versión de hangar no trae el panel (falta /opt/hangar/current/panel)"
+    check_inputs
+    if [[ $ACCESS == ip ]]; then
+      ensure_panel_user
+      ensure_sudoers
+      ensure_service
+      ensure_vhost_ip
+      log "panel listo en https://$DOMAIN (solo desde: ${NETWORKS//,/, })"
+      log "crea tu usuario: sudo hangar panel user add <usuario> --role admin"
+      exit 0
+    fi
     ensure_tailscale
     ensure_panel_user
     ensure_sudoers
     ensure_service
     identity=$(tailscale_identity)
     if [[ -z $identity ]]; then
+      # Si antes estaba en modo ip, su vhost público se quita.
+      if [[ -L $VHOST_LINK ]] && grep -q 'panel.access: ip' "$VHOST" 2>/dev/null; then
+        run rm -f "$VHOST_LINK"
+        [[ $DRY_RUN == 1 ]] || { nginx -t -q && systemctl reload nginx; }
+      fi
       warn "Tailscale no está conectado: el panel corre, pero todavía no tiene vhost."
       log "1. sudo tailscale up   (abre el enlace para unir el servidor a tu red)"
       log "2. En la consola de Tailscale activa MagicDNS y HTTPS"

@@ -141,6 +141,7 @@ export interface ServerConfig {
   schedules?: { reset?: string };
   updates?: { source?: string };
   infra?: { repo?: string; branch?: string };
+  panel?: { access?: 'tailscale' | 'ip'; domain?: string; allow_ips?: string[] };
   modules?: Record<string, boolean>;
 }
 

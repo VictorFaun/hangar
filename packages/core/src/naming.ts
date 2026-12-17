@@ -103,6 +103,9 @@ export function vhostName(id: EnvId): string {
 export const processName = vhostName;
 export const certName = vhostName;
 
+/** `--cert-name` del panel en modo ip. Lleva `_`, que ningún vhost de app puede tener. */
+export const PANEL_CERT_NAME = 'hangar_panel';
+
 /** Zona `limit_req`: `hangar_<unidad>_<entorno>` con `-` cambiado por `_`. */
 export function limitReqZone(id: EnvId): string {
   return `hangar_${vhostName(id).replaceAll('-', '_')}`;

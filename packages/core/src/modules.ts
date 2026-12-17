@@ -8,7 +8,10 @@ import { audited } from './audit';
 import { hasErrors, loadConfig } from './config/load';
 import { HangarError, InvalidInputError, NotFoundError } from './errors';
 import { listDir, readText, writeFile } from './fsx';
+import { certMode, ensureCertificate } from './certs';
 import { commitEtc } from './gitconfig';
+import { PANEL_CERT_NAME } from './naming';
+import { panelAccess } from './panel/access';
 import { mutate, type Sys } from './sys';
 
 export const MODULE_NAME = /^[a-z][a-z0-9-]{0,30}$/;
@@ -55,9 +58,28 @@ async function setFlag(sys: Sys, module: string, enabled: boolean): Promise<bool
   return changed;
 }
 
+/**
+ * Datos de server.yml que necesita el instalador del panel (D-098): el modo de acceso, las redes
+ * permitidas y, en modo ip, el dominio con su certificado, que se emite como el de una app.
+ */
+async function panelEnv(sys: Sys): Promise<Record<string, string>> {
+  const model = await loadConfig(sys.paths);
+  const r = panelAccess(model.server);
+  if (!r.access) throw new InvalidInputError(`server.yml: ${r.issues.join('; ')}`);
+  const env: Record<string, string> = { PANEL_ACCESS: r.access.mode, PANEL_NETWORKS: r.access.networks.join(',') };
+  if (r.access.mode === 'ip') {
+    const domain = r.access.domain!;
+    const cert = await ensureCertificate(sys, { certName: PANEL_CERT_NAME, domains: [domain], email: model.server.server.email, mode: certMode(model.server) });
+    if (cert.action === 'issued' || cert.action === 'self-signed') sys.log.info(`  certificado de ${domain} listo`);
+    Object.assign(env, { PANEL_DOMAIN: domain, PANEL_CERT: cert.paths.fullchain, PANEL_KEY: cert.paths.privkey });
+  }
+  return env;
+}
+
 async function runScript(sys: Sys, module: string, action: 'enable' | 'disable'): Promise<string> {
   const script = path.join(modulesDir(sys), `${module}.sh`);
-  const r = await mutate(sys, 'bash', [script, action], { env: { DRY_RUN: sys.dryRun ? '1' : '0' }, timeoutMs: 1_800_000 }, `módulo ${module}`);
+  const extra = module === 'panel' && action === 'enable' ? await panelEnv(sys) : {};
+  const r = await mutate(sys, 'bash', [script, action], { env: { DRY_RUN: sys.dryRun ? '1' : '0', ...extra }, timeoutMs: 1_800_000 }, `módulo ${module}`);
   if (r.exitCode !== 0) throw new HangarError(`el instalador del módulo ${module} falló: ${(r.stderr || r.stdout).trim().split('\n').slice(-5).join('\n')}`);
   // Los avisos del script van a stderr: sin esto se pierden cuando el módulo termina bien.
   for (const line of r.stderr.split('\n')) if (line.startsWith('aviso: ')) sys.log.warn(line.slice('aviso: '.length));

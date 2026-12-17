@@ -88,7 +88,7 @@ Después del paso 3 el VPS queda sin apps, así que el paso 4 puede ir sin reins
 
 ## Panel
 
-`test/integration/p5-panel.test.ts` prueba en la VM (o el VPS) todo lo que no necesita Tailscale conectado: el módulo, el usuario `panel`, la regla de sudoers, que panel-api escuche solo en 127.0.0.1, el login con contraseña y TOTP, las acciones por rol, CSRF, la reautenticación, los rechazos y la auditoría.
+`test/integration/p5-panel.test.ts` prueba en la VM (o el VPS) todo lo que no necesita Tailscale conectado: el módulo, el usuario `panel`, la regla de sudoers, que panel-api escuche solo en 127.0.0.1, el login con contraseña y TOTP, las acciones por rol, CSRF, la reautenticación, los rechazos y la auditoría. También prueba el modo de acceso por IP: permite solo la IP de la VM, entra desde ella y comprueba que desde el PC Nginx responde 403.
 
 Lo demás se prueba a mano, con el módulo del panel activo y Tailscale instalado en el VPS y en tu PC:
 

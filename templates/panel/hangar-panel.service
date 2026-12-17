@@ -1,6 +1,6 @@
 # Generado por hangar: no editar a mano.
 [Unit]
-Description=Hangar panel-api (solo 127.0.0.1; Nginx lo publica en la IP de Tailscale)
+Description=Hangar panel-api (solo 127.0.0.1; Nginx lo publica por Tailscale o a las IP permitidas)
 After=network-online.target
 Wants=network-online.target
 
@@ -13,6 +13,9 @@ Environment=NODE_ENV=production
 Environment=HANGAR_PANEL_LISTEN=127.0.0.1:3900
 Environment=HANGAR_PANEL_DB=/var/lib/hangar/panel/panel.db
 Environment=HANGAR_BIN=/opt/hangar/current/bin/hangar
+# Por dónde se entra al panel (panel: en server.yml) y redes que acepta panel-api.
+Environment=HANGAR_PANEL_ACCESS={{ACCESS}}
+Environment=HANGAR_PANEL_NETWORKS={{NETWORKS}}
 ExecStart=/opt/hangar/runtime/current/bin/node /opt/hangar/current/panel/api.js
 Restart=on-failure
 RestartSec=3

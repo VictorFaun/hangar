@@ -13,7 +13,7 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
   rechazado: ['petición rechazada', 'bad'],
   'sin-sesion': ['sin sesión', 'warn'],
   'sesion-vencida': ['sesión vencida', 'warn'],
-  'fuera-de-red': ['fuera de Tailscale', 'bad'],
+  'fuera-de-red': ['fuera de la red permitida', 'bad'],
 };
 
 /** Eventos que son un intento rechazado (P5). */

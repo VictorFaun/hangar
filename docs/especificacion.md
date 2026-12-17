@@ -300,6 +300,16 @@ updates:
 
 **Módulos**: `modules` en `server.yml` (`mysql`, `panel`, y los que se agreguen). `hangar module enable|disable <módulo>` cambia el valor y ejecuta la parte del instalador de ese módulo (`installer/modules/<módulo>.sh`). Deshabilitar nunca borra datos.
 
+**Acceso al panel** (D-098): bloque opcional `panel` en `server.yml`.
+
+| Campo | Valores | Por defecto |
+| --- | --- | --- |
+| `access` | `tailscale` o `ip` | `tailscale` |
+| `domain` | Nombre de host; obligatorio con `ip`; no puede ser el dominio ni un alias de una app | — |
+| `allow_ips` | Lista de 1 a 20 IP o rangos CIDR (IPv4 hasta /16, IPv6 hasta /32); obligatoria con `ip` | — |
+
+Con `ip`, el certificado se emite con el modo de `certs` y el `--cert-name` `hangar_panel`. El vhost `hangar-panel.conf` escucha en 80 (solo ACME y redirección) y 443 con `allow` por cada red y `deny all`. La unidad `hangar-panel.service` recibe `HANGAR_PANEL_ACCESS` y `HANGAR_PANEL_NETWORKS`, y panel-api acepta solo esas redes más loopback. Con `tailscale`, acepta las redes de Tailscale (100.64.0.0/10 y fd7a:115c:a1e0::/48) más loopback. Un cambio se aplica con `hangar module enable panel`.
+
 **Reglas de compatibilidad**
 
 - Una actualización nunca exige redesplegar ni reiniciar apps.

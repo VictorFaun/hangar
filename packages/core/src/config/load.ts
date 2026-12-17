@@ -5,6 +5,7 @@ import { NotFoundError, InvalidInputError } from '../errors';
 import { RE, formatRef, type Paths, type Ref } from '../naming';
 import { migrateData } from '../schema-version';
 import { resolveRegistry, DEFAULTS, type RegistryInput } from './resolve';
+import { panelAccess } from '../panel/access';
 import { validateSchema } from './schema';
 import { formatIssue, parseYaml, type ConfigIssue, type YamlSource } from './source';
 import { isProject, type RawProject, type RawRegistry, type ResolvedApp, type ResolvedEnv, type ServerConfig } from './types';
@@ -157,6 +158,7 @@ export async function loadConfig(paths: Paths): Promise<ConfigModel> {
   const fallbackServer: ServerConfig = server ?? { schema_version: 1, server: { name: 'servidor', admin_user: 'admin', email: 'x@x.x', timezone: 'UTC' } };
   const model = buildModel(fallbackServer, inputs);
   issues.push(...model.issues);
+  if (server) issues.push(...panelIssues(server, model.apps, displayName(paths, paths.serverYml)));
   return { server: fallbackServer, apps: model.apps, issues: dedupe(issues), sources };
 }
 
@@ -181,6 +183,21 @@ export function buildModel(server: ServerConfig, inputs: RegistryInput[]): { app
   }
   issues.push(...crossCheck(apps, inputs));
   return { apps, issues };
+}
+
+/** `panel:` de server.yml: modo de acceso completo y un dominio que ninguna app use (D-098). */
+function panelIssues(server: ServerConfig, apps: Map<string, ResolvedApp>, file: string): ConfigIssue[] {
+  const r = panelAccess(server);
+  const issues: ConfigIssue[] = r.issues.map((message) => ({ level: 'error', file, field: 'panel', message }));
+  const domain = r.access?.domain;
+  if (domain) {
+    for (const app of apps.values()) {
+      for (const u of app.units) {
+        if (u.domain === domain || u.aliases.includes(domain)) issues.push({ level: 'error', file, field: 'panel.domain', message: `el dominio ${domain} ya lo usa ${u.ref}` });
+      }
+    }
+  }
+  return issues;
 }
 
 function crossCheck(apps: Map<string, ResolvedApp>, inputs: RegistryInput[]): ConfigIssue[] {

@@ -12,7 +12,10 @@ import {
   HangarError,
   assertBackupName,
   assertEnvKey,
+  LOOPBACK_NETWORKS,
   newAppArgs,
+  type PanelAccessMode,
+  TAILSCALE_NETWORKS,
   type NewAppInput,
   PANEL_LIMITS,
   PanelStore,
@@ -50,11 +53,13 @@ export interface PanelAppOptions {
   trustProxy?: string | boolean;
   /** Redes desde las que se acepta el panel (CIDR). Por defecto, Tailscale y el propio servidor. */
   networks?: string[];
+  /** Modo de acceso (D-098): solo cambia el mensaje de rechazo. */
+  access?: PanelAccessMode;
   logger?: boolean;
 }
 
 /** Tailscale (CGNAT 100.64.0.0/10 y fd7a:115c:a1e0::/48) y loopback. Nginx ya filtra lo mismo. */
-export const PANEL_NETWORKS = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48', '127.0.0.0/8', '::1/128'];
+export const PANEL_NETWORKS = [...TAILSCALE_NETWORKS, ...LOOPBACK_NETWORKS];
 
 /** Comprueba si una IP está en alguna de las redes. Una IP inválida nunca está. */
 export function networkFilter(cidrs: string[]): (ip: string) => boolean {
@@ -165,11 +170,12 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
 
   const actor = (req: FastifyRequest): PanelActor => ({ username: req.session?.username ?? 'anonimo', ip: req.ip });
 
-  // Segunda barrera de red, detrás del allow/deny de Nginx: fuera de Tailscale no hay panel.
+  // Segunda barrera de red, detrás del allow/deny de Nginx: fuera de Tailscale (o de las IP
+  // permitidas en modo ip) no hay panel.
   app.addHook('onRequest', async (req, reply) => {
     if (allowed(req.ip)) return;
     opts.store.event(now(), 'anonimo', req.ip.slice(0, 64), 'fuera-de-red', `${req.method} ${(req.url.split('?')[0] ?? '').slice(0, 160)}`);
-    return reply.code(403).send({ error: 'el panel solo responde por Tailscale' });
+    return reply.code(403).send({ error: opts.access === 'ip' ? 'el panel no responde desde esta IP' : 'el panel solo responde por Tailscale' });
   });
 
   app.addHook('onSend', async (req, reply, payload) => {

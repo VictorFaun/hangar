@@ -16,6 +16,9 @@ muestra las secciones entre la versión activa y la nueva.
   sin `allowPublicKeyRetrieval`) se avisan en el deploy y en `doctor`, con la forma de arreglarlos.
   También reconoce el paquete `mysql` antiguo, variables de base con otros nombres, `localhost`
   resuelto como `::1`, puertos fijos u ocupados, paquetes en `devDependencies` y `engines.node`.
+- El panel puede usarse sin Tailscale: con `panel.access: ip` en `server.yml` tiene su propio dominio
+  y solo responde a las IP de `panel.allow_ips`. Tailscale sigue siendo el modo por defecto. El vhost
+  de Tailscale ya funciona con el Nginx 1.24 de Ubuntu 24.04.
 - `hangar module enable` muestra los avisos del instalador del módulo (por ejemplo, que Tailscale
   todavía no está conectado). Instalar desde el repo incluye el panel.
 - Primera versión de la Etapa 1: instalador, registro de apps, `apply`, deploy con `ci-gate`,

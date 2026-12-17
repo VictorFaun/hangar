@@ -17,7 +17,7 @@ import { Icon } from '../ui/icon';
           <h2>El panel de tu servidor</h2>
           <p>Estado de las apps, releases, logs en vivo, backups y auditoría, en un solo lugar.</p>
           <ul>
-            <li><hangar-icon name="shield" [size]="16" /> Solo accesible por tu red de Tailscale</li>
+            <li><hangar-icon name="shield" [size]="16" /> Solo accesible desde tu red autorizada</li>
             <li><hangar-icon name="lock" [size]="16" /> Contraseña y código de verificación obligatorio</li>
             <li><hangar-icon name="audit" [size]="16" /> Cada acción queda en la auditoría</li>
           </ul>

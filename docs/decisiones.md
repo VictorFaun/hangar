@@ -728,3 +728,18 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el panel solo tenía pruebas unitarias; la prueba en un servidor estaba pendiente de Tailscale, que necesita la cuenta del usuario.
 - Decisión: nueva prueba `p5-panel.test.ts` en la VM. Activa el módulo (instala Tailscale pero no lo conecta), crea usuarios con `hangar panel user add --password-stdin --json` y recorre la API con un script de Node dentro de la VM que hace de navegador (cookies, CSRF y TOTP propios). Simula un cliente de Tailscale con `X-Forwarded-For: 100.x`, porque panel-api confía solo en el proxy de 127.0.0.1. Al correrla aparecieron dos errores, ya corregidos: instalar desde el repo no copiaba `dist/panel` a `/opt/hangar/<versión>/panel`, y `hangar module` descartaba los avisos (stderr) de un instalador que terminaba bien, así que no se veía "Tailscale no está conectado".
 - Alternativas descartadas: conectar Tailscale en la VM (necesita la cuenta del usuario) y usar Playwright contra el panel en la VM (el vhost solo existe con Tailscale; la interfaz ya se probó con `panel:demo`).
+
+## D-098 – Acceso al panel por IP específicas, además de Tailscale
+- Fecha: 2026-12-17
+- Hito: Etapa 2 (pedido del usuario)
+- Contexto: el plan (2.4) deja el panel solo detrás de Tailscale. El usuario pidió que Tailscale sea opcional y que se pueda entrar desde una IP específica, con el mismo login con contraseña y TOTP.
+- Decisión: bloque opcional `panel` en `server.yml` con `access` (`tailscale` por defecto o `ip`), `domain` y `allow_ips`. En modo ip:
+  - hangar emite el certificado del dominio como el de una app (`--cert-name hangar_panel`, con `_` para que no choque con ningún vhost);
+  - el vhost escucha en 80 (ACME y redirección) y en 443 con `allow` por cada red y `deny all`;
+  - panel-api recibe las mismas redes por `HANGAR_PANEL_NETWORKS` y deja de aceptar Tailscale. Las dos barreras siguen usando la misma lista.
+
+  Se rechazan rangos más amplios que /16 (IPv4) o /32 (IPv6), un dominio usado por una app y entradas inválidas. panel-api no arranca con una red inválida. Cambiar de modo es editar `server.yml` y volver a correr `hangar module enable panel`. Al volver a Tailscale sin conectarlo, el vhost público se quita. No sube `schema_version`: el campo es opcional y nuevo antes de publicar la 1.0.0, así que ninguna versión anterior lo lee. Al probarlo apareció un error previo, ya corregido: el vhost de Tailscale usaba `http2 on`, que el Nginx 1.24 de Ubuntu 24.04 no conoce, y habría fallado en `nginx -t` al activarlo en un servidor real.
+- Alternativas descartadas:
+  - Escuchar en la IP pública sin dominio: no hay certificado público para una IP, y uno autofirmado acostumbra a aceptar advertencias.
+  - Aceptar cualquier rango: `0.0.0.0/0` dejaría el panel abierto con solo el login de por medio.
+  - Permitir Tailscale e IP a la vez: más combinaciones que probar y más superficie. Se puede agregar después como un tercer valor de `access` sin romper nada.
