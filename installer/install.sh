@@ -126,7 +126,8 @@ interactive_config() {
   [[ -t 0 ]] || die "sin terminal: indica --config <server.yml>"
   local file name admin email tz repo
   file=$(mktemp)
-  step "Datos del servidor"
+  # Todo lo que se muestra va a stderr: la salida de esta función es solo la ruta del archivo.
+  step "Datos del servidor" >&2
   name=$(ask "Nombre corto del servidor (por ejemplo hostinger1)")
   admin=$(ask "Usuario administrador" "admin")
   email=$(ask "Email para Let's Encrypt y alertas")
