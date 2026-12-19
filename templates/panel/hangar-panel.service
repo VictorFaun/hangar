@@ -6,8 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=panel
-Group=panel
+User=hangar-panel
+Group=hangar-panel
 WorkingDirectory=/var/lib/hangar/panel
 Environment=NODE_ENV=production
 Environment=HANGAR_PANEL_LISTEN=127.0.0.1:3900

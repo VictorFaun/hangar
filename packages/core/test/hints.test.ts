@@ -38,7 +38,7 @@ describe('mensajes de error conocidos', () => {
     ["Unknown database 'tienda_dev'", 'la base "tienda_dev" no existe'],
     ["Error: Cannot find module 'express'\nRequire stack:", 'falta el paquete express en producción'],
     ["Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'dotenv' imported from /srv/x.js", 'falta el paquete dotenv'],
-    ["Error: Cannot find module '/srv/apps/a/qa/current/dist/main.js'", 'no se encuentra el archivo'],
+    ["Error: Cannot find module '/srv/hangar/apps/a/qa/current/dist/main.js'", 'no se encuentra el archivo'],
     ['Error [ERR_REQUIRE_ESM]: require() of ES Module node_modules/chalk/index.js', 'módulo ES'],
     ['Error: listen EADDRINUSE: address already in use :::3000', 'el puerto 3000 ya está en uso'],
   ])('%s', (text, expected) => {
@@ -73,8 +73,8 @@ describe('puerto en el que escucha la app', () => {
 
   it('explica si la app escucha en otro puerto, no abrió ninguno o está caída', async () => {
     env = await testEnv();
-    await env.put('home/apps/.nvm/versions/node/v24.11.0/bin/pm2', '');
-    await env.put('home/apps/.nvm/alias/default', '24\n');
+    await env.put('home/hangar-apps/.nvm/versions/node/v24.11.0/bin/pm2', '');
+    await env.put('home/hangar-apps/.nvm/alias/default', '24\n');
     const jlist = (status: string) => JSON.stringify([{ name: 'api-tienda-qa', pid: 1234, pm2_env: { status, restart_time: 0 } }]);
     env.runner.on((c) => c.args.includes('jlist'), { stdout: jlist('online') });
     env.runner.on('ss', { stdout: SS });

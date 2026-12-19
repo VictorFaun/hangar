@@ -20,16 +20,16 @@ preflight() {
   check_foreign_users
 }
 
-# Los usuarios apps y deploy son de hangar (D-099). Si ya existen y no son de hangar (no están en el
-# grupo hangar), se detiene antes de cambiar nada: tomarlos cortaría lo que corre con ellos
-# (por ejemplo un PM2 propio de apps) o les daría acceso a hangar.
+# Los usuarios hangar-apps y hangar-deploy son de hangar (D-099, D-101). Si ya existen y no son de
+# hangar (no están en el grupo hangar), se detiene antes de cambiar nada: tomarlos cortaría lo que
+# corre con ellos o les daría acceso a hangar.
 check_foreign_users() {
   local user found=()
-  for user in apps deploy; do
+  for user in "$APPS_USER" "$DEPLOY_USER"; do
     if id "$user" >/dev/null 2>&1 && ! id -nG "$user" 2>/dev/null | tr ' ' '\n' | grep -qx hangar; then
       found+=("$user")
     fi
   done
   ((${#found[@]} == 0)) && return 0
-  die "ya existen los usuarios ${found[*]} y no son de hangar. hangar los necesita para sus apps (apps) y para los deploys (deploy), y no los toma para no cortar lo que corre con ellos. Renómbralos (usermod -l <nuevo> <usuario>) o bórralos si no se usan, y vuelve a correr el instalador"
+  die "ya existen los usuarios ${found[*]} y no son de hangar. hangar los necesita para sus apps ($APPS_USER) y para los deploys ($DEPLOY_USER), y no los toma para no cortar lo que corre con ellos. Renómbralos (usermod -l <nuevo> <usuario>) o bórralos si no se usan, y vuelve a correr el instalador"
 }

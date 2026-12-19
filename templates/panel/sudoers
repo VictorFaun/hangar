@@ -1,5 +1,5 @@
 # Generado por hangar: no editar a mano.
-# El usuario panel (panel-api) solo puede ejecutar hangar como root con estos subcomandos.
+# El usuario hangar-panel (panel-api) solo puede ejecutar hangar como root con estos subcomandos.
 # hangar valida cada argumento contra el registro; nada llega a una shell.
 # Nivel 1 (lectura): logs va sin --json porque es un flujo de texto.
 # Nivel 2 (operación): el rol mínimo lo exige panel-api; hangar rechaza db reset en entornos
@@ -43,5 +43,5 @@ Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar apply * --yes --json, \
   /opt/hangar/current/bin/hangar env remove * --yes --json, \
   /opt/hangar/current/bin/hangar remove * --confirm * --json
-Defaults:panel env_reset, env_keep += "HANGAR_ACTOR HANGAR_ACTOR_IP", !lecture, !mail_badpass
-panel ALL=(root) NOPASSWD: HANGAR_PANEL_READ, HANGAR_PANEL_OPERATE, HANGAR_PANEL_ADMIN
+Defaults:hangar-panel env_reset, env_keep += "HANGAR_ACTOR HANGAR_ACTOR_IP", !lecture, !mail_badpass
+hangar-panel ALL=(root) NOPASSWD: HANGAR_PANEL_READ, HANGAR_PANEL_OPERATE, HANGAR_PANEL_ADMIN

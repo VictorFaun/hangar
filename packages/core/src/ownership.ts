@@ -1,6 +1,6 @@
 /**
  * Convivencia con lo que ya hay en el servidor (D-099): hangar solo toca lo que creó él.
- * Una base de MySQL, una carpeta en /srv/apps o un vhost que no son de hangar no se usan
+ * Una base de MySQL, una carpeta en /srv/hangar/apps o un vhost que no son de hangar no se usan
  * ni se cambian, salvo que el usuario lo pida explícitamente (`apply --takeover`).
  */
 import * as fs from 'node:fs/promises';
@@ -47,8 +47,8 @@ export async function foreignDatabase(sys: Sys, state: State, database: string):
 }
 
 /**
- * La carpeta /srv/apps/<app> existe y no es de hangar: no está en state.json y su dueño no es
- * el usuario apps. Si no se puede saber el uid de apps, no se bloquea.
+ * La carpeta /srv/hangar/apps/<app> existe y no es de hangar: no está en state.json y su dueño no es
+ * el usuario hangar-apps. Si no se puede saber el uid de apps, no se bloquea.
  */
 export async function foreignAppDir(sys: Sys, state: State, app: string): Promise<string | undefined> {
   const dir = sys.paths.appDir(app);

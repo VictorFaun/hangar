@@ -250,7 +250,7 @@ export function buildVhostModel(sys: Sys, input: VhostInput): VhostModel {
     locations = [...redirectLocations(u), ...staticLocations(sys, u, input.mounts, serverHasAuth)];
   }
   const logDir = '/var/log/nginx';
-  const root = sys.paths.root === '/' ? sys.paths.currentLink(idOf(u)) : path.posix.join('/srv/apps', u.app, u.env, ...(u.component ? [u.component] : []), 'current');
+  const root = sys.paths.root === '/' ? sys.paths.currentLink(idOf(u)) : path.posix.join('/srv/hangar/apps', u.app, u.env, ...(u.component ? [u.component] : []), 'current');
   return {
     ref: u.ref,
     vhost: u.vhost,
@@ -263,8 +263,8 @@ export function buildVhostModel(sys: Sys, input: VhostInput): VhostModel {
     paused: input.paused,
     ...(input.cert ? { cert: input.cert } : {}),
     snippets: snippetsDir(sys),
-    accessLog: `${logDir}/${u.vhost}.access.log`,
-    errorLog: `${logDir}/${u.vhost}.error.log`,
+    accessLog: `${logDir}/hangar-${u.vhost}.access.log`,
+    errorLog: `${logDir}/hangar-${u.vhost}.error.log`,
     maintenanceRoot: '/var/www/hangar',
     serverLines,
     headerLines: headers,

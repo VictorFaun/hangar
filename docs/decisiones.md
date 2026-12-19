@@ -787,3 +787,24 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el usuario preguntó qué pasa si instala un segundo hangar en el mismo VPS.
 - Decisión: un servidor tiene un solo hangar, que maneja todas las apps y entornos. Correr el instalador otra vez, con otra versión o con otro `server.yml`, no crea una segunda instancia ni rompe la primera: revisa la instalación, agrega lo que falte y conserva `/etc/hangar/server.yml`. Un `--config` distinto se ignora con un aviso. Para actualizar está `self-update`.
 - Alternativas descartadas: instancias separadas con prefijo, como `/etc/hangar-<n>`, `/srv/apps-<n>`, usuarios `apps-<n>` y `deploy-<n>`, su propio sudoers, su propio cron y su propio PM2. Habría que cambiar todas las rutas de la especificación, los workflows (el usuario `deploy` está en cada repo) y el panel. Además, dos hangar competirían por los puertos 80 y 443, por los certificados y por MySQL, y no aporta nada que un solo hangar con varios entornos no haga.
+
+## D-101 – Todo lo de hangar lleva "hangar" en la ruta o en el nombre
+- Fecha: 2026-12-19
+- Hito: M9 (pedido del usuario)
+- Contexto: el usuario pidió que todo lo que usa hangar quede en rutas propias, no genéricas, para distinguirlo de lo que ya hay en el servidor. Varias rutas y nombres eran genéricos:
+  - las apps en `/srv/apps`;
+  - el webroot de Certbot en `/var/www/acme`;
+  - los usuarios `apps`, `deploy` y `panel`, con sus homes `/home/apps` y `/home/deploy` y el servicio `pm2-apps`;
+  - los certificados en `/etc/letsencrypt/live/<vhost>`;
+  - los logs de Nginx en `/var/log/nginx/<vhost>.access.log`.
+- Decisión:
+  - **Rutas:** las apps van en `/srv/hangar/apps/<app>/<entorno>/` y el webroot de Certbot en `/var/www/hangar/acme/`.
+  - **Usuarios:** pasan a `hangar-apps`, `hangar-deploy` y `hangar-panel`. Sus homes son `/home/hangar-apps` y `/home/hangar-deploy`, y el servicio de PM2 es `pm2-hangar-apps`. Los workflows reutilizables se conectan como `hangar-deploy@<servidor>`.
+  - **Certificados y logs:** `--cert-name hangar-<vhost>` (por ejemplo `/etc/letsencrypt/live/hangar-api-tienda-prod`) y logs de Nginx `hangar-<vhost>.access.log` y `.error.log`.
+  - **Dónde se definen:** los nombres de usuario salen de `naming` (`APPS_USER`, `DEPLOY_USER`, `PANEL_SYSTEM_USER`) y de `installer/lib/common.sh`.
+  - **Lo que no cambia:** las rutas que ya tenían el nombre (`/opt/hangar`, `/etc/hangar`, `/var/lib/hangar`, `/var/backups/hangar`, `hangar-<vhost>.conf`, `/etc/ssl/hangar`). Tampoco cambian el nombre del proceso PM2 (`<unidad>-<entorno>`), porque vive en el PM2 propio de `hangar-apps`, ni las bases de MySQL, porque las define el registro.
+  - **Sin migración:** todavía no hay ninguna instalación real (la 1.0.0 no se publicó). Las VM de prueba se reinstalan desde cero.
+- Alternativas descartadas:
+  - Mantener los nombres y solo detectar choques (D-099): funciona, pero no cumple el pedido de que lo de hangar se reconozca a simple vista.
+  - Homes de los usuarios bajo `/var/lib/hangar`: rompería la convención de Ubuntu, y nvm y PM2 esperan un `$HOME` normal.
+

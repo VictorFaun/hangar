@@ -41,19 +41,19 @@ describe.skipIf(!hasTarget)('M3: apply, env, vars y remove en la VM', () => {
       expect(r.code, r.out + r.err).toBe(0);
     }
     const r = await vm.sh(
-      'stat -c "%n %a %U:%G" /srv/apps/api-demo/prod /srv/apps/api-demo/prod/shared/.env /srv/apps/api-demo/prod/shared/.env.migrate /srv/apps/web-demo/prod; ' +
+      'stat -c "%n %a %U:%G" /srv/hangar/apps/api-demo/prod /srv/hangar/apps/api-demo/prod/shared/.env /srv/hangar/apps/api-demo/prod/shared/.env.migrate /srv/hangar/apps/web-demo/prod; ' +
         'nginx -t 2>&1; ls /etc/nginx/sites-enabled; mysql -N -e "SHOW DATABASES" ; mysql -N -e "SELECT User, Host FROM mysql.user WHERE User LIKE \'demo%\'"',
     );
-    expect(r.out).toContain('/srv/apps/api-demo/prod 750 apps:apps');
-    expect(r.out).toContain('/srv/apps/api-demo/prod/shared/.env 600 apps:apps');
-    expect(r.out).toContain('/srv/apps/api-demo/prod/shared/.env.migrate 600 apps:apps');
-    expect(r.out).toContain('/srv/apps/web-demo/prod 750 apps:www-data');
+    expect(r.out).toContain('/srv/hangar/apps/api-demo/prod 750 hangar-apps:hangar-apps');
+    expect(r.out).toContain('/srv/hangar/apps/api-demo/prod/shared/.env 600 hangar-apps:hangar-apps');
+    expect(r.out).toContain('/srv/hangar/apps/api-demo/prod/shared/.env.migrate 600 hangar-apps:hangar-apps');
+    expect(r.out).toContain('/srv/hangar/apps/web-demo/prod 750 hangar-apps:www-data');
     expect(r.out).toContain('syntax is ok');
     expect(r.out).toContain('hangar-clinica-web-prod.conf');
     expect(r.out).toMatch(/^demo_qa$/m);
     expect(r.out).toMatch(/demo_app\s+127\.0\.0\.1/);
     // Las credenciales del .env funcionan con MySQL.
-    const login = await vm.sh('set -a; . /srv/apps/api-demo/prod/shared/.env; mysql -h127.0.0.1 -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" -e "SELECT 1"');
+    const login = await vm.sh('set -a; . /srv/hangar/apps/api-demo/prod/shared/.env; mysql -h127.0.0.1 -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" -e "SELECT 1"');
     expect(login.code, login.err).toBe(0);
     // El sitio responde por HTTPS (web sin deploy: 404 de Nginx, no error de TLS ni de conexión).
     const curl = await vm.sh(`curl -sk -o /dev/null -w "%{http_code}" https://web.${ip}.sslip.io/`);
@@ -93,10 +93,10 @@ describe.skipIf(!hasTarget)('M3: apply, env, vars y remove en la VM', () => {
       expect(r.code, r.out + r.err).toBe(0);
     }
     const r = await vm.sh(
-      'ls -A /srv/apps; ls /etc/nginx/sites-enabled | grep -v "^hangar-default.conf$" | grep -c "^hangar-" || true; ls /etc/ssl/hangar 2>/dev/null; ' +
+      'ls -A /srv/hangar/apps; ls /etc/nginx/sites-enabled | grep -v "^hangar-default.conf$" | grep -c "^hangar-" || true; ls /etc/ssl/hangar 2>/dev/null; ' +
         'mysql -N -e "SHOW DATABASES" | grep -cE "^(demo|demo_qa|clinica)$" || true; ' +
         'mysql -N -e "SELECT COUNT(*) FROM mysql.user WHERE User LIKE \'demo%\' OR User LIKE \'clinica%\'"; ' +
-        'sudo -u apps bash -c "source ~/.nvm/nvm.sh >/dev/null; pm2 jlist" | grep -c demo || true; ' +
+        'sudo -u hangar-apps bash -c "source ~/.nvm/nvm.sh >/dev/null; pm2 jlist" | grep -c demo || true; ' +
         'jq ".units | length" /var/lib/hangar/state.json; ls /etc/hangar/apps',
     );
     // hangar-default.conf es el servidor por defecto del sistema (cierra dominios desconocidos): se queda.

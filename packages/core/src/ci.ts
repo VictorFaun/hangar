@@ -10,7 +10,7 @@ import type { ResolvedEnv } from './config/types';
 import type { Scope } from './deploy/gate';
 import { ForbiddenError, InvalidInputError } from './errors';
 import { ensureDir, readText, writeFile } from './fsx';
-import type { Ref } from './naming';
+import { APPS_USER, DEPLOY_USER, type Ref } from './naming';
 import { mutateOk, record, type Sys } from './sys';
 
 export const HANGAR_REPO_PLACEHOLDER = 'mi-org/hangar';
@@ -175,7 +175,7 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
 export const SCOPES: Scope[] = ['standard', 'protected'];
 
 export function authorizedKeyLine(scope: Scope, publicKey: string): string {
-  return `command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=${scope}",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ${publicKey.trim()}`;
+  return `command="sudo -u ${APPS_USER} /opt/hangar/current/bin/ci-gate --scope=${scope}",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ${publicKey.trim()}`;
 }
 
 export interface RotatedKey {
@@ -215,8 +215,8 @@ export async function rotateKeys(sys: Sys, model: ConfigModel, scopes: Scope[] =
         lines = [...lines.filter((l) => !l.includes(`--scope=${scope}"`)), authorizedKeyLine(scope, publicKey)];
         out.push({ scope, publicKey, privateKey, secret: secretOf(scope) });
       }
-      await ensureDir(sys, path.dirname(file), { mode: 0o700, owner: 'deploy', group: 'deploy' });
-      await writeFile(sys, file, lines.join('\n') + '\n', { mode: 0o600, owner: 'deploy', group: 'deploy' });
+      await ensureDir(sys, path.dirname(file), { mode: 0o700, owner: DEPLOY_USER, group: DEPLOY_USER });
+      await writeFile(sys, file, lines.join('\n') + '\n', { mode: 0o600, owner: DEPLOY_USER, group: DEPLOY_USER });
       return out;
     } finally {
       await rm(tmp, { recursive: true, force: true });

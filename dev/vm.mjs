@@ -129,7 +129,7 @@ async function sync() {
 
 /** Estado del VPS: si tiene hangar y si quedaron apps de una prueba anterior. */
 function remoteState() {
-  const r = ssh(['bash', '-c', 'test -e /opt/hangar/current && echo instalado || echo limpio; sudo ls /etc/hangar/apps 2>/dev/null | grep -c "\\.yml$" || true; sudo ls /srv/apps 2>/dev/null | wc -l'], {
+  const r = ssh(['bash', '-c', 'test -e /opt/hangar/current && echo instalado || echo limpio; sudo ls /etc/hangar/apps 2>/dev/null | grep -c "\\.yml$" || true; sudo ls /srv/hangar/apps 2>/dev/null | wc -l'], {
     capture: true,
   });
   if (r.status !== 0) fail(`No se pudo consultar ${HOST}:\n${r.stderr}`);

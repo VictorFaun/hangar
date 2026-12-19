@@ -10,7 +10,7 @@
  */
 import { userInfo } from 'node:os';
 import path from 'node:path';
-import { hotp, base32Decode, LOOPBACK_NETWORKS, normalizeNetwork, PanelHangar, PanelStore, SERVER_PATHS, SudoHangarRunner, TAILSCALE_NETWORKS, totpCounter } from '@hangar/core';
+import { hotp, base32Decode, LOOPBACK_NETWORKS, normalizeNetwork, PANEL_SYSTEM_USER, PanelHangar, PanelStore, SERVER_PATHS, SudoHangarRunner, TAILSCALE_NETWORKS, totpCounter } from '@hangar/core';
 import { buildPanelApp } from './app';
 import { DemoHangarRunner } from './demo';
 
@@ -24,8 +24,8 @@ if (host !== '127.0.0.1' && host !== '::1' && host !== 'localhost') {
   console.error(`HANGAR_PANEL_LISTEN debe ser 127.0.0.1:<puerto>, no ${host}`);
   process.exit(2);
 }
-if (demo && userInfo().username === 'panel') {
-  console.error('El modo demo no se permite en un servidor (usuario panel).');
+if (demo && userInfo().username === PANEL_SYSTEM_USER) {
+  console.error(`El modo demo no se permite en un servidor (usuario ${PANEL_SYSTEM_USER}).`);
   process.exit(2);
 }
 

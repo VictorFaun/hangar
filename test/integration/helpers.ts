@@ -137,7 +137,7 @@ export class Vm {
   }
 
   async hangar(...args: string[]): Promise<Res> {
-    // Desde la carpeta del repo, a la que apps no puede entrar: igual que sudo hangar desde el
+    // Desde la carpeta del repo, a la que hangar-apps no puede entrar: igual que sudo hangar desde el
     // home del administrador (D-092).
     return this.exec(['hangar', ...args], { sudo: true });
   }

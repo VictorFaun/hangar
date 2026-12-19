@@ -130,7 +130,7 @@ Cada módulo tiene una responsabilidad y sus propias pruebas. Los que tocan el s
 | `certs` | Pide y renueva certificados. Modos: `letsencrypt`, `letsencrypt-staging`, `self-signed` | Integración (self-signed en la VM) |
 | `dns` | Verifica que un dominio apunta a la IP del servidor | Unitarias con resolver falso |
 | `mysql` | Crea bases y los dos usuarios, dump, restore, clone | Integración |
-| `pm2` | Genera el ecosystem y hace start, reload y stop como usuario `apps` | Integración |
+| `pm2` | Genera el ecosystem y hace start, reload y stop como usuario `hangar-apps` | Integración |
 | `releases` | Extrae paquetes, reutiliza `node_modules`, cambia el symlink, limpia releases viejas | Unitarias en carpeta temporal + integración |
 | `migrations` | Ejecuta el comando del proyecto o el ejecutor SQL, con snapshot previo | Integración |
 | `deploy` | Orquesta deploy, promote y rollback con healthcheck | Integración |
@@ -177,7 +177,7 @@ multipass delete --purge hangar
 **Simular a GitHub Actions desde tu PC.** El deploy es un paquete enviado por SSH a `ci-gate`, así que se reproduce igual desde la terminal:
 
 ```bash
-tar -C examples/demo-api -czf - . | ssh -i dev/keys/deploy deploy@<ip-vm> deploy demo-api <commit> main usuario/demo-api
+tar -C examples/demo-api -czf - . | ssh -i dev/keys/deploy hangar-deploy@<ip-vm> deploy demo-api <commit> main usuario/demo-api
 ```
 
 **El VPS de prueba.** Para la prueba de punta a punta se usa un VPS barato, de Hostinger u otro proveedor, con un subdominio de prueba apuntando a él. Ahí corren los workflows reales y Let's Encrypt en modo `letsencrypt-staging` y luego real. Se borra o se reinstala con `--fresh` antes de cada versión. Esta prueba se hace al final (M9) y la coordina el usuario.

@@ -74,13 +74,13 @@ describe('naming: nombres', () => {
 describe('naming: rutas', () => {
   const p = createPaths('/');
   it('rutas de apps solas y de proyectos', () => {
-    expect(p.envDir({ app: 'api-tienda', env: 'prod' })).toBe('/srv/apps/api-tienda/prod');
-    expect(p.envDir({ app: 'clinica', component: 'api', env: 'qa' })).toBe('/srv/apps/clinica/qa/api');
+    expect(p.envDir({ app: 'api-tienda', env: 'prod' })).toBe('/srv/hangar/apps/api-tienda/prod');
+    expect(p.envDir({ app: 'clinica', component: 'api', env: 'qa' })).toBe('/srv/hangar/apps/clinica/qa/api');
     expect(p.releaseDir({ app: 'clinica', component: 'web', env: 'qa' }, '20261213-183005-a1b2c3d')).toBe(
-      '/srv/apps/clinica/qa/web/releases/20261213-183005-a1b2c3d',
+      '/srv/hangar/apps/clinica/qa/web/releases/20261213-183005-a1b2c3d',
     );
-    expect(p.envFile({ app: 'api-tienda', env: 'prod' })).toBe('/srv/apps/api-tienda/prod/shared/.env');
-    expect(p.envMigrateFile({ app: 'api-tienda', env: 'prod' })).toBe('/srv/apps/api-tienda/prod/shared/.env.migrate');
+    expect(p.envFile({ app: 'api-tienda', env: 'prod' })).toBe('/srv/hangar/apps/api-tienda/prod/shared/.env');
+    expect(p.envMigrateFile({ app: 'api-tienda', env: 'prod' })).toBe('/srv/hangar/apps/api-tienda/prod/shared/.env.migrate');
     expect(p.backupEnvDir({ app: 'clinica', component: 'api', env: 'prod' })).toBe('/var/backups/hangar/clinica-api/prod');
   });
 

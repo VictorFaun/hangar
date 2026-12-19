@@ -1,6 +1,6 @@
 /**
  * ci-gate: comando forzado de las llaves de deploy (especificación 5). Solo parsea la entrada
- * y llama a core. Corre como `apps` (sudo -u apps desde authorized_keys).
+ * y llama a core. Corre como `hangar-apps` (sudo -u hangar-apps desde authorized_keys).
  */
 import { createSys, errorMessage, gateCode, GateExit, parseScope, runGate } from '@hangar/core';
 

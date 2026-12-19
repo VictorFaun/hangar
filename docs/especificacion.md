@@ -14,23 +14,29 @@ Este documento fija los detalles exactos que el plan (`docs/plan.md`) describe a
 | `/etc/hangar/` | root, 755, repo git | `server.yml`, `apps/*.yml`, `nginx/*.conf` (snippets propios), `templates/` (plantillas propias), `.gitignore` |
 | `/etc/hangar/snippets/` | root, 755 | Snippets activos generados por hangar. En `.gitignore` |
 | `/etc/hangar/secrets/` | root, 700, **fuera de git** | Secretos del servidor (ver sección 7) |
-| `/var/lib/hangar/` | root:hangar, 770 | `state.json`, `audit.log`, `locks/`, `legacy/`, `tmp/`, `panel/panel.db` (panel:panel, 700) |
-| `/srv/apps/<app>/<entorno>/` | apps:apps, 750; grupo `www-data` con lectura en webs | Entorno de una app sola |
-| `/srv/apps/<proyecto>/<entorno>/<componente>/` | igual | Entorno de un componente de proyecto |
-| `…/releases/<release>/` | apps | Una release |
+| `/var/lib/hangar/` | root:hangar, 770 | `state.json`, `audit.log`, `locks/`, `legacy/`, `tmp/`, `panel/panel.db` (hangar-panel, 700) |
+| `/srv/hangar/apps/<app>/<entorno>/` | hangar-apps, 750; grupo `www-data` con lectura en webs | Entorno de una app sola |
+| `/srv/hangar/apps/<proyecto>/<entorno>/<componente>/` | igual | Entorno de un componente de proyecto |
+| `…/releases/<release>/` | hangar-apps | Una release |
 | `…/current` | symlink | Release activa |
-| `…/shared/.env` | apps, 600 | Variables secretas del entorno |
-| `…/shared/.env.migrate` | apps, 600 | Credenciales del usuario de migraciones. Nunca se enlaza en la release |
-| `…/shared/ecosystem.config.cjs` | apps, 600 | Generado por hangar para PM2 (incluye variables) |
-| `…/shared/logs/` | apps | Logs de PM2 |
+| `…/shared/.env` | hangar-apps, 600 | Variables secretas del entorno |
+| `…/shared/.env.migrate` | hangar-apps, 600 | Credenciales del usuario de migraciones. Nunca se enlaza en la release |
+| `…/shared/ecosystem.config.cjs` | hangar-apps, 600 | Generado por hangar para PM2 (incluye variables) |
+| `…/shared/logs/` | hangar-apps | Logs de PM2 |
 | `/var/backups/hangar/<unidad>/<entorno>/` | root, 700 | `daily/`, `weekly/`, `snapshots/`, `env/` |
-| `/var/www/acme/` | root, 755 | Webroot de Certbot, común a todos los dominios |
+| `/var/www/hangar/acme/` | root, 755 | Webroot de Certbot, común a todos los dominios |
 | `/var/www/hangar/maintenance.html` | root, 644 | Página que se muestra al pausar |
 | `/etc/nginx/sites-available/hangar-<vhost>.conf` | root | Vhost generado, enlazado en `sites-enabled` |
 | `/etc/nginx/conf.d/hangar.conf` | root | Zonas `limit_req`, `map $http_upgrade $connection_upgrade`, `server_tokens off` |
 | `/etc/sudoers.d/hangar`, `/etc/cron.d/hangar`, `/etc/fail2ban/jail.d/hangar.conf`, `/etc/logrotate.d/hangar` | root | Generados desde `templates/` |
+| `/etc/letsencrypt/live/hangar-<vhost>/`, `/etc/ssl/hangar/hangar-<vhost>/` | root | Certificado de un entorno (Let's Encrypt o autofirmado) |
+| `/var/log/nginx/hangar-<vhost>.access.log`, `.error.log` | root | Logs de Nginx de un entorno |
+| `/home/hangar-apps/` | hangar-apps | nvm, Node de las apps y PM2 (servicio `pm2-hangar-apps`) |
+| `/home/hangar-deploy/.ssh/authorized_keys` | hangar-deploy, 600 | Llaves de deploy con comando forzado |
 
-El grupo `hangar` lo forman `root`, `apps` y `deploy`. Permite que `hangar` corriendo como `apps` (deploys) escriba en `state.json`, `audit.log` y `locks/`.
+Todo lo de hangar lleva `hangar` en la ruta o en el nombre, para distinguirlo de lo que ya hay en el servidor (D-101). Usuarios del sistema: `hangar-apps` (corre las apps y los deploys), `hangar-deploy` (recibe los deploys por SSH) y `hangar-panel` (panel-api, solo con el módulo del panel).
+
+El grupo `hangar` lo forman `root`, `hangar-apps` y `hangar-deploy`. Permite que `hangar` corriendo como `hangar-apps` (deploys) escriba en `state.json`, `audit.log` y `locks/`.
 
 ## 2. Nombres
 
@@ -41,7 +47,8 @@ El grupo `hangar` lo forman `root`, `apps` y `deploy`. Permite que `hangar` corr
 | Nombre de app, proyecto o entorno | `^[a-z][a-z0-9-]{0,30}$` | `api-tienda`, `qa` |
 | Nombre de componente | `^[a-z][a-z0-9]{0,15}$` | `api`, `web` |
 | Referencia en comandos | `<app>@<entorno>` o `<proyecto>/<componente>@<entorno>` | `clinica/api@qa` |
-| Vhost, proceso PM2, prefijo de logs, `--cert-name` | `<unidad>-<entorno>` | `api-tienda-prod`, `clinica-api-qa` |
+| Vhost y proceso PM2 | `<unidad>-<entorno>` | `api-tienda-prod`, `clinica-api-qa` |
+| Archivo del vhost, logs de Nginx, `--cert-name` | `hangar-<unidad>-<entorno>` | `hangar-api-tienda-prod` |
 | Zona `limit_req` | `hangar_<unidad>_<entorno>` con `-` cambiado por `_` | `hangar_api_tienda_prod` |
 | Release | `YYYYMMDD-HHMMSS-<sha7>` en UTC | `20261213-183005-a1b2c3d` |
 | Base de datos | El valor de `database`, `^[a-z][a-z0-9_]{0,63}$` | `tienda_qa` |
@@ -100,14 +107,14 @@ Una referencia a un componente inexistente es un error de validación.
 
 ## 5. Protocolo de `ci-gate`
 
-`authorized_keys` del usuario `deploy`:
+`authorized_keys` del usuario `hangar-deploy`:
 
 ```
-command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... hangar-standard
-command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
+command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... hangar-standard
+command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
 ```
 
-`/etc/sudoers.d/hangar` permite a `deploy` ejecutar como `apps` exactamente esas dos líneas de comando, con su argumento `--scope` fijo. El deploy completo corre como `apps`: no necesita root.
+`/etc/sudoers.d/hangar` permite a `hangar-deploy` ejecutar como `hangar-apps` exactamente esas dos líneas de comando, con su argumento `--scope` fijo. El deploy completo corre como `hangar-apps`: no necesita root.
 
 `ci-gate` lee el pedido desde `SSH_ORIGINAL_COMMAND`. Comandos:
 
@@ -250,7 +257,7 @@ Las horas usan `server.timezone`. Los registros de `audit.log` y los nombres de 
 - Códigos de salida: 0 éxito, 1 error inesperado, 2 uso o configuración inválida, 3 recurso inexistente, 4 operación prohibida, 5 operación fallida y revertida.
 - Confirmaciones: los comandos destructivos piden confirmación interactiva. `--yes` la omite, salvo en entornos protegidos, que exigen `--confirm <nombre-de-la-app>`.
 - Cada acción que cambia algo escribe una línea JSON en `audit.log`: fecha UTC, origen (`cli`, `ci`, `panel`, `cron`), usuario, comando, argumentos (sin secretos) y resultado.
-- `hangar` se ejecuta como root, salvo `deploy`, `promote`, `migrate` y `rollback`, que pueden correr como `apps`.
+- `hangar` se ejecuta como root, salvo `deploy`, `promote`, `migrate` y `rollback`, que pueden correr como `hangar-apps`.
 
 ## 12. Alertas
 

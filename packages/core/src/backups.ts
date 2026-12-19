@@ -6,6 +6,7 @@
  * Nombres: daily/YYYYMMDD.sql.gz y weekly/YYYYMMDD.sql.gz (fecha UTC), env/<fecha>-<motivo>.env.age,
  * _system/certs/YYYYMMDD-certs.tar.gz.age.
  */
+import { APPS_USER } from './naming';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { audited } from './audit';
@@ -319,9 +320,9 @@ export async function backupRestoreAll(sys: Sys, model: ConfigModel, opts: { yes
         const src = path.join(sys.paths.envBackupsDir(id), newestEnv);
         const r = await query(sys, 'bash', ['-c', ENV_DECRYPT_SCRIPT, 'hangar-env', key, src]);
         if (r.exitCode !== 0) throw new HangarError(`no se pudo descifrar ${src} (¿es la clave age correcta?): ${r.stderr.trim()}`);
-        await ensureDir(sys, sys.paths.envDir(id), { mode: 0o750, owner: 'apps', group: 'apps' });
-        await ensureDir(sys, sys.paths.sharedDir(id), { mode: 0o750, owner: 'apps', group: 'apps' });
-        await writeFile(sys, sys.paths.envFile(id), r.stdout, { mode: 0o600, owner: 'apps', group: 'apps', secret: true });
+        await ensureDir(sys, sys.paths.envDir(id), { mode: 0o750, owner: APPS_USER, group: APPS_USER });
+        await ensureDir(sys, sys.paths.sharedDir(id), { mode: 0o750, owner: APPS_USER, group: APPS_USER });
+        await writeFile(sys, sys.paths.envFile(id), r.stdout, { mode: 0o600, owner: APPS_USER, group: APPS_USER, secret: true });
         report.envs.push({ ref: u.ref, from: src });
       }
     }

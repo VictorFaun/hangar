@@ -1,5 +1,5 @@
 # Generado por hangar: no editar a mano.
-# deploy (GitHub Actions) solo puede ejecutar ci-gate como apps, con su alcance fijo.
+# hangar-deploy (GitHub Actions) solo puede ejecutar ci-gate como hangar-apps, con su alcance fijo.
 Cmnd_Alias HANGAR_CI_GATE = /opt/hangar/current/bin/ci-gate --scope\=standard, /opt/hangar/current/bin/ci-gate --scope\=protected
 Defaults!HANGAR_CI_GATE env_keep += "SSH_ORIGINAL_COMMAND"
-deploy ALL=(apps) NOPASSWD: HANGAR_CI_GATE
+hangar-deploy ALL=(hangar-apps) NOPASSWD: HANGAR_CI_GATE

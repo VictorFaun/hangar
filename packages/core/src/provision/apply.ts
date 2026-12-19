@@ -15,7 +15,7 @@ import { HangarError } from '../errors';
 import { ensureDir, exists, isDir, listDir, readLink, readText, writeFile } from '../fsx';
 import { commitEtc } from '../gitconfig';
 import { withEnvLock } from '../lock';
-import { dbAppUser, dbMigUser, formatRef, type Ref } from '../naming';
+import { dbAppUser, dbMigUser, formatRef, unitCertName, type Ref } from '../naming';
 import { applyNginxChanges, type NginxChange } from '../nginx/apply';
 import { limitZones, renderGlobalConf, type LimitZone } from '../nginx/global';
 import { extraSnippetFile, renderVhost, type MountTarget } from '../nginx/vhost';
@@ -347,7 +347,7 @@ async function applyNginx(
 ): Promise<NginxResult> {
   const mode = certMode(model.server);
   const domains = [u.domain!, ...u.aliases];
-  const req: CertRequest = { certName: u.vhost, domains, email: model.server.server.email, mode };
+  const req: CertRequest = { certName: unitCertName(u.vhost), domains, email: model.server.server.email, mode };
   const mounts: MountTarget[] = u.apiMounts.map((m) => {
     const api = getApp(model, u.app).units.find((x) => x.env === u.env && x.component === m.component)!;
     const port = ctx.ports.get(api.vhost);
@@ -389,7 +389,7 @@ async function applyNginx(
     if (!sys.dryRun) {
       // Paso 1: vhost solo HTTP con acme.conf. Si ya hay un certificado anterior (por ejemplo
       // al agregar un alias), se mantiene el HTTPS con ese certificado para no cortar el sitio.
-      const previous = (await exists(certPaths(sys, mode, u.vhost).fullchain)) ? certPaths(sys, mode, u.vhost) : undefined;
+      const previous = (await exists(certPaths(sys, mode, req.certName).fullchain)) ? certPaths(sys, mode, req.certName) : undefined;
       const step1 = await renderVhost(sys, { ...base, httpOnly: previous === undefined, ...(previous ? { cert: previous } : {}) });
       changed = (await applyNginxChanges(sys, [global, ...extra, ...vhostChanges(sys, u.vhost, step1)])) || changed;
     }
@@ -482,7 +482,7 @@ async function applyUnit(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: St
       us.db_adopted = report.database.adopted;
     }
     if (report.cert) {
-      if (report.cert.name !== u.vhost) us.cert_name = report.cert.name;
+      if (report.cert.name !== unitCertName(u.vhost)) us.cert_name = report.cert.name;
       else delete us.cert_name;
     }
   });

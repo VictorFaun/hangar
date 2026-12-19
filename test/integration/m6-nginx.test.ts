@@ -25,7 +25,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M6: ng
     for await (const c of create({ gzip: true, cwd: path.join(ROOT, 'examples', 'demo-api'), portable: true }, API_FILES)) chunks.push(Buffer.from(c));
     const r = await execa(
       'ssh',
-      ['-i', keyFile(VM_NAME, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, 'deploy demo-api 6666666 qa mi-org/demo-api'],
+      ['-i', keyFile(VM_NAME, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `hangar-deploy@${ip}`, 'deploy demo-api 6666666 qa mi-org/demo-api'],
       { reject: false, input: Buffer.concat(chunks) },
     );
     expect(r.exitCode, String(r.stdout) + String(r.stderr)).toBe(0);

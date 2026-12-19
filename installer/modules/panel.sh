@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Módulo panel (plan 2.1 y 2.4): usuario panel, su regla de sudoers, el servicio panel-api y el
+# Módulo panel (plan 2.1 y 2.4): usuario hangar-panel, su regla de sudoers, el servicio panel-api y el
 # vhost de Nginx. Dos modos de acceso (panel: en server.yml, D-098):
 #   tailscale (por defecto): instala Tailscale y el vhost escucha solo en su IP.
 #   ip: el vhost escucha en un dominio propio y solo acepta las IP permitidas.
@@ -69,17 +69,17 @@ tailscale_identity() {
 }
 
 ensure_panel_user() {
-  # Un usuario panel que ya existía y no es de hangar no recibe la regla de sudoers (D-099).
-  if id panel >/dev/null 2>&1 && [[ ! -d $DATA_DIR ]]; then
-    die "ya existe un usuario del sistema llamado panel y no es de hangar: no se le da acceso a hangar. Renómbralo o bórralo si no se usa, y vuelve a activar el módulo"
+  # Un usuario hangar-panel que ya existía y no es de hangar no recibe la regla de sudoers (D-099).
+  if id "$PANEL_USER" >/dev/null 2>&1 && [[ ! -d $DATA_DIR ]]; then
+    die "ya existe un usuario del sistema llamado $PANEL_USER y no es de hangar: no se le da acceso a hangar. Renómbralo o bórralo si no se usa, y vuelve a activar el módulo"
   fi
-  if ! id panel >/dev/null 2>&1; then
-    run useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin panel
+  if ! id "$PANEL_USER" >/dev/null 2>&1; then
+    run useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin "$PANEL_USER"
     mark_changed
   fi
-  ensure_dir "$DATA_DIR" 700 panel:panel
-  # panel solo atraviesa /var/lib/hangar (root:hangar 770): no puede leer ni tocar state.json.
-  run setfacl -m u:panel:--x /var/lib/hangar
+  ensure_dir "$DATA_DIR" 700 "$PANEL_USER:$PANEL_USER"
+  # hangar-panel solo atraviesa /var/lib/hangar (root:hangar 770): no puede leer ni tocar state.json.
+  run setfacl -m "u:$PANEL_USER:--x" /var/lib/hangar
 }
 
 ensure_sudoers() {

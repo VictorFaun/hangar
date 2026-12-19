@@ -5,6 +5,10 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Todo lo de hangar se reconoce por su nombre: las apps en `/srv/hangar/apps`, el webroot de
+  Certbot en `/var/www/hangar/acme`, los usuarios `hangar-apps`, `hangar-deploy` y `hangar-panel`,
+  los certificados `hangar-<vhost>` y los logs de Nginx `hangar-<vhost>.*.log` (D-101). Los
+  workflows se conectan como `hangar-deploy`.
 - El instalador ya no pide modo: `install.sh` sirve igual en un servidor vacío o con otras apps
   y nunca toca lo que no creó: sitios de Nginx, bases y usuarios de MySQL, la zona horaria, otros
   usuarios de SSH y puertos en uso. `--fresh` y `--adopt` se siguen aceptando.

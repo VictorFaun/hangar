@@ -152,7 +152,7 @@ jobs:
           request="resolve $unit $BRANCH${TARGET_ENV:+ $TARGET_ENV}"
           echo "ci-gate: $request"
           out=$(ssh -i ~/.ssh/hangar_key -p "${PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "deploy@$HOST" "$request" </dev/null)
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "hangar-deploy@$HOST" "$request" </dev/null)
           code=$?
           echo "$out"
           case $code in
@@ -217,7 +217,7 @@ jobs:
           request="deploy $unit $COMMIT $BRANCH $REPO${TARGET_ENV:+ $TARGET_ENV}"
           echo "ci-gate: $request"
           ssh -i ~/.ssh/hangar_key -p "${PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "deploy@$HOST" "$request" \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "hangar-deploy@$HOST" "$request" \
             < "$RUNNER_TEMP/hangar-package.tar.gz" | tee "$RUNNER_TEMP/hangar-out.txt"
           code=${PIPESTATUS[0]}
           result=$(grep '^HANGAR_RESULT ' "$RUNNER_TEMP/hangar-out.txt" | tail -n 1 | cut -d' ' -f2- || true)

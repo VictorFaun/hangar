@@ -125,8 +125,8 @@ describe('doctor', () => {
   it('procesos caídos y reinicios repetidos (los en pausa no cuentan)', async () => {
     env = await setup();
     const model = await loadConfig(env.sys.paths);
-    await env.put('home/apps/.nvm/versions/node/v24.11.0/bin/pm2', '');
-    await env.put('home/apps/.nvm/alias/default', '24\n');
+    await env.put('home/hangar-apps/.nvm/versions/node/v24.11.0/bin/pm2', '');
+    await env.put('home/hangar-apps/.nvm/alias/default', '24\n');
     env.runner.on((c) => c.args.includes('jlist'), { stdout: pm2([{ name: 'api-tienda-prod', status: 'online', restarts: 2 }]) });
     const memory = {};
     expect((await processChecks(env.sys, { model, memory })).map((c) => c.level)).toEqual(['ok']);
@@ -157,7 +157,7 @@ describe('doctor', () => {
 
     // Responde, pero el log de errores reciente muestra el problema: aviso.
     answer.status = 200;
-    const log = path.join(env.root, 'srv/apps/api-tienda/prod/shared/logs/error.log');
+    const log = path.join(env.root, 'srv/hangar/apps/api-tienda/prod/shared/logs/error.log');
     await mkdir(path.dirname(log), { recursive: true });
     await fsWrite(log, 'Error: Public Key Retrieval is not allowed\n');
     await utimes(log, env.sys.now(), env.sys.now());
@@ -171,8 +171,8 @@ describe('doctor', () => {
   it('certificados por vencer y backups atrasados', async () => {
     env = await setup();
     const model = await loadConfig(env.sys.paths);
-    await env.put('etc/letsencrypt/live/api-tienda-prod/fullchain.pem', 'PEM');
-    await env.put('etc/letsencrypt/live/api-tienda-qa/fullchain.pem', 'PEM');
+    await env.put('etc/letsencrypt/live/hangar-api-tienda-prod/fullchain.pem', 'PEM');
+    await env.put('etc/letsencrypt/live/hangar-api-tienda-qa/fullchain.pem', 'PEM');
     env.runner.on((c) => c.args.includes('-enddate') && c.args.some((a) => a.includes('tienda-prod')), { stdout: 'notAfter=Dec 18 00:00:00 2026 GMT\n' });
     env.runner.on((c) => c.args.includes('-enddate') && c.args.some((a) => a.includes('tienda-qa')), { stdout: 'notAfter=Mar  1 00:00:00 2027 GMT\n' });
     const certs = await certChecks(env.sys, { model, memory: {} });

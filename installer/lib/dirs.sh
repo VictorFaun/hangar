@@ -13,15 +13,16 @@ ensure_dirs() {
   # 711: Nginx (www-data) necesita leer los htpasswd por su ruta exacta; nadie más puede listar.
   ensure_dir /etc/hangar/secrets 711 root:root
   ensure_dir /etc/hangar/secrets/htpasswd 750 root:www-data
-  # setgid: lo que escribe apps (state.json, audit.log) hereda el grupo hangar
+  # setgid: lo que escribe hangar-apps (state.json, audit.log) hereda el grupo hangar
   ensure_dir /var/lib/hangar 2770 root:hangar
   ensure_dir /var/lib/hangar/locks 2770 root:hangar
   ensure_dir /var/lib/hangar/tmp 2770 root:hangar
   ensure_dir /var/lib/hangar/legacy 700 root:root
-  ensure_dir /srv/apps 755 apps:apps
+  ensure_dir /srv/hangar 755 root:root
+  ensure_dir /srv/hangar/apps 755 "$APPS_USER:$APPS_USER"
   ensure_dir /var/backups/hangar 750 root:hangar
-  ensure_dir /var/www/acme 755 root:root
   ensure_dir /var/www/hangar 755 root:root
+  ensure_dir /var/www/hangar/acme 755 root:root
   ensure_dir /var/log/hangar 750 root:hangar
   local f
   for f in /var/lib/hangar/state.json /var/lib/hangar/audit.log; do

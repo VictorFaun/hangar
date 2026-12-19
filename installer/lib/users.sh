@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usuarios admin, apps y deploy, y el grupo hangar (plan 1.1, especificación 1).
+# Usuarios admin, hangar-apps y hangar-deploy, y el grupo hangar (plan 1.1, especificación 1).
 # shellcheck shell=bash
 
 ensure_user() {
@@ -24,13 +24,13 @@ ensure_users() {
     run groupadd --system hangar
     mark_changed
   fi
-  ensure_user apps
-  ensure_user deploy
+  ensure_user "$APPS_USER"
+  ensure_user "$DEPLOY_USER"
   ensure_in_group root hangar
-  ensure_in_group apps hangar
-  ensure_in_group deploy hangar
+  ensure_in_group "$APPS_USER" hangar
+  ensure_in_group "$DEPLOY_USER" hangar
   ensure_admin
-  log "admin: $ADMIN_USER, apps y deploy listos"
+  log "admin: $ADMIN_USER, $APPS_USER y $DEPLOY_USER listos"
 }
 
 # El admin entra solo con llave y tiene sudo completo.

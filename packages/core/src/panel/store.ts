@@ -2,6 +2,7 @@
  * Base del panel (plan 2.1): usuarios, sesiones y eventos de acceso en SQLite (node:sqlite).
  * Las acciones sobre apps no se guardan aquí: quedan en audit.log, como las de la terminal.
  */
+import { PANEL_SYSTEM_USER } from '../naming';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import { chown } from 'node:fs/promises';
@@ -317,7 +318,6 @@ export class PanelStore {
 }
 
 /** Usuario del sistema con el que corre panel-api (plan 2.1). */
-export const PANEL_SYSTEM_USER = 'panel';
 
 /**
  * Abre /var/lib/hangar/panel/panel.db. Si lo abre root (hangar panel user …) y existe el usuario

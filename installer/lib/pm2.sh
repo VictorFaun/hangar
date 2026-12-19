@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# nvm, Node de las apps y PM2 bajo el usuario apps (plan 1.1, pasos 9 y 10).
+# nvm, Node de las apps y PM2 bajo el usuario hangar-apps (plan 1.1, pasos 9 y 10).
 # shellcheck shell=bash
 
 NVM_VERSION=v0.40.3
 APPS_NODE_DEFAULT=24
-APPS_HOME=/home/apps
+APPS_HOME=/home/$APPS_USER
+PM2_SERVICE=pm2-$APPS_USER
 
 apps_node_bin() {
   local alias version
@@ -39,17 +40,17 @@ ensure_apps_node() {
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 set pm2-logrotate:retain 7
     mark_changed
   fi
-  if [[ ! -f /etc/systemd/system/pm2-apps.service ]]; then
-    run env PATH="$bin:$PATH" "$bin/pm2" startup systemd -u apps --hp "$APPS_HOME"
+  if [[ ! -f /etc/systemd/system/$PM2_SERVICE.service ]]; then
+    run env PATH="$bin:$PATH" "$bin/pm2" startup systemd -u "$APPS_USER" --hp "$APPS_HOME"
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 save --force
     # `pm2 install` dejó un daemon fuera de systemd. Si sigue vivo, el servicio no puede escribir su
     # PID y systemd lo da por fallido. Recién instalado no tiene apps: se cierra y lo levanta systemd.
     as_apps env PATH="$bin:/usr/bin:/bin" pm2 kill >/dev/null
     mark_changed
   fi
-  if ! systemctl is-active --quiet pm2-apps; then
-    run systemctl reset-failed pm2-apps 2>/dev/null || true
-    run systemctl enable --now pm2-apps
+  if ! systemctl is-active --quiet "$PM2_SERVICE"; then
+    run systemctl reset-failed "$PM2_SERVICE" 2>/dev/null || true
+    run systemctl enable --now "$PM2_SERVICE"
   fi
   log "Node $("$bin/node" -v 2>/dev/null || echo '?') y PM2 para apps"
 }

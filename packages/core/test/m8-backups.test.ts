@@ -70,7 +70,7 @@ async function setup(opts: { remote?: boolean; now?: Date } = {}): Promise<TestE
   await t.put('etc/hangar/apps/api-tienda.yml', API);
   await t.put('etc/hangar/secrets/backup.age.key', '# public key: age1abcdef\nAGE-SECRET-KEY-1XYZ\n');
   await t.put('etc/hangar/secrets/rclone.conf', '[b2-cifrado]\n');
-  await t.put('srv/apps/api-tienda/prod/shared/.env', 'A=1\n');
+  await t.put('srv/hangar/apps/api-tienda/prod/shared/.env', 'A=1\n');
   await t.put('etc/ssl/hangar/api-tienda-prod/fullchain.pem', 'PEM');
   await updateState(t.sys, (s) => {
     s.units['api-tienda-prod'] = { port: 3001, database: 'tienda' };

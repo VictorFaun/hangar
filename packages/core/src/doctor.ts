@@ -1,4 +1,5 @@
 /** `hangar doctor`: revisiones de salud del servidor. */
+import { APPS_USER, DEPLOY_USER, unitCertName } from './naming';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
@@ -79,7 +80,7 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
     out.push(hasErrors(ctx.model.issues) ? err('config', 'la configuración tiene errores: corre hangar validate') : ok('config', 'configuración válida'));
   }
 
-  for (const u of ['apps', 'deploy']) out.push((await userExists(sys, u)) ? ok(`user-${u}`, `usuario ${u}`) : err(`user-${u}`, `falta el usuario ${u}`));
+  for (const u of [APPS_USER, DEPLOY_USER]) out.push((await userExists(sys, u)) ? ok(`user-${u}`, `usuario ${u}`) : err(`user-${u}`, `falta el usuario ${u}`));
   const admin = ctx.model?.server.server.admin_user;
   if (admin) out.push((await userExists(sys, admin)) ? ok('user-admin', `usuario ${admin}`) : err('user-admin', `falta el usuario ${admin}`));
 
@@ -112,7 +113,7 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
       : warn('ssh', 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'),
   );
 
-  const services = ['nginx', 'fail2ban', 'pm2-apps'];
+  const services = ['nginx', 'fail2ban', `pm2-${APPS_USER}`];
   if (ctx.model?.server.modules?.mysql !== false) services.push('mysql');
   for (const s of services) out.push((await serviceActive(sys, s)) ? ok(`svc-${s}`, `${s} activo`) : err(`svc-${s}`, `${s} no está activo`));
 
@@ -162,7 +163,7 @@ export const certChecks: DoctorCheck = async (sys, ctx) => {
   const out: CheckResult[] = [];
   for (const { u, s } of await appliedUnits(sys, ctx)) {
     if (!u.domain) continue;
-    const paths = s.cert_name ? certPaths(sys, 'letsencrypt', s.cert_name) : certPaths(sys, mode, u.vhost);
+    const paths = s.cert_name ? certPaths(sys, 'letsencrypt', s.cert_name) : certPaths(sys, mode, unitCertName(u.vhost));
     if (!(await exists(paths.fullchain))) {
       out.push(err(`cert-${u.vhost}`, `${u.ref}: no existe el certificado ${paths.fullchain}`));
       continue;

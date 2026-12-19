@@ -3,14 +3,14 @@
 # Las privadas de deploy se muestran una sola vez y no quedan en el servidor (especificación 7).
 # shellcheck shell=bash
 
-DEPLOY_HOME=/home/deploy
+DEPLOY_HOME=/home/$DEPLOY_USER
 
 ensure_deploy_keys() {
   step "Llaves de deploy"
   local ak=$DEPLOY_HOME/.ssh/authorized_keys scope tmp line
-  ensure_dir "$DEPLOY_HOME/.ssh" 700 deploy:deploy
+  ensure_dir "$DEPLOY_HOME/.ssh" 700 "$DEPLOY_USER:$DEPLOY_USER"
   if [[ ! -f $ak ]]; then
-    run install -m 600 -o deploy -g deploy /dev/null "$ak"
+    run install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /dev/null "$ak"
   fi
   for scope in standard protected; do
     if grep -q -- "--scope=$scope\"" "$ak" 2>/dev/null; then
@@ -24,7 +24,7 @@ ensure_deploy_keys() {
     fi
     tmp=$(mktemp -d)
     ssh-keygen -q -t ed25519 -N '' -C "hangar-$scope" -f "$tmp/key"
-    line=$(printf 'command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=%s",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding %s' "$scope" "$(cat "$tmp/key.pub")")
+    line=$(printf 'command="sudo -u %s /opt/hangar/current/bin/ci-gate --scope=%s",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding %s' "$APPS_USER" "$scope" "$(cat "$tmp/key.pub")")
     printf '%s\n' "$line" >>"$ak"
     printf '\nLlave privada de deploy "%s". Cópiala ahora al secret de GitHub (no se vuelve a mostrar):\n' "$scope"
     printf 'HANGAR_KEY %s\n' "$scope"
@@ -33,7 +33,7 @@ ensure_deploy_keys() {
     rm -rf "$tmp"
   done
   if [[ $DRY_RUN != 1 ]]; then
-    chown deploy:deploy "$ak"
+    chown "$DEPLOY_USER:$DEPLOY_USER" "$ak"
     chmod 600 "$ak"
   fi
 }

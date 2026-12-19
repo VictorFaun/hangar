@@ -46,13 +46,13 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
     for await (const c of create({ gzip: true, cwd: path.join(ROOT, 'examples', 'demo-api'), portable: true }, API_FILES)) chunks.push(Buffer.from(c));
     const r = await execa(
       'ssh',
-      ['-i', keyFile(target.name, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${targetIp}`, `deploy demo-api ${commit} qa mi-org/demo-api`],
+      ['-i', keyFile(target.name, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `hangar-deploy@${targetIp}`, `deploy demo-api ${commit} qa mi-org/demo-api`],
       { reject: false, input: Buffer.concat(chunks) },
     );
     expect(r.exitCode, String(r.stdout) + String(r.stderr)).toBe(0);
   }
 
-  const appPids = () => vm.sh('pgrep -f "[/]srv/apps/demo-api/qa/" | sort | tr "\\n" " "').then((r) => r.out.trim());
+  const appPids = () => vm.sh('pgrep -f "[/]srv/hangar/apps/demo-api/qa/" | sort | tr "\\n" " "').then((r) => r.out.trim());
   const notes = (target: Vm, h: string) => target.sh(`curl -sk https://${h}/`).then((r) => (JSON.parse(r.out) as { notas: number | null }).notas);
   const activeVersion = async () => (JSON.parse((await vm.hangar('version', '--json')).out) as { active: string }).active;
 
@@ -216,7 +216,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
     expect(br.code, br.out + br.err).toBe(0);
     const restoredNotes = await vm2.sh('mysql -N demo_qa -e "SELECT texto FROM notas ORDER BY id"; ls -laR /var/backups/hangar | head -40');
     expect(restoredNotes.out, `${br.out}\n${restoredNotes.err}\n${restoredNotes.out}`).toContain('dato de m8');
-    expect((await vm2.sh('test -f /srv/apps/demo-api/qa/shared/.env && echo si')).out.trim()).toBe('si');
+    expect((await vm2.sh('test -f /srv/hangar/apps/demo-api/qa/shared/.env && echo si')).out.trim()).toBe('si');
     const ap = await vm2.hangar('apply', '--all', '--yes');
     expect(ap.code, ap.out + ap.err).toBe(0);
 

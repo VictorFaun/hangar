@@ -147,7 +147,7 @@ describe('ci rotate-keys', () => {
     env = await setup();
     fakeKeygen(env);
     const ak = env.sys.paths.deployAuthorizedKeys;
-    await env.put('home/deploy/.ssh/authorized_keys', `${authorizedKeyLine('standard', 'ssh-ed25519 VIEJA1 hangar-standard')}\n${authorizedKeyLine('protected', 'ssh-ed25519 VIEJA2 hangar-protected')}\n`);
+    await env.put('home/hangar-deploy/.ssh/authorized_keys', `${authorizedKeyLine('standard', 'ssh-ed25519 VIEJA1 hangar-standard')}\n${authorizedKeyLine('protected', 'ssh-ed25519 VIEJA2 hangar-protected')}\n`);
     const m = await loadConfig(env.sys.paths);
     await expect(rotateKeys(env.sys, m, ['standard'])).rejects.toThrow(/--yes/);
 
@@ -156,7 +156,7 @@ describe('ci rotate-keys', () => {
     const lines = (await readFile(ak, 'utf8')).trim().split('\n');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('VIEJA2');
-    expect(lines[1]).toBe('command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 PUB1 hangar-standard');
+    expect(lines[1]).toBe('command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 PUB1 hangar-standard');
     expect(await readdir(env.sys.paths.tmpDir)).toEqual([]);
   });
 

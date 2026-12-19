@@ -1,5 +1,5 @@
 /**
- * PM2 bajo el usuario apps (plan 1.1 y 1.3). hangar genera `shared/ecosystem.config.cjs`
+ * PM2 bajo el usuario hangar-apps (plan 1.1 y 1.3). hangar genera `shared/ecosystem.config.cjs`
  * con el .env completo más las `vars` del registro, y maneja los procesos `<unidad>-<entorno>`.
  */
 import path from 'node:path';
@@ -9,7 +9,9 @@ import { listDir, readText, writeFile } from './fsx';
 import { mutate, query, type Sys } from './sys';
 import { allEntries, idOf, readEnvFile } from './vars';
 
-export const APPS_USER = 'apps';
+import { APPS_USER } from './naming';
+
+export { APPS_USER };
 
 function nvmDir(sys: Sys): string {
   return path.join(sys.paths.appsHome, '.nvm');

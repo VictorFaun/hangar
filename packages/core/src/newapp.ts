@@ -152,7 +152,7 @@ function renderProject(spec: NewAppSpec, routing: 'subdomains' | 'same-domain', 
 }
 
 /**
- * Nombres que no chocan con lo que ya hay en el servidor (D-099). La carpeta /srv/apps/<app> de
+ * Nombres que no chocan con lo que ya hay en el servidor (D-099). La carpeta /srv/hangar/apps/<app> de
  * otra app detiene el comando con una sugerencia; la base por defecto que ya existe fuera de hangar
  * (o que usa otra app del registro) se cambia por una libre: `<base>_2`, `<base>_3`…
  * Una base escrita a mano (--database) se respeta: si choca, apply lo dirá.

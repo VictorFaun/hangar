@@ -13,7 +13,7 @@ import { InvalidInputError } from '../errors';
 import { ensureDir, exists, isDir, listDir, move, readLink, remove, symlinkAtomic } from '../fsx';
 import { commitEtc } from '../gitconfig';
 import { withEnvLock } from '../lock';
-import { assertComponent, assertName, RE, type EnvId } from '../naming';
+import { APPS_USER, assertComponent, assertName, RE, unitCertName, type EnvId } from '../naming';
 import { deleteProcess } from '../pm2';
 import { deleteRegistry, modelWithRegistry, readRegistryDoc, writeRegistry } from '../registry';
 import { SCHEMA_VERSION } from '../schema-version';
@@ -55,8 +55,8 @@ interface UnitMove {
 
 /** Carpetas intermedias del destino (atravesables, no listables). */
 async function ensureParents(sys: Sys, id: EnvId): Promise<void> {
-  await ensureDir(sys, sys.paths.appDir(id.app), { mode: 0o711, owner: 'apps', group: 'apps' });
-  if (id.component) await ensureDir(sys, path.dirname(sys.paths.envDir(id)), { mode: 0o711, owner: 'apps', group: 'apps' });
+  await ensureDir(sys, sys.paths.appDir(id.app), { mode: 0o711, owner: APPS_USER, group: APPS_USER });
+  if (id.component) await ensureDir(sys, path.dirname(sys.paths.envDir(id)), { mode: 0o711, owner: APPS_USER, group: APPS_USER });
 }
 
 /**
@@ -118,7 +118,7 @@ async function renameState(sys: Sys, moves: UnitMove[]): Promise<void> {
       delete state.units[m.from.vhost];
       us.ref = m.to.ref;
       if (!us.cert_name && m.from.domain) {
-        us.cert_name = m.from.vhost;
+        us.cert_name = unitCertName(m.from.vhost);
         us.cert_owned = true;
       }
       state.units[m.to.vhost] = us;

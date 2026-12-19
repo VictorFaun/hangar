@@ -16,7 +16,7 @@ password_only_users() {
   local user uid home shell hash
   while IFS=: read -r user _ uid _ _ home shell; do
     [[ $uid -ge 1000 && $uid -lt 65534 ]] || continue
-    [[ $user == "$ADMIN_USER" || $user == deploy || $user == apps ]] && continue
+    [[ $user == "$ADMIN_USER" || $user == "$DEPLOY_USER" || $user == "$APPS_USER" ]] && continue
     case $shell in */nologin | */false | */git-shell | "") continue ;; esac
     [[ -s $home/.ssh/authorized_keys ]] && continue
     hash=$(getent shadow "$user" | cut -d: -f2)
@@ -74,8 +74,8 @@ ensure_ssh_hardening() {
   run systemctl reload ssh 2>/dev/null || run systemctl reload sshd
   local allow
   allow=$(sshd -T 2>/dev/null | awk '$1 == "allowusers" {print $2}' | tr '\n' ' ')
-  if [[ -n $allow && " $allow " != *" deploy "* ]]; then
-    warn "la configuración de SSH del servidor tiene AllowUsers ($allow) sin deploy: agrégalo, o GitHub Actions no podrá desplegar"
+  if [[ -n $allow && " $allow " != *" $DEPLOY_USER "* ]]; then
+    warn "la configuración de SSH del servidor tiene AllowUsers ($allow) sin $DEPLOY_USER: agrégalo, o GitHub Actions no podrá desplegar"
   fi
   log "SSH: root $root_login, contraseña $([[ $password == no ]] && printf 'apagada' || printf 'encendida'). Abre una segunda sesión para confirmar el acceso antes de cerrar esta."
 }

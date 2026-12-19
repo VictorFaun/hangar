@@ -78,10 +78,10 @@ Hangar revisa qué hay instalado, instala solo lo que falta y crea solo lo suyo.
 | Una base con el nombre que usaría una app | `hangar new` elige otro (`tienda_2`, `tienda_3`…). La app no lo nota: lee el nombre de `DB_NAME` en su `.env`. Si escribes a mano una base que ya existe, `apply` se detiene. |
 | Usuarios de MySQL con el nombre que usaría hangar (`<base>_app`, `<base>_mig`) | Nunca los toca: `apply` se detiene y pide otra base. |
 | Un sitio de Nginx que ya sirve el dominio de una app | `apply` se detiene. Si es la misma app y quieres pasarla a hangar: `--takeover` (ver "Migrar una app que ya corría en el servidor"). |
-| La carpeta `/srv/apps/<app>` de otra app | `apply` y `hangar new` se detienen y sugieren otro nombre. |
-| Apps con PM2 propio | No se mezclan: las apps de hangar corren en el PM2 del usuario `apps`, aparte del tuyo. |
+| La carpeta `/srv/hangar/apps/<app>` de otra app | `apply` y `hangar new` se detienen y sugieren otro nombre. |
+| Apps con PM2 propio | No se mezclan: las apps de hangar corren en el PM2 del usuario `hangar-apps`, aparte del tuyo. |
 | Puertos en uso | Hangar asigna a sus APIs puertos libres del rango `ports.range` (por defecto 3001–3999). Para tus apps fuera de hangar usa puertos fuera de ese rango. |
-| Usuarios del sistema `apps`, `deploy` o `panel` que no son de hangar | El instalador (o el módulo del panel) se detiene antes de cambiar nada: tomarlos cortaría lo que corre con ellos. Renómbralos o bórralos si no se usan. |
+| Usuarios del sistema `hangar-apps`, `hangar-deploy` o `hangar-panel` que no son de hangar | El instalador (o el módulo del panel) se detiene antes de cambiar nada: tomarlos cortaría lo que corre con ellos. Renómbralos o bórralos si no se usan. |
 | La zona horaria del sistema | No se cambia: la usan tus otras apps. Las horas de hangar (backups, reset) se convierten a la zona del sistema. |
 | Firewall | Si UFW no estaba activo, lo activa dejando abiertos los puertos públicos que ya se usan (salvo MySQL, que avisa) más 22, 80 y 443. Una app nueva fuera de hangar que necesite un puerto público: `sudo ufw allow <puerto>/tcp`. |
 | SSH | Solo endurece lo que no deja a nadie fuera: no limita qué usuarios entran; si root tiene llaves, sigue entrando con llave (no con contraseña); el acceso con contraseña se apaga solo si ninguna otra cuenta depende de él. Lo que no se aplicó lo dice en un aviso. |
@@ -297,7 +297,7 @@ Los entornos protegidos (`prod`) piden confirmación; en scripts se usa `--confi
 
 ## Variables
 
-Las variables secretas de una API van en su `.env`, que solo ve el usuario `apps`. Hangar agrega las de la base y el puerto; las tuyas se manejan así:
+Las variables secretas de una API van en su `.env`, que solo ve el usuario `hangar-apps`. Hangar agrega las de la base y el puerto; las tuyas se manejan así:
 
 ```bash
 hangar vars list api-tienda@prod                     # nombres, con los valores ocultos
@@ -482,7 +482,7 @@ Para cambiar de modo, o la lista de IP, edita `server.yml` y corre `sudo hangar 
 
 ### Activarlo con Tailscale
 
-1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `panel` y el servicio.
+1. Activa el módulo: `sudo hangar module enable panel`. Instala Tailscale, el usuario `hangar-panel` y el servicio.
 2. Si Tailscale todavía no está conectado, el comando te lo indica: corre `sudo tailscale up`, abre el enlace, y en la consola de Tailscale activa **MagicDNS** y **HTTPS**. Después vuelve a correr `sudo hangar module enable panel`, que crea el certificado y el vhost.
 3. Crea tu usuario: `sudo hangar panel user add victor --role admin`. Escribe la contraseña (mínimo 12 caracteres) y escanea el QR con Google Authenticator, Authy o similar. El código del QR no se vuelve a mostrar.
 4. Instala Tailscale en tu PC o celular y abre `https://<nombre-del-servidor>.<tu-red>.ts.net`.
@@ -490,7 +490,7 @@ Para cambiar de modo, o la lista de IP, edita `server.yml` y corre `sudo hangar 
 ### Activarlo con IP específicas
 
 1. Crea el registro A del dominio del panel y agrega el bloque `panel:` a `/etc/hangar/server.yml` (arriba).
-2. `sudo hangar module enable panel`: emite el certificado, crea el usuario `panel`, el servicio y el vhost. No instala Tailscale.
+2. `sudo hangar module enable panel`: emite el certificado, crea el usuario `hangar-panel`, el servicio y el vhost. No instala Tailscale.
 3. Crea tu usuario con `sudo hangar panel user add …` (paso 3 de arriba) y abre `https://panel.midominio.cl` desde una de las IP permitidas.
 
 ### Uso

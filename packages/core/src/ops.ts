@@ -82,8 +82,8 @@ export function logFiles(sys: Sys, u: ResolvedEnv): LogFile[] {
   // Las APIs montadas bajo la web registran en el vhost de la web.
   const vhost = u.domain ? u.vhost : undefined;
   if (vhost) {
-    out.push({ ref: u.ref, kind: 'nginx', file: path.join(sys.paths.nginxLogDir, `${vhost}.access.log`) });
-    out.push({ ref: u.ref, kind: 'nginx-error', file: path.join(sys.paths.nginxLogDir, `${vhost}.error.log`) });
+    out.push({ ref: u.ref, kind: 'nginx', file: sys.paths.nginxAccessLog(vhost) });
+    out.push({ ref: u.ref, kind: 'nginx-error', file: sys.paths.nginxErrorLog(vhost) });
   }
   return out;
 }

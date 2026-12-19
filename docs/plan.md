@@ -91,9 +91,9 @@ Estos pasos no se hacen a mano: los ejecuta `install.sh` (ver 1.9). Se detallan 
 | Usuario | Para qué | Permisos |
 | --- | --- | --- |
 | `admin` (tu nombre) | Tu acceso diario por SSH | `sudo` completo, solo con llave |
-| `apps` | Dueño de `/srv/apps` y de los procesos PM2 | Sin `sudo`, sin login por SSH |
-| `deploy` | Lo usa GitHub Actions | Sin shell: solo puede ejecutar el comando forzado de deploy |
-| `panel` | Etapa 2 | Solo las acciones permitidas en sudoers |
+| `hangar-apps` | Dueño de `/srv/hangar/apps` y de los procesos PM2 | Sin `sudo`, sin login por SSH |
+| `hangar-deploy` | Lo usa GitHub Actions | Sin shell: solo puede ejecutar el comando forzado de deploy |
+| `hangar-panel` | Etapa 2 | Solo las acciones permitidas en sudoers |
 
 **Pasos**
 
@@ -101,17 +101,17 @@ Estos pasos no se hacen a mano: los ejecuta `install.sh` (ver 1.9). Se detallan 
 2. Actualizar el sistema e instalar actualizaciones automáticas de seguridad:
 
    ```bash
-   apt update && apt upgrade -y
+   apt update                  # sin apt upgrade (D-099): lo hace unattended-upgrades
    apt install -y unattended-upgrades fail2ban ufw jq git
    dpkg-reconfigure -plow unattended-upgrades
    # La zona horaria del sistema no se cambia (D-099): las horas de server.timezone se convierten en el cron.
    ```
 3. Crear `admin` con tu llave pública y comprobar que puedes entrar con él y usar `sudo` **antes** de cerrar la sesión de root.
-4. Crear `apps` y `deploy` sin contraseña:
+4. Crear `hangar-apps` y `hangar-deploy` sin contraseña (D-101):
 
    ```bash
-   adduser --disabled-password --gecos '' apps
-   adduser --disabled-password --gecos '' deploy
+   adduser --disabled-password --gecos '' hangar-apps
+   adduser --disabled-password --gecos '' hangar-deploy
    ```
 5. Endurecer SSH en `/etc/ssh/sshd_config.d/01-hangar.conf` (antes de `50-cloud-init.conf`, para que sus valores ganen):
 
@@ -136,14 +136,14 @@ Estos pasos no se hacen a mano: los ejecuta `install.sh` (ver 1.9). Se detallan 
    ```
 7. fail2ban con la jaula `sshd` activa (5 intentos fallidos = bloqueo de 1 hora). En 1.4 se agrega la jaula para el rate limit de Nginx.
 8. MySQL: `bind-address = 127.0.0.1`, correr `mysql_secure_installation`, borrar usuarios anónimos y cualquier `root` remoto. Revisar los usuarios actuales con `SELECT user, host FROM mysql.user;`.
-9. Node para el usuario `apps` con nvm, instalando las versiones que usan tus APIs (por ejemplo `nvm install 24`). La herramienta usa su propio Node 26 en `/opt/hangar/runtime`, separado de este.
+9. Node para el usuario `hangar-apps` con nvm, instalando las versiones que usan tus APIs (por ejemplo `nvm install 24`). La herramienta usa su propio Node 26 en `/opt/hangar/runtime`, separado de este.
 10. PM2 bajo `apps`, con arranque automático y rotación de logs:
 
     ```bash
     sudo -iu apps npm i -g pm2
     sudo -iu apps pm2 install pm2-logrotate
     # pm2 startup imprime un comando que se ejecuta como root
-    sudo -iu apps pm2 startup systemd -u apps --hp /home/apps
+    sudo -iu hangar-apps pm2 startup systemd -u hangar-apps --hp /home/hangar-apps
     ```
 
 Las apps actuales siguen corriendo con el usuario que usan hoy hasta que se migran.
@@ -192,7 +192,7 @@ Cada app se describe en un archivo YAML. `hangar` lee esos archivos y genera tod
   legacy/                        vhosts antiguos guardados durante la migración
   panel.db                       Etapa 2
 
-/srv/apps/                       dueño apps, lectura para Nginx
+/srv/hangar/apps/                       dueño hangar-apps, lectura para Nginx
   api-tienda/                    app sola: una carpeta por entorno
     prod/
       releases/
@@ -446,7 +446,7 @@ Un entorno se nombra `<app>@<entorno>`, por ejemplo `api-tienda@qa`. En un proye
 
 1. Valida el YAML: campos obligatorios, dominios sin repetir entre apps y entornos, puertos libres.
 2. Verifica con DNS que los dominios del entorno apuntan a la IP del VPS. Si no, se detiene antes de pedir el certificado.
-3. Crea `/srv/apps/<app>/<entorno>/{releases,shared/logs}` con dueño `apps`.
+3. Crea `/srv/hangar/apps/<app>/<entorno>/{releases,shared/logs}` con dueño `hangar-apps`.
 4. Si el entorno tiene `database`: crea la base y dos usuarios limitados a ella. El de la app solo lee y escribe datos; el de migraciones puede cambiar tablas (ver 1.11). Si la base ya existe, no la toca: solo crea los usuarios y sus permisos.
 5. Genera `shared/.env` y `shared/.env.migrate` (ver 1.5).
 6. Escribe un vhost solo HTTP, pide el certificado y luego escribe el vhost completo con HTTPS (ver 1.4).
@@ -483,7 +483,7 @@ Las plantillas de fábrica vienen en `/opt/hangar/current/templates`. Si un serv
 
 - `security-headers.conf`: HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y `Permissions-Policy`.
 - `tls.conf`: la configuración TLS recomendada por Certbot.
-- `acme.conf`: la ruta `/.well-known/acme-challenge/` servida desde `/var/www/acme`, común a todos los dominios.
+- `acme.conf`: la ruta `/.well-known/acme-challenge/` servida desde `/var/www/hangar/acme`, común a todos los dominios.
 - En `nginx.conf`: `server_tokens off`, gzip y una zona `limit_req` por cada API con `rate_limit`.
 
 **Plantilla de web estática** (resumida)
@@ -497,7 +497,7 @@ server {
   include /etc/hangar/snippets/tls.conf;
   include /etc/hangar/snippets/security-headers.conf;
 
-  root /srv/apps/{{app}}/{{entorno}}/current;
+  root /srv/hangar/apps/{{app}}/{{entorno}}/current;
   access_log /var/log/nginx/{{app}}-{{entorno}}.access.log;
 
   location = /index.html          { add_header Cache-Control "no-cache"; }
@@ -595,7 +595,7 @@ Nginx de la web envía `/api` al proceso de la API del mismo entorno. No hace fa
 **Certificados**
 
 1. `hangar` escribe primero un vhost solo HTTP con `acme.conf` y recarga Nginx.
-2. Pide el certificado con `certbot certonly --webroot -w /var/www/acme -d <dominio> -d <alias>`.
+2. Pide el certificado con `certbot certonly --webroot -w /var/www/hangar/acme -d <dominio> -d <alias>`.
 3. Escribe el vhost HTTPS, prueba con `nginx -t` y recarga. Si `nginx -t` falla, restaura el vhost anterior.
 4. La renovación es automática con el timer de Certbot y un `deploy-hook` que recarga Nginx.
 5. `hangar doctor` avisa si algún certificado vence en menos de 15 días.
@@ -613,8 +613,8 @@ Cada configuración tiene un solo lugar, y ningún secreto entra en git.
 | Registro de la app | `/etc/hangar/apps/<app>.yml` | Entornos, dominios, ramas, límites, Nginx | No |
 | Cómo se compila | Workflow del repo del proyecto | `build`, `build_command`, `output` | No |
 | Credenciales de deploy | GitHub Secrets de la organización | Llave SSH de `deploy`, IP, huella del servidor | Sí |
-| Variables de runtime | `/srv/apps/<app>/<entorno>/shared/.env` | `DB_PASSWORD`, `JWT_SECRET`, API keys | Sí |
-| Credenciales de migración | `/srv/apps/<app>/<entorno>/shared/.env.migrate` | Usuario MySQL que puede cambiar tablas | Sí |
+| Variables de runtime | `/srv/hangar/apps/<app>/<entorno>/shared/.env` | `DB_PASSWORD`, `JWT_SECRET`, API keys | Sí |
+| Credenciales de migración | `/srv/hangar/apps/<app>/<entorno>/shared/.env.migrate` | Usuario MySQL que puede cambiar tablas | Sí |
 | Variables no secretas | Bloque `vars` del registro, por entorno | `LOG_LEVEL` | No |
 | Configuración pública de webs | Bloque `public_config` del registro, por entorno | URL de la API | No: la ve el navegador |
 | Configuración generada | La escribe `hangar` | Vhosts, `ecosystem` de PM2, `state.json` | — |
@@ -707,7 +707,7 @@ Los dos workflows reutilizables, `deploy-static.yml` y `deploy-api.yml`, viven e
 Llevan el nombre del servidor como prefijo (por ejemplo `HOSTINGER1_`):
 
 - `<SERVIDOR>_HOST`, `<SERVIDOR>_PORT` y `<SERVIDOR>_KNOWN_HOSTS` (huella del servidor; sin ella, alguien podría hacerse pasar por tu VPS y recibir el código). Pueden ser de organización o de cada repo.
-- `<SERVIDOR>_DEPLOY_KEY`: llave del usuario `deploy` para entornos no protegidos. De organización o de cada repo.
+- `<SERVIDOR>_DEPLOY_KEY`: llave del usuario `hangar-deploy` para entornos no protegidos. De organización o de cada repo.
 - `<SERVIDOR>_DEPLOY_KEY_PROTECTED`: llave para entornos protegidos como `prod`. Va como secreto del *environment* `production` **de cada repo de proyecto**, que exige tu aprobación: solo un job aprobado puede leerla. GitHub no permite secretos de environment a nivel de organización.
 
 Cada repo de proyecto tiene dos *environments*: `production` (con revisores obligatorios) y `auto` (sin reglas). `hangar ci setup <app>` muestra qué crear, y `scripts/setup-github-repo.sh` del repo `hangar` lo hace con la CLI `gh`.
@@ -716,19 +716,19 @@ El workflow de cada proyecto indica su servidor con `server: hostinger1`, y el w
 
 **El comando forzado `ci-gate`**
 
-En `/home/deploy/.ssh/authorized_keys`, la llave de GitHub queda atada a un solo programa y sin ninguna otra capacidad:
+En `/home/hangar-deploy/.ssh/authorized_keys`, la llave de GitHub queda atada a un solo programa y sin ninguna otra capacidad:
 
 ```
-command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... hangar-standard
-command="sudo -u apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
+command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... hangar-standard
+command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
 ```
 
-`ci-gate` corre como usuario `apps`: el deploy completo no necesita root. Acepta tres pedidos: `ping`, `resolve` (dice a qué entornos iría un deploy y si alguno es protegido) y `deploy <app o proyecto/componente> <commit> <rama> <repo> [entorno]`, con el paquete por la entrada estándar. El protocolo exacto y los códigos de salida están en la especificación, sección 5. Para un `deploy`:
+`ci-gate` corre como usuario `hangar-apps`: el deploy completo no necesita root. Acepta tres pedidos: `ping`, `resolve` (dice a qué entornos iría un deploy y si alguno es protegido) y `deploy <app o proyecto/componente> <commit> <rama> <repo> [entorno]`, con el paquete por la entrada estándar. El protocolo exacto y los códigos de salida están en la especificación, sección 5. Para un `deploy`:
 
 1. Valida que la app o el componente existe y que el repo coincide con el del registro.
 2. Decide los destinos: los entornos cuya `branch` coincide con la rama del push. Si el workflow se lanzó a mano con un entorno, usa ese. Si no hay ninguno, rechaza.
 3. Si un destino es protegido y la llave usada es la `standard`, lo rechaza.
-4. Limita el tamaño del paquete (500 MB) y lo extrae en `releases/<fecha>-<commit>` de cada entorno destino, como usuario `apps`.
+4. Limita el tamaño del paquete (500 MB) y lo extrae en `releases/<fecha>-<commit>` de cada entorno destino, como usuario `hangar-apps`.
 5. Llama a `hangar deploy <app>@<entorno>` mediante una regla de sudoers que solo permite eso, y devuelve su salida al log de GitHub.
 
 Aunque alguien robe la llave, solo podría subir código a una app desde su propio repo y su rama. No obtiene una shell ni puede leer los `.env`.
@@ -819,7 +819,7 @@ El de la web es igual, con `paths: ['web/**']`, `component: web` y `working_dire
 3. Si `build: true`: instala Node con caché de npm, corre `npm ci` y `build_command`.
 4. Si `build: false`: avisa si el último push cambió `src/` sin cambiar la carpeta de salida (un build olvidado).
 5. Comprueba que la carpeta de salida existe y tiene `index.html`.
-6. Comprime la carpeta y la envía: `tar -C www -czf - . | ssh deploy@VPS deploy web-tienda <commit> <rama> <repo>`.
+6. Comprime la carpeta y la envía: `tar -C www -czf - . | ssh hangar-deploy@VPS deploy web-tienda <commit> <rama> <repo>`.
 7. Muestra la respuesta de `ci-gate`. Si el healthcheck falló, el job termina en rojo.
 
 **Qué hace `deploy-api.yml`**
@@ -878,7 +878,7 @@ Primero se migran una API con base de datos y una web, elegidas entre las de men
 1. Crear su YAML con el mismo dominio. Si es API, puede conservar su puerto actual.
 2. `hangar apply <app> --no-nginx --takeover`: prepara carpetas, `.env` y PM2 sin tocar el vhost que funciona hoy. `--takeover` indica que la base existente es de esta app (sin él, hangar no usa una base que no creó).
 3. Copiar las variables del `.env` actual al nuevo con `hangar vars edit <app>@prod`. La base de datos actual se conserva: se crea un usuario exclusivo para ella y se cambia en el `.env`.
-4. Agregar el workflow al repo y hacer push. La release queda lista en `/srv/apps`.
+4. Agregar el workflow al repo y hacer push. La release queda lista en `/srv/hangar/apps`.
 5. Si es API, probar la nueva instancia directamente: `curl http://127.0.0.1:<puerto>/health`.
 6. Cambio: `hangar apply <app> --takeover` reemplaza el vhost antiguo (que se guarda en `/var/lib/hangar/legacy/`) y recarga Nginx. Tarda menos de un segundo.
 7. Verificar el sitio en el navegador y en el monitor de uptime.
@@ -948,9 +948,9 @@ cd hangar && sudo ./install.sh              # igual en un VPS vacío o con apps
 `install.sh` pregunta lo necesario, o lee un `server.yml` con `--config`, y luego:
 
 1. Verifica el sistema (Ubuntu 22.04 o 24.04) y que corre como root.
-2. Crea los usuarios `admin`, `apps` y `deploy`, y aplica el hardening de 1.1.
+2. Crea los usuarios `admin`, `hangar-apps` y `hangar-deploy`, y aplica el hardening de 1.1.
 3. Instala solo lo que falta: Nginx, Certbot, MySQL, nvm con Node, PM2, fail2ban y rclone.
-4. Copia la herramienta a `/opt/hangar/<versión>` y crea `/etc/hangar`, `/var/lib/hangar` y `/srv/apps`.
+4. Copia la herramienta a `/opt/hangar/<versión>` y crea `/etc/hangar`, `/var/lib/hangar` y `/srv/hangar/apps`.
 5. Genera las llaves de deploy `standard` y `protected`, muestra las privadas una sola vez para copiarlas a GitHub y deja en el servidor solo las públicas.
 6. Configura cron para backups, `hangar doctor` y el push diario de la configuración.
 7. Termina con `hangar doctor`.
@@ -1006,7 +1006,7 @@ Cada app puede tener los entornos que quieras: prod, qa, demo, dev u otros. Cada
 
 **Qué tiene cada entorno**
 
-- Carpeta `/srv/apps/<app>/<entorno>/` con sus releases y su `shared/`.
+- Carpeta `/srv/hangar/apps/<app>/<entorno>/` con sus releases y su `shared/`.
 - Proceso PM2 `<app>-<entorno>` con puerto propio, si es API.
 - `.env` propio, base propia y usuarios MySQL propios.
 - Vhost y certificado propios.
@@ -1128,7 +1128,7 @@ El panel no existe para Internet: solo se llega a él desde tus dispositivos con
 
 - **Tailscale** en el VPS y en tus dispositivos (PC y celular). El VPS recibe un nombre privado, como `vps.tu-red.ts.net`, con certificado HTTPS emitido por Tailscale.
 - **Nginx** con un vhost que escucha solo en la IP de Tailscale (`100.x.y.z:443`), nunca en la IP pública. UFW no necesita abrir ningún puerto nuevo.
-- **panel-api** (Node.js + Fastify) en `127.0.0.1:3900`, corriendo como usuario `panel`, sin shell.
+- **panel-api** (Node.js + Fastify) en `127.0.0.1:3900`, corriendo como usuario `hangar-panel`, sin shell.
 - **panel-web** (Angular), archivos estáticos servidos por ese vhost.
 - **SQLite** en `/var/lib/hangar/panel.db`: usuarios, sesiones y auditoría.
 
@@ -1138,7 +1138,7 @@ El panel no existe para Internet: solo se llega a él desde tus dispositivos con
 2. **Login:** usuario, contraseña con hash `argon2` y TOTP obligatorio (Google Authenticator, Authy o similar). 5 intentos fallidos bloquean la cuenta por 15 minutos.
 3. **Sesión:** cookie `HttpOnly`, `Secure` y `SameSite=Strict`, que vence tras 30 minutos sin uso o 8 horas en total. Token CSRF en cada petición que cambia algo.
 4. **Permisos por rol:** `lector`, `operador` y `admin`, de acuerdo a los tres niveles. Sirve también si algún día das acceso a otra persona.
-5. **Ejecución acotada:** `panel` no corre comandos libres. Usa una regla de sudoers que solo permite `hangar` con subcomandos fijos, y cada argumento se valida contra el registro (nombres de app existentes, releases existentes). No hay texto libre que llegue a una shell.
+5. **Ejecución acotada:** `hangar-panel` no corre comandos libres. Usa una regla de sudoers que solo permite `hangar` con subcomandos fijos, y cada argumento se valida contra el registro (nombres de app existentes, releases existentes). No hay texto libre que llegue a una shell.
 6. **Secretos de solo escritura:** el panel muestra las claves del `.env` con el valor oculto. Se puede reemplazar un valor, pero nunca leerlo completo.
 7. **Reautenticación:** quitar una app, cambiar un dominio o editar variables pide de nuevo el código TOTP y escribir el nombre de la app.
 8. **Auditoría:** cada acción queda registrada con usuario, IP, fecha, acción, argumentos y resultado. También quedan registradas las acciones hechas por terminal y por CI.
@@ -1216,8 +1216,8 @@ El panel no tiene un botón de “deploy desde GitHub”: los deploys siguen ent
 ### 2.4 Construcción del panel por pasos
 
 1. **Preparar la librería:** comprobar que todos los comandos de `hangar` respondan bien con `--json` y que `audit.log` registre usuario y origen.
-2. **Activar el módulo:** `hangar module enable panel` agrega Tailscale, el usuario `panel`, su regla de sudoers y el vhost privado, y `hangar panel user add <usuario>` crea tu usuario con su QR de 2FA. Luego se instala Tailscale en tus dispositivos, con MagicDNS, HTTPS y las ACL.
-3. **Probar los permisos:** confirmar que `panel` solo puede ejecutar los subcomandos permitidos de `hangar` y que cualquier otro comando es rechazado.
+2. **Activar el módulo:** `hangar module enable panel` agrega Tailscale, el usuario `hangar-panel`, su regla de sudoers y el vhost privado, y `hangar panel user add <usuario>` crea tu usuario con su QR de 2FA. Luego se instala Tailscale en tus dispositivos, con MagicDNS, HTTPS y las ACL.
+3. **Probar los permisos:** confirmar que `hangar-panel` solo puede ejecutar los subcomandos permitidos de `hangar` y que cualquier otro comando es rechazado.
 4. **Backend nivel 1:** Fastify, login con TOTP, sesiones, CSRF y las rutas de lectura. Pruebas automáticas de permisos.
 5. **Frontend nivel 1:** pantallas de inicio, detalle de app (sin acciones), logs en vivo, backups y auditoría.
 6. **Publicar el panel:** el código vive en `hangar/panel` y se instala con la herramienta, así cualquier servidor con el módulo activo lo tiene. Su vhost escucha solo en la IP de Tailscale. *Entrega 1: panel de solo lectura.*

@@ -5,6 +5,14 @@
 DRY_RUN=${DRY_RUN:-0}
 CHANGED=0
 
+# Usuarios del sistema de hangar, con prefijo para no chocar con cuentas existentes (D-101).
+# shellcheck disable=SC2034  # se usan en los scripts que cargan common.sh
+APPS_USER=hangar-apps
+# shellcheck disable=SC2034
+DEPLOY_USER=hangar-deploy
+# shellcheck disable=SC2034
+PANEL_USER=hangar-panel
+
 # Anota que la ejecución cambió algo (install.sh lo informa al final).
 # shellcheck disable=SC2034  # CHANGED la lee install.sh
 mark_changed() { CHANGED=1; }
@@ -26,10 +34,10 @@ run() {
   "$@"
 }
 
-# Ejecuta un comando como el usuario apps, desde una carpeta que puede leer.
+# Ejecuta un comando como el usuario de las apps, desde una carpeta que puede leer.
 as_apps() {
   # shellcheck disable=SC2016  # $@ se expande dentro de bash -c
-  run bash -c 'cd / && exec runuser -u apps -- "$@"' _ "$@"
+  run bash -c 'u=$1; shift; cd / && exec runuser -u "$u" -- "$@"' _ "$APPS_USER" "$@"
 }
 
 # write_file <ruta> <modo> <dueño:grupo>  (contenido por stdin)

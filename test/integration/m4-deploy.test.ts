@@ -17,12 +17,12 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M4: de
   const vm = new Vm(VM_NAME);
   let ip = '';
 
-  /** tar | ssh deploy@vm <pedido>, como hace el workflow. */
+  /** tar | ssh hangar-deploy@vm <pedido>, como hace el workflow. */
   async function gate(scope: 'standard' | 'protected', request: string, dir?: string, files: string[] = ['.']) {
     const input = dir ? Buffer.concat(await streamToBuffers(create({ gzip: true, cwd: dir, portable: true }, files))) : undefined;
     const r = await execa(
       'ssh',
-      ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request],
+      ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `hangar-deploy@${ip}`, request],
       { reject: false, ...(input ? { input } : {}) },
     );
     return { code: r.exitCode ?? 1, out: String(r.stdout), err: String(r.stderr) };
@@ -66,10 +66,10 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M4: de
   it('un healthcheck que falla vuelve solo a la versión anterior (código 5)', async () => {
     const ok = await gate('standard', 'deploy demo-fallida 3333333 qa mi-org/demo-fallida', path.join(ROOT, 'examples', 'demo-api'), ['package.json', 'package-lock.json', 'server.js']);
     expect(ok.code, ok.out + ok.err).toBe(0);
-    const before = await vm.sh('readlink /srv/apps/demo-fallida/qa/current');
+    const before = await vm.sh('readlink /srv/hangar/apps/demo-fallida/qa/current');
     const bad = await gate('standard', 'deploy demo-fallida 4444444 qa mi-org/demo-fallida', path.join(ROOT, 'examples', 'demo-fallida'), ['package.json', 'server.js']);
     expect(bad.code, bad.out).toBe(5);
-    const after = await vm.sh('readlink /srv/apps/demo-fallida/qa/current');
+    const after = await vm.sh('readlink /srv/hangar/apps/demo-fallida/qa/current');
     expect(after.out).toBe(before.out);
     const h = await vm.sh(`curl -sk -o /dev/null -w "%{http_code}" https://fallida.${ip}.sslip.io/health`);
     expect(h.out.trim()).toBe('200');

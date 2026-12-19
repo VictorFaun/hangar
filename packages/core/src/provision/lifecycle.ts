@@ -12,7 +12,7 @@ import { ForbiddenError, HangarError, InvalidInputError, NotFoundError } from '.
 import { ensureDir, exists, isDir, listDir, remove } from '../fsx';
 import { commitEtc } from '../gitconfig';
 import { withEnvLock } from '../lock';
-import { assertName, RE, type Ref } from '../naming';
+import { assertName, RE, unitCertName, type Ref } from '../naming';
 import { databaseExists, dropDatabase, dumpDatabase } from '../mysql';
 import { applyNginxChanges, type NginxChange } from '../nginx/apply';
 import { extraSnippetFile, renderVhost, type MountTarget } from '../nginx/vhost';
@@ -61,7 +61,7 @@ export async function vhostChanges(sys: Sys, model: ConfigModel, u: ResolvedEnv,
     return undefined;
   }
   const mode = certMode(model.server);
-  const cert = await existingCertificate(sys, { certName: u.vhost, domains: [u.domain, ...u.aliases], email: model.server.server.email, mode }, us?.cert_name);
+  const cert = await existingCertificate(sys, { certName: unitCertName(u.vhost), domains: [u.domain, ...u.aliases], email: model.server.server.email, mode }, us?.cert_name);
   if (!cert) throw new HangarError(`${u.ref} no tiene un certificado válido: corre hangar apply ${u.ref}`);
   const mounts: MountTarget[] = u.apiMounts.map((m) => {
     const api = getApp(model, u.app).units.find((x) => x.env === u.env && x.component === m.component)!;
@@ -228,7 +228,7 @@ export async function removeUnit(sys: Sys, model: ConfigModel, u: ResolvedEnv): 
 
   // 3. Proceso, certificado, base y usuarios.
   if (u.type === 'api') await deleteProcess(sys, u.vhost);
-  if (!us.cert_name || us.cert_owned) await deleteCertificate(sys, certMode(model.server), us.cert_name ?? u.vhost);
+  if (!us.cert_name || us.cert_owned) await deleteCertificate(sys, certMode(model.server), us.cert_name ?? unitCertName(u.vhost));
   if (database) {
     const adopted = us.db_adopted === true;
     if (adopted) sys.log.info(`La base ${database} existía antes de hangar: se conserva (solo se borran sus usuarios).`);

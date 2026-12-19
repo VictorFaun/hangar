@@ -180,8 +180,8 @@ async function setup(): Promise<TestEnv> {
   await t.put('etc/hangar/server.yml', SERVER);
   await t.put('etc/hangar/apps/api-tienda.yml', API);
   await t.put('etc/hangar/apps/web-tienda.yml', WEB);
-  await t.put('home/apps/.nvm/versions/node/v24.11.0/bin/node', '');
-  await t.put('home/apps/.nvm/alias/default', '24\n');
+  await t.put('home/hangar-apps/.nvm/versions/node/v24.11.0/bin/node', '');
+  await t.put('home/hangar-apps/.nvm/alias/default', '24\n');
   await t.put('etc/nginx/sites-enabled/.keep', '');
   t.runner.on('mysql', { stdout: '' });
   t.runner.on('openssl req', async (c) => {

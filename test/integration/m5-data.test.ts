@@ -23,7 +23,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'protected')))('M5: m
   async function gate(scope: 'standard' | 'protected', request: string, dir: string) {
     const chunks: Buffer[] = [];
     for await (const c of create({ gzip: true, cwd: dir, portable: true }, API_FILES.filter((f) => existsSync(path.join(dir, f))))) chunks.push(Buffer.from(c));
-    const r = await execa('ssh', ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request], {
+    const r = await execa('ssh', ['-i', keyFile(VM_NAME, scope), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `hangar-deploy@${ip}`, request], {
       reject: false,
       input: Buffer.concat(chunks),
     });
@@ -56,11 +56,11 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'protected')))('M5: m
   }, 600_000);
 
   it('una migración fallida deja la versión activa y avisa con el comando de restauración', async () => {
-    const before = (await vm.sh('readlink /srv/apps/demo-api/qa/current')).out;
+    const before = (await vm.sh('readlink /srv/hangar/apps/demo-api/qa/current')).out;
     const r = await gate('standard', 'deploy demo-api 2222222 qa mi-org/demo-api', broken);
     expect(r.code).toBe(6);
     expect(r.out).toMatch(/hangar db restore demo-api@qa --snapshot pre-\d{8}-\d{6}-2222222\.sql\.gz/);
-    expect((await vm.sh('readlink /srv/apps/demo-api/qa/current')).out).toBe(before);
+    expect((await vm.sh('readlink /srv/hangar/apps/demo-api/qa/current')).out).toBe(before);
     const h = await vm.sh(`curl -sk https://qa-demo-api.${ip}.sslip.io/health`);
     expect(h.out).toContain('"ok":true');
   }, 600_000);

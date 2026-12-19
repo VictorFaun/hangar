@@ -1,6 +1,6 @@
 /**
  * Certificados (plan 1.4). Modos: letsencrypt, letsencrypt-staging y self-signed.
- * Se piden por HTTP con el webroot común /var/www/acme; el `--cert-name` es `<unidad>-<entorno>`.
+ * Se piden por HTTP con el webroot común /var/www/hangar/acme; el `--cert-name` es `hangar-<unidad>-<entorno>`.
  */
 import path from 'node:path';
 import type { CertMode, ServerConfig } from './config/types';

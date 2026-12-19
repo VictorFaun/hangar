@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { ResolvedEnv } from './config/types';
 import { InvalidInputError } from './errors';
 import { ensureDir, readText, writeFile } from './fsx';
-import { dbAppUser, dbMigUser, RE, type EnvId } from './naming';
+import { APPS_USER, dbAppUser, dbMigUser, RE, type EnvId } from './naming';
 import { mutate, query, type Sys } from './sys';
 
 export const GENERATED_MARK = '# --- hangar: generado, no editar ---';
@@ -199,7 +199,7 @@ export async function backupEnvFile(sys: Sys, id: EnvId, reason: string): Promis
 
 /** Escribe el .env de un entorno (600, dueño apps). */
 export async function writeEnvFile(sys: Sys, id: EnvId, f: EnvFile): Promise<boolean> {
-  return writeFile(sys, sys.paths.envFile(id), serializeEnvFile(f), { mode: 0o600, owner: 'apps', group: 'apps', secret: true });
+  return writeFile(sys, sys.paths.envFile(id), serializeEnvFile(f), { mode: 0o600, owner: APPS_USER, group: APPS_USER, secret: true });
 }
 
 /** Lista de claves con el valor oculto (para `vars list`). */

@@ -80,8 +80,8 @@ async function setup(): Promise<{ t: TestEnv; db: FakeDb }> {
   const t = await testEnv();
   await t.put('etc/hangar/server.yml', SERVER);
   await t.put('etc/hangar/apps/api.yml', API);
-  await t.put('home/apps/.nvm/versions/node/v24.11.0/bin/node', '');
-  await t.put('home/apps/.nvm/alias/default', '24\n');
+  await t.put('home/hangar-apps/.nvm/versions/node/v24.11.0/bin/node', '');
+  await t.put('home/hangar-apps/.nvm/alias/default', '24\n');
   await t.put('etc/nginx/sites-enabled/.keep', '');
   const db = fakeMysql(t);
   t.runner.on('openssl req', async (c) => {

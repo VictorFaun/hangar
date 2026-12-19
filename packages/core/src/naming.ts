@@ -101,7 +101,20 @@ export function vhostName(id: EnvId): string {
 }
 
 export const processName = vhostName;
-export const certName = vhostName;
+
+/** `--cert-name` de una unidad: `hangar-<vhost>`, para que en /etc/letsencrypt se distinga de los ajenos (D-101). */
+export function unitCertName(vhost: string): string {
+  return `hangar-${vhost}`;
+}
+
+export function certName(id: EnvId): string {
+  return unitCertName(vhostName(id));
+}
+
+// Usuarios del sistema de hangar (D-101): con prefijo para no chocar con cuentas que ya existan.
+export const APPS_USER = 'hangar-apps';
+export const DEPLOY_USER = 'hangar-deploy';
+export const PANEL_SYSTEM_USER = 'hangar-panel';
 
 /** `--cert-name` del panel en modo ip. Lleva `_`, que ningún vhost de app puede tener. */
 export const PANEL_CERT_NAME = 'hangar_panel';
@@ -206,7 +219,7 @@ export interface Paths {
   toolStateFile: string;
   infraKnownHosts: string;
 
-  // /srv/apps
+  // /srv/hangar/apps
   srv: string;
   appDir: (app: string) => string;
   envDir: (id: EnvId) => string;
@@ -239,6 +252,9 @@ export interface Paths {
   nginxConfD: string;
   nginxGlobalConf: string;
   nginxLogDir: string;
+  /** Logs de Nginx de un vhost: hangar-<vhost>.access.log y .error.log (D-101). */
+  nginxAccessLog: (vhost: string) => string;
+  nginxErrorLog: (vhost: string) => string;
   letsencryptDir: string;
   letsencryptLive: (cert: string) => string;
   selfSignedDir: (cert: string) => string;
@@ -265,11 +281,11 @@ export function createPaths(root = '/'): Paths {
 
   const etc = join('etc/hangar');
   const varLib = join('var/lib/hangar');
-  const srv = join('srv/apps');
+  const srv = join('srv/hangar/apps');
   const backups = join('var/backups/hangar');
   const opt = join('opt/hangar');
 
-  const envDir = (id: EnvId) => (id.component ? join('srv/apps', id.app, id.env, id.component) : join('srv/apps', id.app, id.env));
+  const envDir = (id: EnvId) => (id.component ? join('srv/hangar/apps', id.app, id.env, id.component) : join('srv/hangar/apps', id.app, id.env));
   const sharedDir = (id: EnvId) => `${envDir(id)}${sep(root)}shared`;
   const backupEnvDir = (id: EnvId) => join('var/backups/hangar', unitName(id), id.env);
 
@@ -307,7 +323,7 @@ export function createPaths(root = '/'): Paths {
     infraKnownHosts: join('var/lib/hangar/known_hosts'),
 
     srv,
-    appDir: (app: string) => join('srv/apps', app),
+    appDir: (app: string) => join('srv/hangar/apps', app),
     envDir,
     releasesDir: (id: EnvId) => `${envDir(id)}${sep(root)}releases`,
     releaseDir: (id: EnvId, release: string) => `${envDir(id)}${sep(root)}releases${sep(root)}${assertRelease(release)}`,
@@ -326,7 +342,7 @@ export function createPaths(root = '/'): Paths {
     envBackupsDir: (id: EnvId) => `${backupEnvDir(id)}${sep(root)}env`,
     systemBackupsDir: join('var/backups/hangar/_system'),
 
-    acmeRoot: join('var/www/acme'),
+    acmeRoot: join('var/www/hangar/acme'),
     maintenanceDir: join('var/www/hangar'),
     maintenancePage: join('var/www/hangar/maintenance.html'),
     nginxSitesAvailable: join('etc/nginx/sites-available'),
@@ -336,6 +352,8 @@ export function createPaths(root = '/'): Paths {
     nginxConfD: join('etc/nginx/conf.d'),
     nginxGlobalConf: join('etc/nginx/conf.d/hangar.conf'),
     nginxLogDir: join('var/log/nginx'),
+    nginxAccessLog: (vhost: string) => join('var/log/nginx', `hangar-${vhost}.access.log`),
+    nginxErrorLog: (vhost: string) => join('var/log/nginx', `hangar-${vhost}.error.log`),
     letsencryptDir: join('etc/letsencrypt'),
     letsencryptLive: (cert: string) => join('etc/letsencrypt/live', cert),
     selfSignedDir: (cert: string) => join('etc/ssl/hangar', cert),
@@ -345,9 +363,9 @@ export function createPaths(root = '/'): Paths {
     fail2banJail: join('etc/fail2ban/jail.d/hangar.conf'),
     logrotateFile: join('etc/logrotate.d/hangar'),
 
-    appsHome: join('home/apps'),
-    deployHome: join('home/deploy'),
-    deployAuthorizedKeys: join('home/deploy/.ssh/authorized_keys'),
+    appsHome: join('home', APPS_USER),
+    deployHome: join('home', DEPLOY_USER),
+    deployAuthorizedKeys: join('home', DEPLOY_USER, '.ssh/authorized_keys'),
     sshHostKey: join('etc/ssh/ssh_host_ed25519_key.pub'),
   };
 }

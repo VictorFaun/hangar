@@ -23,17 +23,17 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
 
   it('deja carpetas, permisos, usuarios y servicios de la especificación', async () => {
     const r = await vm.sh(
-      'stat -c "%n %a %U:%G" /opt/hangar /etc/hangar /etc/hangar/secrets /var/lib/hangar /var/lib/hangar/state.json /var/lib/hangar/audit.log /srv/apps /var/backups/hangar; ' +
-        'id apps; id deploy; readlink /opt/hangar/current; readlink /usr/local/bin/hangar; ' +
+      'stat -c "%n %a %U:%G" /opt/hangar /etc/hangar /etc/hangar/secrets /var/lib/hangar /var/lib/hangar/state.json /var/lib/hangar/audit.log /srv/hangar/apps /var/backups/hangar; ' +
+        'id hangar-apps; id hangar-deploy; readlink /opt/hangar/current; readlink /usr/local/bin/hangar; ' +
         'git -C /etc/hangar log --oneline | head -1; cat /etc/hangar/.gitignore; ufw status | head -1; ' +
-        'systemctl is-active nginx mysql fail2ban pm2-apps',
+        'systemctl is-active nginx mysql fail2ban pm2-hangar-apps',
     );
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('/etc/hangar/secrets 711 root:root');
     expect(r.out).toContain('/var/lib/hangar 2770 root:hangar');
     expect(r.out).toContain('/var/lib/hangar/state.json 660 root:hangar');
-    expect(r.out).toMatch(/uid=\d+\(apps\).*hangar/);
-    expect(r.out).toMatch(/uid=\d+\(deploy\).*hangar/);
+    expect(r.out).toMatch(/uid=\d+\(hangar-apps\).*hangar/);
+    expect(r.out).toMatch(/uid=\d+\(hangar-deploy\).*hangar/);
     expect(r.out).toContain('/opt/hangar/current/bin/hangar');
     expect(r.out).toContain('secrets/');
     expect(r.out).toContain('Status: active');
@@ -51,7 +51,7 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
   });
 
   it('la llave standard solo puede ejecutar ci-gate (sin shell)', async () => {
-    const r = await vm.sh('grep -c "command=\\"sudo -u apps /opt/hangar/current/bin/ci-gate --scope=" /home/deploy/.ssh/authorized_keys; sudo -l -U deploy');
+    const r = await vm.sh('grep -c "command=\\"sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=" /home/hangar-deploy/.ssh/authorized_keys; sudo -l -U hangar-deploy');
     expect(r.out).toMatch(/^2$/m);
     // sudo -l escapa el = de los argumentos: --scope\=standard.
     expect(r.out).toMatch(/\/opt\/hangar\/current\/bin\/ci-gate --scope\\?=standard/);

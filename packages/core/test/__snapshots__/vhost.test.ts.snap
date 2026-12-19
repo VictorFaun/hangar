@@ -21,8 +21,8 @@ server {
   ssl_certificate_key /etc/letsencrypt/live/x/privkey.pem;
   include /etc/hangar/snippets/tls.conf;
 
-  access_log /var/log/nginx/api-tienda-prod.access.log;
-  error_log /var/log/nginx/api-tienda-prod.error.log;
+  access_log /var/log/nginx/hangar-api-tienda-prod.access.log;
+  error_log /var/log/nginx/hangar-api-tienda-prod.error.log;
 
   client_max_body_size 20m;
   set $hangar_cors_origin "";
@@ -101,10 +101,10 @@ server {
   ssl_certificate_key /etc/letsencrypt/live/x/privkey.pem;
   include /etc/hangar/snippets/tls.conf;
 
-  root /srv/apps/web-tienda/prod/current;
+  root /srv/hangar/apps/web-tienda/prod/current;
   index index.html;
-  access_log /var/log/nginx/web-tienda-prod.access.log;
-  error_log /var/log/nginx/web-tienda-prod.error.log;
+  access_log /var/log/nginx/hangar-web-tienda-prod.access.log;
+  error_log /var/log/nginx/hangar-web-tienda-prod.error.log;
 
   client_max_body_size 10m;
   include /etc/hangar/snippets/security-headers.conf;

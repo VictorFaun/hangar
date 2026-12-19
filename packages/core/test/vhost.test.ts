@@ -42,7 +42,7 @@ describe('vhost: render', () => {
     expect(text).toContain('server_name tienda.cl www.tienda.cl;');
     expect(text).toContain('server_name www.tienda.cl;');
     expect(text).toContain('return 301 https://tienda.cl$request_uri;');
-    expect(text).toContain('root /srv/apps/web-tienda/prod/current;');
+    expect(text).toContain('root /srv/hangar/apps/web-tienda/prod/current;');
     expect(text).toContain('location = /assets/config.json {');
     expect(text).toContain('try_files $uri $uri/ /index.html;');
   });

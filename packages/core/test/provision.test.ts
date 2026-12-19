@@ -100,8 +100,8 @@ async function setup(apps: Record<string, string>): Promise<TestEnv> {
   const t = await testEnv();
   await t.put('etc/hangar/server.yml', SERVER);
   for (const [name, text] of Object.entries(apps)) await t.put(`etc/hangar/apps/${name}.yml`, text);
-  await t.put('home/apps/.nvm/versions/node/v24.11.0/bin/node', '');
-  await t.put('home/apps/.nvm/alias/default', '24\n');
+  await t.put('home/hangar-apps/.nvm/versions/node/v24.11.0/bin/node', '');
+  await t.put('home/hangar-apps/.nvm/alias/default', '24\n');
   await t.put('etc/nginx/sites-enabled/.keep', '');
   fakeMysql(t);
   fakeOpenssl(t);
@@ -135,7 +135,7 @@ describe('apply', () => {
     expect(await readFile(p.envMigrateFile(id), 'utf8')).toContain('DB_USER=tienda_qa_mig');
     const vhost = await readFile(p.vhostFile('api-tienda-qa'), 'utf8');
     expect(vhost).toContain('proxy_pass http://127.0.0.1:3001;');
-    expect(vhost).toContain('/etc/ssl/hangar/api-tienda-qa/fullchain.pem');
+    expect(vhost).toContain('/etc/ssl/hangar/hangar-api-tienda-qa/fullchain.pem');
     expect(await readLink(p.vhostLink('api-tienda-qa'))).toBe(p.vhostFile('api-tienda-qa'));
     expect(await readFile(p.ecosystemFile(id), 'utf8')).toContain('"name": "api-tienda-qa"');
     expect(await exists(p.nginxGlobalConf)).toBe(true);
@@ -230,12 +230,12 @@ describe('apply', () => {
     expect(mysql.dbs.has('tienda_qa')).toBe(false);
   });
 
-  it('no usa una carpeta /srv/apps/<app> de otra app', async () => {
+  it('no usa una carpeta /srv/hangar/apps/<app> de otra app', async () => {
     env = await setup({ 'api-tienda': API });
-    await env.put('etc/passwd', 'root:x:0:0::/root:/bin/bash\napps:x:4242:4242::/home/apps:/bin/bash\n');
+    await env.put('etc/passwd', 'root:x:0:0::/root:/bin/bash\nhangar-apps:x:4242:4242::/home/hangar-apps:/bin/bash\n');
     clearIdCache();
-    await env.put('srv/apps/api-tienda/index.js', 'otra app');
-    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/srv.apps.api-tienda ya existe y no es de hangar.*api-tienda-2/s);
+    await env.put('srv/hangar/apps/api-tienda/index.js', 'otra app');
+    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/srv.hangar.apps.api-tienda ya existe y no es de hangar.*api-tienda-2/s);
     expect(await exists(env.sys.paths.envDir({ app: 'api-tienda', env: 'qa' }))).toBe(false);
     clearIdCache();
   });
@@ -279,7 +279,7 @@ describe('entornos', () => {
     expect(env.runner.commands().some((c) => c.includes('DROP') || c.startsWith('mysql'))).toBe(true);
   });
 
-  it('remove borra la app completa sin dejar restos en /srv/apps', async () => {
+  it('remove borra la app completa sin dejar restos en /srv/hangar/apps', async () => {
     env = await setup({ 'web-tienda': WEB });
     await apply(env.sys, await loadConfig(env.sys.paths), { app: 'web-tienda' });
     const model = await loadConfig(env.sys.paths);
@@ -345,7 +345,7 @@ describe('project merge y split', () => {
     await apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda' });
     await apply(env.sys, await loadConfig(env.sys.paths), { app: 'web-tienda' });
     const p = env.sys.paths;
-    await env.put('srv/apps/api-tienda/qa/releases/20261213-183005-a1b2c3d/index.js', '');
+    await env.put('srv/hangar/apps/api-tienda/qa/releases/20261213-183005-a1b2c3d/index.js', '');
 
     const r = await projectMerge(env.sys, await loadConfig(p), ['api-tienda', 'web-tienda'], 'tienda');
     expect(r.moved).toContainEqual({ from: 'api-tienda@qa', to: 'tienda/api@qa' });
@@ -353,12 +353,12 @@ describe('project merge y split', () => {
     expect(await exists(p.appDir('api-tienda'))).toBe(false);
     expect(await exists(path.join(p.envDir({ app: 'tienda', env: 'qa', component: 'api' }), 'releases', '20261213-183005-a1b2c3d', 'index.js'))).toBe(true);
     const state = await readState(env.sys);
-    expect(state.units['tienda-api-qa']).toMatchObject({ port: 3002, cert_name: 'api-tienda-qa', cert_owned: true });
+    expect(state.units['tienda-api-qa']).toMatchObject({ port: 3002, cert_name: 'hangar-api-tienda-qa', cert_owned: true });
     expect(state.units['api-tienda-qa']).toBeUndefined();
     expect(await exists(p.vhostFile('api-tienda-qa'))).toBe(false);
     const vhost = await readFile(p.vhostFile('tienda-api-qa'), 'utf8');
     expect(vhost).toContain('server_name qa-api.tienda.cl;');
-    expect(vhost).toContain('/etc/ssl/hangar/api-tienda-qa/');
+    expect(vhost).toContain('/etc/ssl/hangar/hangar-api-tienda-qa/');
     expect((await readEnvFile(env.sys, { app: 'tienda', component: 'api', env: 'qa' }))!.generated.find((e) => e.key === 'DB_NAME')!.value).toBe('tienda_qa');
 
     const s = await projectSplit(env.sys, await loadConfig(p), 'tienda');

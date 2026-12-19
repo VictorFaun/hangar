@@ -116,7 +116,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     const ip = await vm.ip();
     const chunks: Buffer[] = [];
     for await (const c of create({ gzip: true, cwd: dir, portable: true }, API_FILES.filter((f) => existsSync(path.join(dir, f))))) chunks.push(Buffer.from(c));
-    const r = await execa('ssh', ['-i', keyFile(VM_NAME, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `deploy@${ip}`, request], {
+    const r = await execa('ssh', ['-i', keyFile(VM_NAME, 'standard'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', `hangar-deploy@${ip}`, request], {
       reject: false,
       input: Buffer.concat(chunks),
     });
@@ -160,16 +160,16 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
   }, 120_000);
 
   it('el usuario panel no lee el estado ni los secretos, y por sudo solo corre los comandos permitidos', async () => {
-    expect((await vm.sh('sudo -u panel cat /var/lib/hangar/state.json')).code).not.toBe(0);
-    expect((await vm.sh('sudo -u panel ls /etc/hangar/secrets')).code).not.toBe(0);
-    const ok = await vm.sh(`sudo -u panel sudo -n ${HANGAR} status --json`);
+    expect((await vm.sh('sudo -u hangar-panel cat /var/lib/hangar/state.json')).code).not.toBe(0);
+    expect((await vm.sh('sudo -u hangar-panel ls /etc/hangar/secrets')).code).not.toBe(0);
+    const ok = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} status --json`);
     expect(ok.code, ok.err).toBe(0);
     expect(ok.out).toContain('demo-api');
     for (const forbidden of ['self-update --json', 'module disable panel', 'vars set demo-api@qa X=1 --json', 'status']) {
-      const r = await vm.sh(`sudo -u panel sudo -n ${HANGAR} ${forbidden}`);
+      const r = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ${forbidden}`);
       expect(r.code, forbidden).not.toBe(0);
     }
-    expect((await vm.sh('sudo -u panel sudo -n /bin/bash -c id')).code).not.toBe(0);
+    expect((await vm.sh('sudo -u hangar-panel sudo -n /bin/bash -c id')).code).not.toBe(0);
   }, 120_000);
 
   it('hangar panel user add crea usuarios con 2FA', async () => {
@@ -236,7 +236,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect((await vm.sh('systemctl is-active hangar-panel')).out.trim()).not.toBe('active');
     expect((await vm.sh('test -e /etc/sudoers.d/hangar-panel')).code).not.toBe(0);
     expect((await vm.sh('test -s /var/lib/hangar/panel/panel.db')).code).toBe(0);
-    expect((await vm.sh('sudo -u panel sudo -n /opt/hangar/current/bin/hangar status --json')).code).not.toBe(0);
+    expect((await vm.sh('sudo -u hangar-panel sudo -n /opt/hangar/current/bin/hangar status --json')).code).not.toBe(0);
   }, 300_000);
 
   it('modo ip: dominio propio, solo desde las IP permitidas (D-098)', async () => {

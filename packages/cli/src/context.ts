@@ -1,4 +1,4 @@
-import { createPaths, createSys, type Change, type Logger, type Origin, type Paths, type Sys } from '@hangar/core';
+import { createPaths, createSys, PANEL_SYSTEM_USER, type Change, type Logger, type Origin, type Paths, type Sys } from '@hangar/core';
 import { createOutput, type Output } from './output';
 
 export interface GlobalOptions {
@@ -23,7 +23,7 @@ export function cliContext(opts: GlobalOptions): CliContext {
 }
 
 /** panel-api corre como el usuario "panel" y llama a hangar con sudo (plan 2.1). */
-export const fromPanel = (): boolean => process.env.SUDO_USER === 'panel';
+export const fromPanel = (): boolean => process.env.SUDO_USER === PANEL_SYSTEM_USER;
 
 /** Entrada estándar completa, sin el salto de línea final (secretos y registros que manda el panel). */
 export async function readStdin(): Promise<string> {
