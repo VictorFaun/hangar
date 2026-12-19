@@ -808,3 +808,14 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - Mantener los nombres y solo detectar choques (D-099): funciona, pero no cumple el pedido de que lo de hangar se reconozca a simple vista.
   - Homes de los usuarios bajo `/var/lib/hangar`: rompería la convención de Ubuntu, y nvm y PM2 esperan un `$HOME` normal.
 
+## D-102 – hangar new pide otro nombre de base en vez de elegirlo solo
+- Fecha: 2026-12-19
+- Hito: M9 (pedido del usuario)
+- Contexto: con D-099, `hangar new` cambiaba por su cuenta una base que ya existía por `<base>_2` y solo lo informaba. El usuario prefiere que avise y que el nombre lo elija él.
+- Decisión:
+  - `hangar new` se detiene si la base de un entorno ya existe en MySQL (o sus usuarios), si la usa otra app del registro o si la usa otro entorno de la misma app. El mensaje lista cada entorno con el motivo y una sugerencia libre: `--database prod=tienda_2`.
+  - El asistente lo pregunta en el momento, con la sugerencia como valor por defecto, hasta que el nombre esté libre.
+  - Nueva opción `--database <entorno>=<base>` para elegirla sin asistente. `--preview` y el panel muestran el mismo error.
+  - Al probarlo se corrigió `--env`, que con un solo valor no se leía como lista.
+- Alternativas descartadas: seguir eligiendo el nombre sin preguntar, como pedía D-099. Funciona, pero el usuario quiere decidir el nombre de sus bases.
+

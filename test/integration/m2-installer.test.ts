@@ -151,8 +151,13 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
     expect(r.out + r.err).toContain('MySQL ya estaba instalado');
   });
 
-  it('hangar new elige otra base y apply no toca la existente', async () => {
-    const n = await vm.hangar('new', 'api-tienda', '--type', 'api', '--repo', 'mi-org/api-tienda', '--env', 'prod=api.legacy.test', '--yes');
+  it('hangar new pide otro nombre si la base ya existe, y apply no toca la existente', async () => {
+    const args = ['new', 'api-tienda', '--type', 'api', '--repo', 'mi-org/api-tienda', '--env', 'prod=api.legacy.test'];
+    const taken = await vm.hangar(...args, '--yes');
+    expect(taken.code).not.toBe(0);
+    expect(taken.out + taken.err).toContain('--database prod=api_tienda_2');
+    expect((await vm.sh('test -e /etc/hangar/apps/api-tienda.yml && echo existe || echo no')).out.trim()).toBe('no');
+    const n = await vm.hangar(...args, '--database', 'prod=api_tienda_2', '--yes');
     expect(n.code, n.out + n.err).toBe(0);
     expect((await vm.sh('cat /etc/hangar/apps/api-tienda.yml')).out).toContain('database: api_tienda_2');
     const a = await vm.hangar('apply', 'api-tienda@prod', '--no-nginx', '--yes');

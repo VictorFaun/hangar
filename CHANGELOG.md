@@ -13,8 +13,8 @@ muestra las secciones entre la versión activa y la nueva.
   y nunca toca lo que no creó: sitios de Nginx, bases y usuarios de MySQL, la zona horaria, otros
   usuarios de SSH y puertos en uso. `--fresh` y `--adopt` se siguen aceptando.
   `apply` se detiene ante una base, un sitio o una carpeta que ya existían fuera de hangar.
-  `--takeover` los usa al pasar una app a hangar. `hangar new` elige otra base si el nombre ya
-  existe. SSH ya no limita qué cuentas entran y su configuración gana a la de cloud-init (D-099).
+  `--takeover` los usa al pasar una app a hangar. `hangar new` avisa si la base ya existe y pide
+  otro nombre (`--database <entorno>=<base>`, D-102). SSH ya no limita qué cuentas entran y su configuración gana a la de cloud-init (D-099).
 - Instalador probado en una VM con Ubuntu 24.04 mínimo: instala `libatomic1`, espera el candado de apt
   y `pm2-apps` queda activo desde la primera instalación sin reiniciar.
 - Los deploys desde GitHub y `sudo hangar` desde el home del administrador ya pueden correr

@@ -12,8 +12,8 @@ import { commitEtc } from './gitconfig';
 import { assertName, RE } from './naming';
 import { validateRegistryText, writeRegistry } from './registry';
 import { SCHEMA_VERSION } from './schema-version';
-import { foreignAppDir, freeDatabaseName, suggestAppName } from './ownership';
-import { readState } from './state';
+import { foreignAppDir, foreignDatabase, freeDatabaseName, suggestAppName } from './ownership';
+import { readState, type State } from './state';
 import type { Sys } from './sys';
 
 export interface NewEnvSpec {
@@ -50,8 +50,6 @@ export interface NewAppResult {
   file: string;
   text: string;
   changed: boolean;
-  /** Nombres cambiados para no chocar con lo que ya hay en el servidor. */
-  notes?: string[];
 }
 
 /** Base por defecto: el nombre de la app con _ y, fuera de prod, el entorno como sufijo. */
@@ -152,49 +150,63 @@ function renderProject(spec: NewAppSpec, routing: 'subdomains' | 'same-domain', 
 }
 
 /**
- * Nombres que no chocan con lo que ya hay en el servidor (D-099). La carpeta /srv/hangar/apps/<app> de
- * otra app detiene el comando con una sugerencia; la base por defecto que ya existe fuera de hangar
- * (o que usa otra app del registro) se cambia por una libre: `<base>_2`, `<base>_3`…
- * Una base escrita a mano (--database) se respeta: si choca, apply lo dirá.
+ * Por qué una base no sirve para una app nueva, o undefined si está libre (D-099): ya la usa otra
+ * app del registro u otro entorno de la misma app, o ya existe en MySQL (o sus usuarios) fuera de hangar.
  */
-export async function withFreeNames(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<{ spec: NewAppSpec; notes: string[] }> {
+export async function databaseConflict(sys: Sys, model: ConfigModel, state: State, database: string, taken: Map<string, string> = new Map()): Promise<string | undefined> {
+  const sibling = taken.get(database);
+  if (sibling) return `la usa también el entorno ${sibling}`;
+  for (const a of model.apps.values()) for (const u of a.units) if (u.database === database) return `la usa ${u.ref}`;
+  let foreign: Awaited<ReturnType<typeof foreignDatabase>>;
+  try {
+    foreign = await foreignDatabase(sys, state, database);
+  } catch {
+    return undefined;
+  }
+  if (foreign?.database) return 'ya existe en MySQL';
+  if (foreign && foreign.users.length > 0) return `ya existen en MySQL los usuarios ${foreign.users.join(', ')}`;
+  return undefined;
+}
+
+/**
+ * Revisa que los nombres de una app nueva no choquen con lo que ya hay en el servidor (D-099).
+ * La carpeta /srv/hangar/apps/<app> de otra app, o una base que ya existe, detienen el comando con
+ * un aviso para elegir otro nombre (hangar no lo cambia por su cuenta).
+ */
+export async function checkNewAppNames(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<void> {
   const state = await readState(sys);
   const dir = await foreignAppDir(sys, state, spec.name);
   if (dir) {
     throw new ForbiddenError(`${dir} ya existe y no es de hangar: para no tocar esa app, usa otro nombre (por ejemplo ${await suggestAppName(sys, model, state, spec.name)})`);
   }
-  if (spec.type === 'static') return { spec, notes: [] };
-  const notes: string[] = [];
-  const taken = new Set<string>();
-  const environments: NewAppSpec['environments'] = [];
+  if (spec.type === 'static') return;
+  const taken = new Map<string, string>();
+  const problems: string[] = [];
   for (const e of spec.environments) {
-    if (e.database !== undefined) {
-      taken.add(e.database);
-      environments.push(e);
-      continue;
+    const database = e.database ?? defaultDatabase(spec.name, e.name);
+    const why = await databaseConflict(sys, model, state, database, taken);
+    taken.set(database, e.name);
+    if (why) {
+      const suggestion = await freeDatabaseName(sys, model, state, database, new Set(taken.keys()));
+      problems.push(`  - ${e.name}: la base ${database} no se puede usar (${why}). Elige otro nombre, por ejemplo --database ${e.name}=${suggestion}`);
     }
-    const wanted = defaultDatabase(spec.name, e.name);
-    const free = await freeDatabaseName(sys, model, state, wanted, taken);
-    taken.add(free);
-    if (free !== wanted) notes.push(`La base ${wanted} ya existe en el servidor: ${e.name} usará ${free}.`);
-    environments.push({ ...e, database: free });
   }
-  return { spec: { ...spec, environments }, notes };
+  if (problems.length > 0) throw new InvalidInputError(`hay que elegir otro nombre de base de datos:\n${problems.join('\n')}`);
 }
 
 /** `hangar new`: escribe /etc/hangar/apps/<app>.yml. No pisa un registro existente. */
 export async function newApp(sys: Sys, model: ConfigModel, input: NewAppSpec): Promise<NewAppResult> {
   const file = sys.paths.appFile(input.name);
   if (model.apps.has(input.name) || (await exists(file))) throw new ForbiddenError(`ya existe el registro de "${input.name}": cámbialo con hangar edit ${input.name}`);
-  renderNewApp(input);
-  const { spec, notes } = await withFreeNames(sys, model, input);
-  for (const n of notes) sys.log.info(n);
+  const spec = input;
+  renderNewApp(spec);
+  await checkNewAppNames(sys, model, spec);
   const text = renderNewApp(spec);
   validateRegistryText(model, spec.name, text);
   return audited(sys, 'new', { app: spec.name, type: spec.type, repo: spec.repo, envs: spec.environments.map((e) => e.name) }, async () => {
     const changed = await writeRegistry(sys, model, spec.name, text);
     await commitEtc(sys, `hangar: nueva app ${spec.name}`);
-    return { app: spec.name, file, text, changed, ...(notes.length > 0 ? { notes } : {}) };
+    return { app: spec.name, file, text, changed };
   });
 }
 

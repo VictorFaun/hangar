@@ -6,7 +6,7 @@
 import type { ConfigModel } from './config/load';
 import type { ResolvedEnv } from './config/types';
 import { ForbiddenError } from './errors';
-import { renderNewApp, withFreeNames, type NewAppSpec } from './newapp';
+import { checkNewAppNames, renderNewApp, type NewAppSpec } from './newapp';
 import { checkDomains, dnsCheckEnabled, serverAddresses, type DnsCheck } from './dns';
 import { apply } from './provision/apply';
 import { modelWithRegistry } from './registry';
@@ -56,10 +56,9 @@ export async function previewRegistry(sys: Sys, model: ConfigModel, app: string,
 }
 
 /** `hangar new --preview`: el registro que se escribiría y lo que haría aplicarlo. */
-export async function previewNewApp(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<RegistryPreview & { text: string; notes?: string[] }> {
+export async function previewNewApp(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<RegistryPreview & { text: string }> {
   if (model.apps.has(spec.name)) throw new ForbiddenError(`ya existe el registro de "${spec.name}"`);
-  renderNewApp(spec);
-  const free = await withFreeNames(sys, model, spec);
-  const text = renderNewApp(free.spec);
-  return { ...(await previewRegistry(sys, model, spec.name, text)), text, ...(free.notes.length > 0 ? { notes: free.notes } : {}) };
+  const text = renderNewApp(spec);
+  await checkNewAppNames(sys, model, spec);
+  return { ...(await previewRegistry(sys, model, spec.name, text)), text };
 }

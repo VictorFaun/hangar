@@ -11,15 +11,19 @@ import {
   newApp,
   openEditor,
   previewNewApp,
-  withFreeNames,
+  databaseConflict,
+  freeDatabaseName,
+  readState,
   previewRegistry,
   parseRef,
   registryText,
   renderNewApp,
   saveRegistryEdit,
   withSys,
+  type ConfigModel,
   type NewAppSpec,
   type NewEnvSpec,
+  type Sys,
 } from '@hangar/core';
 import { cliSys, readStdin } from '../context';
 import { ask, confirm, isInteractive } from '../prompt';
@@ -32,6 +36,7 @@ interface NewOptions extends DryRun {
   webRepo?: string;
   routing?: string;
   env?: string[];
+  database?: string[];
   migrations?: string;
   migrationsCommand?: string;
   apply?: boolean;
@@ -69,6 +74,40 @@ export function parseEnvOption(text: string): NewEnvSpec {
   return { name: m[1]!, domain: m[2]!, ...(m[3] ? { apiDomain: m[3] } : {}), ...(m[4] ? { branch: m[4] } : {}) };
 }
 
+/** `--database <entorno>=<base>`: la base de un entorno, si no se quiere la de por defecto. */
+export function applyDatabaseOptions(environments: NewEnvSpec[], options: string[] = []): NewEnvSpec[] {
+  const chosen = new Map<string, string>();
+  for (const text of options) {
+    const m = /^([^=]+)=(.+)$/.exec(text);
+    if (!m) throw new InvalidInputError(`--database inválido: "${text}" (usa <entorno>=<base>, por ejemplo prod=tienda_web)`);
+    if (!environments.some((e) => e.name === m[1])) throw new InvalidInputError(`--database ${text}: no hay un entorno ${m[1]} en --env`);
+    chosen.set(m[1]!, m[2]!);
+  }
+  return environments.map((e) => (chosen.has(e.name) ? { ...e, database: chosen.get(e.name)! } : e));
+}
+
+/**
+ * Asistente: si la base de un entorno ya existe en el servidor (o la usa otra app), lo avisa y pide
+ * otro nombre hasta que haya uno libre (D-099). hangar no lo cambia por su cuenta.
+ */
+async function askFreeDatabases(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<NewAppSpec> {
+  if (spec.type === 'static') return spec;
+  const state = await readState(sys);
+  const taken = new Map<string, string>();
+  const environments: NewEnvSpec[] = [];
+  for (const e of spec.environments) {
+    let database = e.database ?? defaultDatabase(spec.name, e.name);
+    for (let why = await databaseConflict(sys, model, state, database, taken); why; why = await databaseConflict(sys, model, state, database, taken)) {
+      const suggestion = await freeDatabaseName(sys, model, state, database, new Set(taken.keys()));
+      console.error(`  ! La base ${database} no se puede usar (${why}): elige otro nombre para ${e.name}.`);
+      database = (await ask(`  Base de datos de ${e.name} [${suggestion}]: `)).trim() || suggestion;
+    }
+    taken.set(database, e.name);
+    environments.push(database === defaultDatabase(spec.name, e.name) && e.database === undefined ? e : { ...e, database });
+  }
+  return { ...spec, environments };
+}
+
 const TYPES = ['api', 'static', 'project'];
 const ROUTINGS = ['subdomains', 'same-domain'];
 
@@ -81,7 +120,7 @@ async function wizard(name: string, o: NewOptions): Promise<NewAppSpec> {
   const repo = o.repo ?? (await ask(project ? 'Repo de la API (<owner>/<repo>): ' : 'Repo de GitHub (<owner>/<repo>): '));
   const webRepo = project ? (o.webRepo ?? ((await ask(`Repo de la web [${repo}]: `)) || repo)) : undefined;
   const routing = project ? ((o.routing ?? ((await ask('La API en su propio dominio (subdomains) o bajo /api de la web (same-domain) [subdomains]: ')) || 'subdomains')) as NewAppSpec['routing']) : undefined;
-  const environments = (o.env ?? []).map(parseEnvOption);
+  const environments = applyDatabaseOptions((o.env ?? []).map(parseEnvOption), o.database);
   if (environments.length === 0) {
     const names = ((await ask('Entornos, separados por coma [prod,qa]: ')) || 'prod,qa').split(',').map((s) => s.trim()).filter(Boolean);
     for (const env of names) {
@@ -123,7 +162,7 @@ function specFromOptions(name: string, o: NewOptions): NewAppSpec {
     repo: o.repo!,
     ...(o.webRepo ? { webRepo: o.webRepo } : {}),
     ...(o.routing ? { routing: o.routing as NewAppSpec['routing'] } : {}),
-    environments: o.env!.map(parseEnvOption),
+    environments: applyDatabaseOptions(o.env!.map(parseEnvOption), o.database),
     ...(o.migrations ? { migrations: o.migrations as NewAppSpec['migrations'] } : {}),
     ...(o.migrationsCommand ? { migrationsCommand: o.migrationsCommand } : {}),
   };
@@ -139,6 +178,7 @@ export function registerRegistryCommands(program: Command): void {
     .option('--web-repo <owner/repo>', 'proyecto: repo de la web (por defecto el mismo de --repo)')
     .option('--routing <modo>', 'proyecto: subdomains (la API en su dominio, por defecto) o same-domain (bajo /api de la web)')
     .option('--env <entornos...>', 'entornos como entorno=dominio[:rama]; sin rama, deploy manual (por ejemplo prod=api.tienda.cl:main; en un proyecto prod=tienda.cl,api.tienda.cl:main)')
+    .option('--database <entornos...>', 'api o proyecto: base de un entorno como entorno=base, si no quieres la de por defecto o ya existe (por ejemplo prod=tienda_web)')
     .option('--migrations <modo>', 'api o proyecto: none, sql o command')
     .option('--migrations-command <comando>', 'con --migrations command, por ejemplo "npm run migrate"')
     .option('--apply', 'aplica la app después de crear el registro')
@@ -153,14 +193,12 @@ export function registerRegistryCommands(program: Command): void {
         const interactive = !g.json && isInteractive();
         if (g.preview) {
           const r = await previewNewApp(sys, await loadConfig(sys.paths), specFromOptions(name, g));
-          out.result(r, () => [...(r.notes ?? []), r.text, ...r.changes.map((c) => `  · ${c.action}: ${c.target}`), ...r.dns.filter((d) => !d.ok).map((d) => `  ! ${d.domain} no apunta a este servidor`)].join('\n'));
+          out.result(r, () => [r.text, ...r.changes.map((c) => `  · ${c.action}: ${c.target}`), ...r.dns.filter((d) => !d.ok).map((d) => `  ! ${d.domain} no apunta a este servidor`)].join('\n'));
           return 0;
         }
         const model0 = await loadConfig(sys.paths);
-        const free = await withFreeNames(sys, model0, interactive ? await wizard(name, g) : specFromOptions(name, g));
-        const spec = free.spec;
+        const spec = interactive ? await askFreeDatabases(sys, model0, await wizard(name, g)) : specFromOptions(name, g);
         const text = renderNewApp(spec);
-        for (const n of free.notes) out.info(n);
         if (interactive && !g.yes && !g.dryRun) {
           out.info(`\n${text}`);
           if (!(await confirm(`¿Crear ${sys.paths.appFile(name)}?`))) {
@@ -179,7 +217,7 @@ export function registerRegistryCommands(program: Command): void {
         out.result(r, () =>
           [
             g.dryRun ? `Se escribiría ${r.file}:\n\n${r.text}` : `Registro creado: ${r.file}`,
-            ...(spec.type !== 'static' ? [`Bases: ${spec.environments.map((e) => `${e.name}=${e.database ?? defaultDatabase(name, e.name)}`).join(', ')}`] : []),
+            ...(spec.type !== 'static' ? [`Bases: ${spec.environments.map((e: NewEnvSpec) => `${e.name}=${e.database ?? defaultDatabase(name, e.name)}`).join(', ')}`] : []),
             '',
             'Siguientes pasos:',
             `  1. Apunta el DNS de cada dominio a este servidor.`,

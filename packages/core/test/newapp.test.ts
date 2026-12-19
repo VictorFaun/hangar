@@ -78,7 +78,7 @@ describe('hangar new', () => {
     await expect(newApp(env.sys, model, API)).rejects.toThrow(/ya existe el registro/);
   });
 
-  it('elige otra base si la de por defecto ya existe fuera de hangar (D-099)', async () => {
+  it('si la base ya existe fuera de hangar, avisa que hay que elegir otro nombre (D-099)', async () => {
     env = await setup();
     // MySQL ya tiene api_tienda (de otra app) y api_tienda_qa_app como usuario ajeno.
     env.runner.on('mysql', (c) => {
@@ -87,14 +87,18 @@ describe('hangar new', () => {
       if (/'api_tienda_qa_app'/.test(sql)) return { stdout: 'api_tienda_qa_app@localhost\n' };
       return {};
     });
-    const r = await newApp(env.sys, await loadConfig(env.sys.paths), API);
-    expect(r.text).toContain('database: api_tienda_2');
-    expect(r.text).toContain('database: api_tienda_qa_2');
-    expect(r.text).toContain('database: api_tienda_demo\n');
-    expect(r.notes).toEqual([
-      'La base api_tienda ya existe en el servidor: prod usará api_tienda_2.',
-      'La base api_tienda_qa ya existe en el servidor: qa usará api_tienda_qa_2.',
-    ]);
+    const model = await loadConfig(env.sys.paths);
+    const err = await newApp(env.sys, model, API).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain('hay que elegir otro nombre de base de datos');
+    expect((err as Error).message).toContain('prod: la base api_tienda no se puede usar (ya existe en MySQL). Elige otro nombre, por ejemplo --database prod=api_tienda_2');
+    expect((err as Error).message).toContain('qa: la base api_tienda_qa no se puede usar (ya existen en MySQL los usuarios api_tienda_qa_app)');
+    expect(await exists(env.sys.paths.appFile('api-tienda'))).toBe(false);
+    // Con nombres elegidos a mano, se crea.
+    const spec: NewAppSpec = { ...API, environments: API.environments.map((e) => (e.name === 'prod' ? { ...e, database: 'tienda_api' } : e.name === 'qa' ? { ...e, database: 'tienda_api_qa' } : e)) };
+    const r = await newApp(env.sys, model, spec);
+    expect(r.text).toContain('database: tienda_api\n');
+    expect(r.text).toContain('database: tienda_api_qa\n');
   });
 
   it('rechaza un dominio que ya usa otra app y --dry-run no escribe', async () => {
