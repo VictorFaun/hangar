@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load';
 import type { ServerConfig } from '../src/config/types';
@@ -70,6 +71,23 @@ describe('acceso al panel (D-098)', () => {
 
     await env.put('etc/hangar/server.yml', SERVER_YML('panel:\n  access: vpn\n'));
     expect((await loadConfig(env.sys.paths)).issues.length).toBeGreaterThan(0);
+  });
+
+  it('con Let\'s Encrypt, el primer certificado del panel usa un vhost HTTP temporal que se quita al terminar', async () => {
+    env = await testEnv();
+    const yml = SERVER_YML('panel:\n  access: ip\n  domain: panel.example.com\n  allow_ips: [203.0.113.9]\ndns:\n  check: false\n').replace('mode: self-signed', 'mode: letsencrypt-staging');
+    await env.put('etc/hangar/server.yml', yml);
+    const file = env.sys.paths.vhostFile('_panel-acme');
+    let during: string | undefined;
+    env.runner.on('certbot', async () => {
+      during = await readFile(file, 'utf8').catch(() => undefined);
+      return { exitCode: 1, stderr: 'Some challenges have failed.' };
+    });
+    await expect(setModule(env.sys, 'panel', true)).rejects.toThrow(/certbot no pudo emitir/);
+    expect(during).toContain('server_name panel.example.com;');
+    expect(during).toContain('acme.conf;');
+    expect(await readFile(file, 'utf8').catch(() => undefined)).toBeUndefined();
+    expect(await readFile(env.sys.paths.vhostLink('_panel-acme'), 'utf8').catch(() => undefined)).toBeUndefined();
   });
 
   it('module enable panel en modo ip emite el certificado y le pasa todo al instalador', async () => {

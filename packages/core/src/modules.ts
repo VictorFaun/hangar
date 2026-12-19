@@ -7,8 +7,11 @@ import { parseDocument } from 'yaml';
 import { audited } from './audit';
 import { hasErrors, loadConfig } from './config/load';
 import { HangarError, InvalidInputError, NotFoundError } from './errors';
-import { listDir, readText, writeFile } from './fsx';
-import { certMode, ensureCertificate } from './certs';
+import { exists, listDir, readText, writeFile } from './fsx';
+import { certMode, certPaths, ensureCertificate } from './certs';
+import { checkDomains, dnsAdvice, dnsCheckEnabled } from './dns';
+import { applyNginxChanges } from './nginx/apply';
+import type { ServerConfig } from './config/types';
 import { commitEtc } from './gitconfig';
 import { PANEL_CERT_NAME } from './naming';
 import { panelAccess } from './panel/access';
@@ -69,11 +72,55 @@ async function panelEnv(sys: Sys): Promise<Record<string, string>> {
   const env: Record<string, string> = { PANEL_ACCESS: r.access.mode, PANEL_NETWORKS: r.access.networks.join(',') };
   if (r.access.mode === 'ip') {
     const domain = r.access.domain!;
-    const cert = await ensureCertificate(sys, { certName: PANEL_CERT_NAME, domains: [domain], email: model.server.server.email, mode: certMode(model.server) });
+    const mode = certMode(model.server);
+    const req = { certName: PANEL_CERT_NAME, domains: [domain], email: model.server.server.email, mode };
+    const cert = mode === 'self-signed' || sys.dryRun || (await exists(certPaths(sys, mode, PANEL_CERT_NAME).fullchain))
+      ? await ensureCertificate(sys, req)
+      : await withAcmeVhost(sys, model.server, domain, () => ensureCertificate(sys, req));
     if (cert.action === 'issued' || cert.action === 'self-signed') sys.log.info(`  certificado de ${domain} listo`);
     Object.assign(env, { PANEL_DOMAIN: domain, PANEL_CERT: cert.paths.fullchain, PANEL_KEY: cert.paths.privkey });
   }
   return env;
+}
+
+/** Vhost temporal solo para la validación de Let's Encrypt del dominio del panel. */
+const PANEL_ACME_VHOST = '_panel-acme';
+
+/**
+ * Emite el primer certificado del panel con un vhost HTTP temporal que responde la validación
+ * de Let's Encrypt, como en el paso 1 de las apps. Sin él, la validación depende del servidor por
+ * defecto de hangar, que no existe si el servidor ya tenía uno propio (D-099). Se quita al terminar.
+ */
+async function withAcmeVhost<T>(sys: Sys, server: ServerConfig, domain: string, issue: () => Promise<T>): Promise<T> {
+  if (dnsCheckEnabled(server)) {
+    const failed = (await checkDomains(sys, server, [domain])).filter((c) => !c.ok);
+    if (failed.length > 0) throw new HangarError(`panel: el dominio no apunta a este servidor; no se pide el certificado:\n${dnsAdvice(server, sys, failed)}`);
+  }
+  const file = sys.paths.vhostFile(PANEL_ACME_VHOST);
+  const link = sys.paths.vhostLink(PANEL_ACME_VHOST);
+  const content = [
+    "# Generado por hangar: temporal, para emitir el certificado del panel. Se quita al terminar.",
+    'server {',
+    '  listen 80;',
+    '  listen [::]:80;',
+    `  server_name ${domain};`,
+    `  include ${sys.paths.activeSnippetsDir}/acme.conf;`,
+    '  location / { return 404; }',
+    '}',
+    '',
+  ].join('\n');
+  await applyNginxChanges(sys, [
+    { kind: 'file', file, content },
+    { kind: 'link', link, target: file },
+  ]);
+  try {
+    return await issue();
+  } finally {
+    await applyNginxChanges(sys, [
+      { kind: 'link', link, target: null },
+      { kind: 'file', file, content: null },
+    ]);
+  }
 }
 
 async function runScript(sys: Sys, module: string, action: 'enable' | 'disable'): Promise<string> {
