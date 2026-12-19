@@ -25,7 +25,7 @@ tar -xzf hangar-$V.tar.gz
 sudo ./hangar-$V/installer/install.sh --config server.yml   # igual si el servidor ya tiene otras apps
 ```
 
-El instalador muestra una sola vez las llaves privadas de deploy para copiarlas a GitHub, y termina con `hangar doctor`. La guía completa está en [docs/uso.md](docs/uso.md).
+El instalador muestra una sola vez las llaves privadas de deploy para copiarlas a GitHub, y termina con `hangar doctor`. El paso a paso corto está en [docs/instalacion.md](docs/instalacion.md) y la guía completa en [docs/uso.md](docs/uso.md).
 
 ## Uso en 30 segundos
 
@@ -43,6 +43,7 @@ hangar rollback api-tienda@prod
 
 | Documento | Para qué |
 | --- | --- |
+| [docs/instalacion.md](docs/instalacion.md) | Manual corto: instalar en tu VPS y desplegar la primera app |
 | [docs/uso.md](docs/uso.md) | Guía de uso: instalar, agregar apps, desplegar, operar y actualizar |
 | [docs/plan.md](docs/plan.md) | Qué hace el sistema y por qué |
 | [docs/especificacion.md](docs/especificacion.md) | Detalles exactos: rutas, nombres, protocolos y formatos |
