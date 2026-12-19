@@ -128,7 +128,7 @@ export interface NewAppInput {
   webRepo?: string;
   routing?: 'subdomains' | 'same-domain';
   /** `domain`: el de la app o, en un proyecto, el de la web. `apiDomain`: solo proyectos con subdomains. */
-  environments: { name: string; domain: string; apiDomain?: string; branch?: string }[];
+  environments: { name: string; domain: string; apiDomain?: string; branch?: string; database?: string }[];
   migrations?: 'none' | 'sql' | 'command';
   migrationsCommand?: string;
 }
@@ -189,6 +189,13 @@ export function newAppArgs(i: NewAppInput): string[] {
     }
     if (e.branch !== undefined && !RE.branch.test(e.branch)) throw new InvalidInputError(`rama inválida: "${e.branch}"`);
     args.push('--env', `${e.name}=${e.domain}${e.apiDomain ? `,${e.apiDomain}` : ''}${e.branch ? `:${e.branch}` : ''}`);
+  }
+  // Base elegida a mano (D-102): si la de por defecto ya existe, el asistente pide otra.
+  for (const e of i.environments) {
+    if (e.database === undefined) continue;
+    if (i.type === 'static') throw new InvalidInputError('una web no tiene base de datos');
+    if (!RE.database.test(e.database)) throw new InvalidInputError(`base inválida para ${e.name}: "${e.database}" (minúsculas, números y _; empieza con letra)`);
+    args.push('--database', `${e.name}=${e.database}`);
   }
   if (i.type === 'api' || project) {
     const m = i.migrations ?? 'sql';

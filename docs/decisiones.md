@@ -819,3 +819,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - Al probarlo se corrigió `--env`, que con un solo valor no se leía como lista.
 - Alternativas descartadas: seguir eligiendo el nombre sin preguntar, como pedía D-099. Funciona, pero el usuario quiere decidir el nombre de sus bases.
 
+
+## D-103 – Base de datos en el asistente "Nueva app" del panel
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: con D-102, `hangar new` se detiene si la base por defecto ya existe, y el asistente del panel no tenía cómo elegir otra.
+- Decisión: el paso de entornos tiene una columna "Base de datos" (solo en API y proyectos), que muestra como ejemplo la base por defecto. Si se deja vacía, se usa esa base. El panel valida el nombre con la misma expresión que core y lo pasa como `--database <entorno>=<base>`. Si hay conflicto, la revisión vuelve al paso 1 y muestra el motivo y un nombre sugerido. El modo demo simula el conflicto con las bases de las apps de ejemplo.
+- Alternativas descartadas: que el panel elija solo otro nombre (el usuario pidió que se le avise, D-102); un diálogo aparte después del error (sería un paso más para lo mismo).

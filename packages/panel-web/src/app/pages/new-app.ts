@@ -11,6 +11,7 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const BRANCH = /^(?!-)[A-Za-z0-9._/-]{1,100}$/;
 const COMMAND = /^[A-Za-z0-9 ._:/=@+-]{1,200}$/;
+const DATABASE = /^[a-z][a-z0-9_]{0,63}$/;
 
 interface EnvRow {
   name: string;
@@ -18,9 +19,17 @@ interface EnvRow {
   /** Solo proyectos con la API en su propio dominio; vacío: api.<dominio de la web>. */
   api: string;
   branch: string;
+  /** Base de datos; vacío: la de por defecto (D-102: si ya existe, hangar pide otra). */
+  db: string;
 }
 
 /** Igual que defaultApiDomain de core: api.tienda.cl en prod y qa-api.tienda.cl para qa.tienda.cl. */
+/** Igual que defaultDatabase de core: el nombre con _ y, fuera de prod, el entorno como sufijo. */
+function defaultDatabaseFor(app: string, env: string): string {
+  const base = (app || 'app').replaceAll('-', '_');
+  return env === 'prod' || !env ? base : `${base}_${env.replaceAll('-', '_')}`;
+}
+
 function apiDomainFor(webDomain: string, env: string): string {
   if (!webDomain) return env === 'prod' || !env ? 'api.tienda.cl' : `${env}-api.tienda.cl`;
   const web = webDomain.replace(/^www\./, '');
@@ -130,15 +139,16 @@ function apiDomainFor(webDomain: string, env: string): string {
             <h2>Entornos y dominios</h2>
             <p class="muted">
               @if (project()) {
-                Cada entorno tiene el dominio de la web{{ apiOwnDomain() ? ' y el de la API' : '' }}, su base de datos y su rama. Sin rama, el entorno se despliega a mano.
+                Cada entorno tiene el dominio de la web{{ apiOwnDomain() ? ' y el de la API' : '' }}, su base de datos y su rama. Sin rama, el entorno se despliega a mano. Si la base ya existe en el servidor, hangar te pide otro nombre.
               } @else {
-                Cada entorno tiene su dominio{{ type() === 'api' ? ', su base de datos' : '' }} y su rama. Sin rama, el entorno se despliega a mano.
+                Cada entorno tiene su dominio{{ type() === 'api' ? ', su base de datos' : '' }} y su rama. Sin rama, el entorno se despliega a mano.{{ hasDb() ? ' Si la base ya existe en el servidor, hangar te pide otro nombre.' : '' }}
               }
             </p>
-            <div class="envs" [class.with-api]="apiOwnDomain()">
+            <div class="envs" [class.with-api]="apiOwnDomain()" [class.with-db]="hasDb()">
               <div class="env-head">
                 <span>Entorno</span><span>{{ project() ? 'Web' : 'Dominio' }}</span>
                 @if (apiOwnDomain()) {<span>API</span>}
+                @if (hasDb()) {<span>Base de datos</span>}
                 <span>Rama</span><span></span>
               </div>
               @for (e of envs(); track $index) {
@@ -147,6 +157,9 @@ function apiDomainFor(webDomain: string, env: string): string {
                   <input [value]="e.domain" (input)="setEnv($index, 'domain', $any($event.target).value)" [placeholder]="domainHint($index)" spellcheck="false" />
                   @if (apiOwnDomain()) {
                     <input [value]="e.api" (input)="setEnv($index, 'api', $any($event.target).value)" [placeholder]="apiFor(e.domain, e.name)" spellcheck="false" />
+                  }
+                  @if (hasDb()) {
+                    <input [value]="e.db" (input)="setEnv($index, 'db', $any($event.target).value)" [placeholder]="dbFor(e.name)" spellcheck="false" aria-label="Base de datos" />
                   }
                   <input [value]="e.branch" (input)="setEnv($index, 'branch', $any($event.target).value)" placeholder="deploy manual" spellcheck="false" />
                   <button type="button" class="ghost sm" (click)="removeEnv($index)" [disabled]="envs().length === 1" aria-label="Quitar entorno"><hangar-icon name="x" [size]="15" /></button>
@@ -257,6 +270,8 @@ function apiDomainFor(webDomain: string, env: string): string {
     .envs { display: grid; gap: 8px; }
     .env-head, .env-row { display: grid; grid-template-columns: 150px 1fr 190px 36px; gap: 10px; align-items: center; }
     .with-api .env-head, .with-api .env-row { grid-template-columns: 120px 1fr 1fr 150px 36px; }
+    .with-db .env-head, .with-db .env-row { grid-template-columns: 110px 1fr 170px 150px 36px; }
+    .with-api.with-db .env-head, .with-api.with-db .env-row { grid-template-columns: 96px 1fr 1fr 150px 120px 36px; }
     .env-head { font-size: 12.5px; font-weight: 650; color: var(--muted); }
     .add { justify-self: start; }
     .dns { display: grid; gap: 6px; }
@@ -289,14 +304,16 @@ export class NewAppPage {
   protected readonly routing = signal<'subdomains' | 'same-domain'>('subdomains');
   /** Proyecto con la API en su propio dominio: el entorno pide dos dominios. */
   protected readonly apiOwnDomain = computed(() => this.project() && this.routing() === 'subdomains');
+  /** API o proyecto: cada entorno tiene base de datos. */
+  protected readonly hasDb = computed(() => this.type() !== 'static');
   protected readonly name = signal('');
   protected readonly repo = signal('');
   protected readonly webRepo = signal('');
   protected readonly migrations = signal<'none' | 'sql' | 'command'>('sql');
   protected readonly command = signal('npm run migrate');
   protected readonly envs = signal<EnvRow[]>([
-    { name: 'prod', domain: '', api: '', branch: 'main' },
-    { name: 'qa', domain: '', api: '', branch: 'qa' },
+    { name: 'prod', domain: '', api: '', branch: 'main', db: '' },
+    { name: 'qa', domain: '', api: '', branch: 'qa', db: '' },
   ]);
   protected readonly preview = signal<(RegistryPreview & { text: string }) | null>(null);
   protected readonly applyNow = signal(true);
@@ -317,10 +334,12 @@ export class NewAppPage {
       ...(project ? { routing: this.routing() } : {}),
       environments: this.envs().map((e) => {
         const api = e.api.trim().toLowerCase();
+        const db = e.db.trim().toLowerCase();
         return {
           name: e.name.trim(),
           domain: e.domain.trim().toLowerCase(),
           ...(this.apiOwnDomain() && api ? { apiDomain: api } : {}),
+          ...(this.hasDb() && db ? { database: db } : {}),
           ...(e.branch.trim() ? { branch: e.branch.trim() } : {}),
         };
       }),
@@ -331,6 +350,10 @@ export class NewAppPage {
   protected domainHint(i: number): string {
     if (this.project()) return i === 0 ? 'tienda.cl' : 'qa.tienda.cl';
     return i === 0 ? 'api.tienda.cl' : 'qa-api.tienda.cl';
+  }
+
+  protected dbFor(env: string): string {
+    return defaultDatabaseFor(this.name().trim(), env.trim());
   }
 
   protected apiFor(web: string, env: string): string {
@@ -354,6 +377,7 @@ export class NewAppPage {
         if (e.apiDomain !== undefined && !HOST.test(e.apiDomain)) return `Revisa el dominio de la API de ${e.name}.`;
         if (this.apiOwnDomain() && (e.apiDomain ?? apiDomainFor(e.domain, e.name)) === e.domain) return `En ${e.name} la web y la API necesitan dominios distintos.`;
         if (e.branch && !BRANCH.test(e.branch)) return `Revisa la rama de ${e.name}.`;
+        if (e.database !== undefined && !DATABASE.test(e.database)) return `La base de ${e.name} solo puede tener minúsculas, números y _, y empezar con una letra.`;
       }
     }
     return '';
@@ -366,7 +390,7 @@ export class NewAppPage {
   addEnv(): void {
     const used = new Set(this.envs().map((e) => e.name));
     const name = ['qa', 'demo', 'dev', 'staging'].find((n) => !used.has(n)) ?? '';
-    this.envs.set([...this.envs(), { name, domain: '', api: '', branch: '' }]);
+    this.envs.set([...this.envs(), { name, domain: '', api: '', branch: '', db: '' }]);
   }
 
   removeEnv(i: number): void {

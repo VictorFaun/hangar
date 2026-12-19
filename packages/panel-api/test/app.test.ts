@@ -298,6 +298,12 @@ describe('panel-api', () => {
       await reauth(app, ana, 'ana');
       expect((await send(app, ana, 'POST', '/api/apps', spec)).statusCode).toBe(200);
       expect(runner.calls.at(-1)!.args).toEqual(['new', 'reservas', '--type', 'api', '--repo', 'mi-org/reservas', '--env', 'prod=api.reservas.cl:main', '--env', 'qa=qa-api.reservas.cl:qa', '--migrations', 'sql', '--apply', '--yes']);
+      // Base elegida a mano (D-102): se valida y llega como --database; una inválida se rechaza.
+      const withDb = { ...spec, name: 'reservas2', environments: [{ name: 'prod', domain: 'api.reservas2.cl', database: 'reservas_api' }] };
+      expect((await send(app, ana, 'POST', '/api/apps', { ...withDb, environments: [{ name: 'prod', domain: 'api.reservas2.cl', database: 'Mal;Nombre' }] })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/apps', withDb)).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toContain('prod=reservas_api');
+      expect(runner.calls.at(-1)!.args.slice(-6, -2)).toEqual(['--database', 'prod=reservas_api', '--migrations', 'sql']);
       const { text } = (await get(app, ana, '/api/registry/reservas')).json() as { text: string };
       advance(10);
       const same = text.replace('healthcheck: /health', 'healthcheck: /salud');

@@ -142,7 +142,7 @@ export interface NewAppInput {
   repo: string;
   webRepo?: string;
   routing?: 'subdomains' | 'same-domain';
-  environments: { name: string; domain: string; apiDomain?: string; branch?: string }[];
+  environments: { name: string; domain: string; apiDomain?: string; branch?: string; database?: string }[];
   migrations?: 'none' | 'sql' | 'command';
   migrationsCommand?: string;
 }

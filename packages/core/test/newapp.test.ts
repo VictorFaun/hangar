@@ -91,7 +91,7 @@ describe('hangar new', () => {
     const err = await newApp(env.sys, model, API).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('hay que elegir otro nombre de base de datos');
-    expect((err as Error).message).toContain('prod: la base api_tienda no se puede usar (ya existe en MySQL). Elige otro nombre, por ejemplo --database prod=api_tienda_2');
+    expect((err as Error).message).toContain('prod: la base api_tienda no se puede usar (ya existe en MySQL). Elige otro nombre, por ejemplo api_tienda_2 (--database prod=api_tienda_2)');
     expect((err as Error).message).toContain('qa: la base api_tienda_qa no se puede usar (ya existen en MySQL los usuarios api_tienda_qa_app)');
     expect(await exists(env.sys.paths.appFile('api-tienda'))).toBe(false);
     // Con nombres elegidos a mano, se crea.

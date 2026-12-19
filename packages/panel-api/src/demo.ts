@@ -3,7 +3,7 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { defaultApiDomain, renderNewApp } from '@hangar/core';
+import { defaultApiDomain, defaultDatabase, parseRef, renderNewApp } from '@hangar/core';
 import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo } from '@hangar/core';
 
 const DAY = 86_400_000;
@@ -491,10 +491,24 @@ export class DemoHangarRunner implements HangarRunner {
       case 'new': {
         const envs = many('--env').map((e) => {
           const m = /^([^=]+)=([^:,]+)(?:,([^:]+))?(?::(.+))?$/.exec(e)!;
-          return { name: m[1]!, domain: m[2]!, ...(m[3] ? { apiDomain: m[3] } : {}), ...(m[4] ? { branch: m[4] } : {}) };
+          const env: { name: string; domain: string; apiDomain?: string; branch?: string; database?: string } = { name: m[1]!, domain: m[2]!, ...(m[3] ? { apiDomain: m[3] } : {}), ...(m[4] ? { branch: m[4] } : {}) };
+          return env;
         });
+        for (const d of many('--database')) {
+          const [envName, database] = d.split('=') as [string, string];
+          const target = envs.find((e) => e.name === envName);
+          if (target) target.database = database;
+        }
         const type = opt('--type') as 'api' | 'static' | 'project';
         const routing = opt('--routing') as 'subdomains' | 'same-domain' | undefined;
+        if (type !== 'static') {
+          // Como en un servidor real (D-102): una base que ya existe pide otro nombre.
+          const existing = new Set(this.units.filter((u) => u.type === 'api').map((u) => { const r = parseRef(u.ref); return defaultDatabase(r.app, r.env!); }));
+          const taken = envs.map((e) => ({ e, db: e.database ?? defaultDatabase(a1!, e.name) })).filter((x) => existing.has(x.db));
+          if (taken.length > 0) {
+            throw new HangarCallError(`hay que elegir otro nombre de base de datos:\n${taken.map((x) => `  - ${x.e.name}: la base ${x.db} no se puede usar (ya existe en MySQL). Elige otro nombre, por ejemplo ${x.db}_2 (--database ${x.e.name}=${x.db}_2)`).join('\n')}`, 2);
+          }
+        }
         const webRepo = opt('--web-repo');
         const mc = opt('--migrations-command');
         const spec = {

@@ -188,7 +188,7 @@ export async function checkNewAppNames(sys: Sys, model: ConfigModel, spec: NewAp
     taken.set(database, e.name);
     if (why) {
       const suggestion = await freeDatabaseName(sys, model, state, database, new Set(taken.keys()));
-      problems.push(`  - ${e.name}: la base ${database} no se puede usar (${why}). Elige otro nombre, por ejemplo --database ${e.name}=${suggestion}`);
+      problems.push(`  - ${e.name}: la base ${database} no se puede usar (${why}). Elige otro nombre, por ejemplo ${suggestion} (--database ${e.name}=${suggestion})`);
     }
   }
   if (problems.length > 0) throw new InvalidInputError(`hay que elegir otro nombre de base de datos:\n${problems.join('\n')}`);

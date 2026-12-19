@@ -522,7 +522,7 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
       type: 'array',
       minItems: 1,
       maxItems: 10,
-      items: { type: 'object', required: ['name', 'domain'], additionalProperties: false, properties: { name: str(40), domain: str(253), apiDomain: str(253), branch: str(100) } },
+      items: { type: 'object', required: ['name', 'domain'], additionalProperties: false, properties: { name: str(40), domain: str(253), apiDomain: str(253), branch: str(100), database: str(64) } },
     },
     migrations: { type: 'string', enum: ['none', 'sql', 'command'] },
     migrationsCommand: str(200),
