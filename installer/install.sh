@@ -130,6 +130,11 @@ interactive_config() {
   name=$(ask "Nombre corto del servidor (por ejemplo hostinger1)")
   admin=$(ask "Usuario administrador" "admin")
   email=$(ask "Email para Let's Encrypt y alertas")
+  # Let's Encrypt lo exige: se vuelve a preguntar en vez de fallar más adelante.
+  while [[ ! $email =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; do
+    warn "el email es obligatorio (lo usa Let's Encrypt para los certificados)"
+    email=$(ask "Email para Let's Encrypt y alertas")
+  done
   tz=$(ask "Zona horaria" "America/Santiago")
   repo=$(ask "Repo de hangar en GitHub, para actualizaciones y CI (owner/nombre, vacío si no)")
   [[ -z $repo || $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repo inválido: $repo (usa owner/nombre)"
