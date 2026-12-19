@@ -83,7 +83,7 @@ hangar/
     pm2/                   ecosystem.config.eta
     systemd/ cron/ logrotate/ sudoers/ fail2ban/
   installer/
-    install.sh             punto de entrada: --fresh, --adopt, --upgrade, --config
+    install.sh             punto de entrada: sin modo (instala o revisa), --upgrade, --config
     lib/                   pasos base en Bash: users, ssh, firewall, nginx, mysql, node, pm2, rclone, age
     modules/               módulos opcionales: panel.sh (Etapa 2)
   migrations/              cambios de formato de configuración entre versiones de hangar
@@ -413,7 +413,7 @@ Se corre completa en el VPS de prueba con la versión publicada.
 1. Crear el tag (`git tag v1.0.0 && git push --tags`). `release.yml` corre las pruebas y publica el `.tar.gz`.
 2. Correr la checklist en el VPS de prueba con esa versión.
 3. En tu VPS de Hostinger: snapshot desde hPanel.
-4. Instalar con `install.sh --adopt` (o `--fresh` si es un VPS nuevo) y tu `server.yml`.
+4. Instalar con `install.sh` y tu `server.yml` (igual en un VPS nuevo o con apps).
 5. Migrar las apps una por una como indica la sección 1.8 del plan, completando para cada una el inventario que está en el plan.
 6. Para versiones siguientes: probar en el VPS de prueba y luego `hangar self-update <versión>` en el real.
 

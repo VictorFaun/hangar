@@ -78,6 +78,25 @@ describe('hangar new', () => {
     await expect(newApp(env.sys, model, API)).rejects.toThrow(/ya existe el registro/);
   });
 
+  it('elige otra base si la de por defecto ya existe fuera de hangar (D-099)', async () => {
+    env = await setup();
+    // MySQL ya tiene api_tienda (de otra app) y api_tienda_qa_app como usuario ajeno.
+    env.runner.on('mysql', (c) => {
+      const sql = String(c.opts.input ?? '');
+      if (/SCHEMA_NAME = 'api_tienda'/.test(sql)) return { stdout: 'api_tienda\n' };
+      if (/'api_tienda_qa_app'/.test(sql)) return { stdout: 'api_tienda_qa_app@localhost\n' };
+      return {};
+    });
+    const r = await newApp(env.sys, await loadConfig(env.sys.paths), API);
+    expect(r.text).toContain('database: api_tienda_2');
+    expect(r.text).toContain('database: api_tienda_qa_2');
+    expect(r.text).toContain('database: api_tienda_demo\n');
+    expect(r.notes).toEqual([
+      'La base api_tienda ya existe en el servidor: prod usará api_tienda_2.',
+      'La base api_tienda_qa ya existe en el servidor: qa usará api_tienda_qa_2.',
+    ]);
+  });
+
   it('rechaza un dominio que ya usa otra app y --dry-run no escribe', async () => {
     env = await setup();
     await newApp(env.sys, await loadConfig(env.sys.paths), API);

@@ -12,6 +12,8 @@ import { commitEtc } from './gitconfig';
 import { assertName, RE } from './naming';
 import { validateRegistryText, writeRegistry } from './registry';
 import { SCHEMA_VERSION } from './schema-version';
+import { foreignAppDir, freeDatabaseName, suggestAppName } from './ownership';
+import { readState } from './state';
 import type { Sys } from './sys';
 
 export interface NewEnvSpec {
@@ -48,6 +50,8 @@ export interface NewAppResult {
   file: string;
   text: string;
   changed: boolean;
+  /** Nombres cambiados para no chocar con lo que ya hay en el servidor. */
+  notes?: string[];
 }
 
 /** Base por defecto: el nombre de la app con _ y, fuera de prod, el entorno como sufijo. */
@@ -147,16 +151,50 @@ function renderProject(spec: NewAppSpec, routing: 'subdomains' | 'same-domain', 
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * Nombres que no chocan con lo que ya hay en el servidor (D-099). La carpeta /srv/apps/<app> de
+ * otra app detiene el comando con una sugerencia; la base por defecto que ya existe fuera de hangar
+ * (o que usa otra app del registro) se cambia por una libre: `<base>_2`, `<base>_3`…
+ * Una base escrita a mano (--database) se respeta: si choca, apply lo dirá.
+ */
+export async function withFreeNames(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<{ spec: NewAppSpec; notes: string[] }> {
+  const state = await readState(sys);
+  const dir = await foreignAppDir(sys, state, spec.name);
+  if (dir) {
+    throw new ForbiddenError(`${dir} ya existe y no es de hangar: para no tocar esa app, usa otro nombre (por ejemplo ${await suggestAppName(sys, model, state, spec.name)})`);
+  }
+  if (spec.type === 'static') return { spec, notes: [] };
+  const notes: string[] = [];
+  const taken = new Set<string>();
+  const environments: NewAppSpec['environments'] = [];
+  for (const e of spec.environments) {
+    if (e.database !== undefined) {
+      taken.add(e.database);
+      environments.push(e);
+      continue;
+    }
+    const wanted = defaultDatabase(spec.name, e.name);
+    const free = await freeDatabaseName(sys, model, state, wanted, taken);
+    taken.add(free);
+    if (free !== wanted) notes.push(`La base ${wanted} ya existe en el servidor: ${e.name} usará ${free}.`);
+    environments.push({ ...e, database: free });
+  }
+  return { spec: { ...spec, environments }, notes };
+}
+
 /** `hangar new`: escribe /etc/hangar/apps/<app>.yml. No pisa un registro existente. */
-export async function newApp(sys: Sys, model: ConfigModel, spec: NewAppSpec): Promise<NewAppResult> {
+export async function newApp(sys: Sys, model: ConfigModel, input: NewAppSpec): Promise<NewAppResult> {
+  const file = sys.paths.appFile(input.name);
+  if (model.apps.has(input.name) || (await exists(file))) throw new ForbiddenError(`ya existe el registro de "${input.name}": cámbialo con hangar edit ${input.name}`);
+  renderNewApp(input);
+  const { spec, notes } = await withFreeNames(sys, model, input);
+  for (const n of notes) sys.log.info(n);
   const text = renderNewApp(spec);
-  const file = sys.paths.appFile(spec.name);
-  if (model.apps.has(spec.name) || (await exists(file))) throw new ForbiddenError(`ya existe el registro de "${spec.name}": cámbialo con hangar edit ${spec.name}`);
   validateRegistryText(model, spec.name, text);
   return audited(sys, 'new', { app: spec.name, type: spec.type, repo: spec.repo, envs: spec.environments.map((e) => e.name) }, async () => {
     const changed = await writeRegistry(sys, model, spec.name, text);
     await commitEtc(sys, `hangar: nueva app ${spec.name}`);
-    return { app: spec.name, file, text, changed };
+    return { app: spec.name, file, text, changed, ...(notes.length > 0 ? { notes } : {}) };
   });
 }
 

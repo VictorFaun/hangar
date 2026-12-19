@@ -56,7 +56,7 @@ curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf hangar-$V.tar.gz
 nano server.yml          # ver abajo
-sudo ./hangar-$V/installer/install.sh --fresh --config server.yml
+sudo ./hangar-$V/installer/install.sh --config server.yml
 ```
 
 `server.yml` del servidor de prueba:
@@ -96,10 +96,10 @@ Después, los secretos del servidor (como root, con permisos 600, en `/etc/hanga
 
 Checklist de **Instalación**:
 
-- [ ] `install.sh --fresh` termina con `doctor` en verde.
+- [ ] `install.sh` termina con `doctor` en verde.
 - [ ] Una segunda ejecución del mismo comando no cambia nada.
 - [ ] Desde tu PC, `nmap -Pn <ip>` muestra solo 22, 80 y 443, y `nmap -Pn -p 3306 <ip>` muestra MySQL cerrado o filtrado.
-- [ ] `--adopt` sobre un servidor con una app antigua no la interrumpe: lo cubre la prueba de integración de M2 (`docs/pruebas-vps.md`, paso 2). Si quieres hacerlo también con la versión publicada, usa el segundo VPS antes del paso 6: instala a mano Nginx y una app Node con systemd, corre `install.sh --adopt` y comprueba que la app sigue respondiendo con el mismo PID.
+- [ ] `install.sh` sobre un servidor con otras apps no las interrumpe: lo cubre la prueba de integración de M2 (`docs/pruebas-vps.md`, paso 2). Si quieres hacerlo también con la versión publicada, usa el segundo VPS antes del paso 6: instala a mano Nginx, MySQL con una base y una app Node con systemd, corre `install.sh` y comprueba que la app sigue respondiendo con el mismo PID y la base intacta.
 
 ## 4. Registrar las apps y conectar los repos
 
@@ -161,7 +161,7 @@ scripts/setup-github-repo.sh mi-org/demo-api prueba \
 - [ ] `sudo hangar alert test` llega por el canal elegido.
 - [ ] `sudo hangar config push` sube la configuración a `mi-org/infra-prueba`, sin la carpeta `secrets/`.
 - [ ] **Recuperación completa** en el segundo VPS, solo con el repo infra y la copia externa:
-  1. Instala `v1.0.0-rc.1` con `--fresh` (puede ser con otro `server.yml` mínimo; se reemplaza).
+  1. Instala `v1.0.0-rc.1` con `install.sh` (puede ser con otro `server.yml` mínimo; se reemplaza).
   2. Copia `backup.age.key`, `rclone.conf` e `infra-push.key` a `/etc/hangar/secrets/`.
   3. `sudo hangar config restore git@github.com:mi-org/infra-prueba.git --yes`
   4. `sudo hangar backup restore --all --yes`
@@ -181,4 +181,4 @@ Con toda la checklist en verde:
 5. Marca las tareas de M9 en `docs/guia-construccion.md`.
 6. Borra los VPS de prueba.
 
-Para instalar en tu servidor real sigue "Publicar una versión e instalar en el VPS" en `docs/guia-construccion.md`: snapshot desde el panel del proveedor, `install.sh --adopt` y migrar las apps una por una.
+Para instalar en tu servidor real sigue "Publicar una versión e instalar en el VPS" en `docs/guia-construccion.md`: snapshot desde el panel del proveedor, `install.sh` y migrar las apps una por una (`apply --takeover`).

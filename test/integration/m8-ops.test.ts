@@ -181,9 +181,6 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M8: op
         'install -d -m 700 -o git -g git /home/git/.ssh /home/git/infra',
         'install -m 600 -o git -g git "$K.pub" /home/git/.ssh/authorized_keys',
         '[ -d /home/git/infra/infra-dev.git ] || sudo -u git git init -q --bare -b main /home/git/infra/infra-dev.git',
-        // Solo en la VM de prueba: el endurecimiento de SSH permite solo al admin y a deploy.
-        "sed -i '/^AllowUsers/{/ git$/!s/$/ git/}' /etc/ssh/sshd_config.d/99-hardening.conf",
-        'sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)',
       ].join('\n'),
     );
     expect(git.code, git.err).toBe(0);

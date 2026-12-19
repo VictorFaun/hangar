@@ -224,7 +224,9 @@ Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el
 - Administración como `root` por socket (`auth_socket`, el valor por defecto en Ubuntu). No se guarda contraseña de root.
 - Usuario de la app: `SELECT, INSERT, UPDATE, DELETE, EXECUTE, CREATE TEMPORARY TABLES, LOCK TABLES` sobre `<base>.*`, creado para `localhost` y `127.0.0.1`.
 - Usuario de migraciones: `ALL PRIVILEGES` sobre `<base>.*`, sin `GRANT OPTION`.
-- Si la base ya existe (apps migradas con `--adopt`), nunca se borra ni se altera: solo se crean los usuarios y permisos.
+- Si la base ya existe y no es de hangar (no figura en `state.json`), `apply` se detiene. Con `--takeover` (apps que se pasan a hangar) se usa: nunca se borra ni se altera, solo se crean los usuarios y permisos, y queda `db_adopted: true` (D-099).
+- Si los usuarios `<base>_app` o `<base>_mig` ya existen y la base no es de hangar, `apply` se detiene siempre (con o sin `--takeover`): cambiarles la contraseña cortaría a quien los usa.
+- `hangar new` elige una base libre: si la de por defecto ya existe fuera de hangar o la usa otra app del registro, prueba `<base>_2`, `<base>_3`…
 - `mysqldump --single-transaction --routines --triggers --set-gtid-purged=OFF`, comprimido con gzip.
 - Ejecutor SQL incluido (`tool: sql`): aplica `migrations/*.sql` en orden alfabético; registra nombre, checksum y fecha en `_hangar_migrations`. Si cambia el checksum de una migración ya aplicada, falla con un mensaje claro.
 

@@ -1,5 +1,6 @@
 /** /etc/nginx/conf.d/hangar.conf: server_tokens, map de WebSockets y zonas limit_req. */
-import { readText } from '../fsx';
+import path from 'node:path';
+import { listDir, readText } from '../fsx';
 import { limitReqZone } from '../naming';
 import type { ResolvedApp, ResolvedEnv } from '../config/types';
 import { render } from '../templates';
@@ -29,9 +30,15 @@ export function limitZones(apps: Iterable<ResolvedApp>): LimitZone[] {
   return zones.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Contenido de conf.d/hangar.conf. Omite server_tokens si nginx.conf ya lo fija (evita el duplicado). */
+/**
+ * Contenido de conf.d/hangar.conf. Omite server_tokens y limit_req_status si nginx.conf u otro
+ * archivo de conf.d ya los fija: dos en el mismo bloque http hacen fallar `nginx -t` (D-099).
+ */
 export async function renderGlobalConf(sys: Sys, zones: LimitZone[]): Promise<string> {
-  const nginxConf = (await readText(sys.paths.join('etc/nginx/nginx.conf'))) ?? '';
-  const serverTokens = !/^\s*server_tokens\s/m.test(nginxConf);
-  return render(sys, 'nginx/hangar-global.conf', { zones, serverTokens });
+  const texts = [(await readText(sys.paths.join('etc/nginx/nginx.conf'))) ?? ''];
+  for (const name of await listDir(sys.paths.nginxConfD)) {
+    if (name.endsWith('.conf') && name !== 'hangar.conf') texts.push((await readText(path.join(sys.paths.nginxConfD, name))) ?? '');
+  }
+  const has = (directive: string) => texts.some((t) => new RegExp(`^\\s*${directive}\\s`, 'm').test(t));
+  return render(sys, 'nginx/hangar-global.conf', { zones, serverTokens: !has('server_tokens'), limitReqStatus: !has('limit_req_status') });
 }

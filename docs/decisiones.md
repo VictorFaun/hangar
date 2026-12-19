@@ -743,3 +743,47 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - Escuchar en la IP pública sin dominio: no hay certificado público para una IP, y uno autofirmado acostumbra a aceptar advertencias.
   - Aceptar cualquier rango: `0.0.0.0/0` dejaría el panel abierto con solo el login de por medio.
   - Permitir Tailscale e IP a la vez: más combinaciones que probar y más superficie. Se puede agregar después como un tercer valor de `access` sin romper nada.
+
+## D-099 – El instalador y apply conviven con lo que ya hay en el servidor
+- Fecha: 2026-12-19
+- Hito: M9 (pedido del usuario)
+- Contexto: el usuario quiere instalar hangar en un servidor que ya tiene apps, sin elegir entre `--fresh` y `--adopt`. Pidió que hangar revise lo que hay, diga qué falta y nunca afecte lo ajeno (sitios de Nginx, bases de MySQL, apps con PM2 u otro programa), ni al instalar ni después. Si un nombre choca, hangar debe usar otro. Al revisar el código aparecieron varios puntos que sí tocaban lo ajeno:
+  - `apply` usaba sin avisar una base que ya existía con el nombre del registro y les cambiaba la contraseña a usuarios `<base>_app`/`<base>_mig` que ya existían;
+  - reemplazaba cualquier vhost que sirviera el dominio;
+  - tomaba una carpeta `/srv/apps/<app>` ajena;
+  - el instalador tomaba usuarios `apps`/`deploy` existentes (y mataba el PM2 de `apps`);
+  - en `--fresh` cambiaba la zona horaria del sistema, hacía `apt upgrade`, reiniciaba MySQL y quitaba el sitio `default` de Nginx aunque fuera del usuario;
+  - en los dos modos borraba usuarios de MySQL (anónimos y root remoto) y la base `test`;
+  - el endurecimiento de SSH dejaba fuera a toda cuenta que no estuviera en `AllowUsers`, a root y a quien entrara con contraseña. Además, el archivo `99-hardening.conf` perdía contra `50-cloud-init.conf`, que en muchos VPS deja la contraseña encendida.
+- Decisión:
+  - **Instalador sin modos.** `install.sh` hace siempre lo seguro. `--fresh` y `--adopt` se aceptan como alias. Con hangar ya instalado, revisa y agrega lo que falte, y conserva `server.yml`.
+    - No hace `apt upgrade` (de eso se encarga unattended-upgrades).
+    - No cambia la zona horaria del sistema: el cron de hangar convierte sus horas a la del sistema. Con horario de verano puede quedar corrido una hora hasta que se vuelvan a escribir los archivos del sistema.
+    - Un MySQL que ya estaba no se reconfigura, no se reinicia y no se le borran usuarios: solo se avisa. Uno que instala hangar se endurece como antes.
+    - El servidor por defecto de Nginx se instala solo si no hay otro `default_server`. El `default` de Ubuntu se reemplaza solo si su md5 coincide con el que registra dpkg.
+    - `conf.d/hangar.conf` omite `server_tokens` y `limit_req_status` si otro archivo ya los fija.
+    - UFW deja abiertos los puertos públicos en uso, salvo MySQL, que avisa.
+    - Si existen usuarios `apps` o `deploy` que no están en el grupo `hangar`, se detiene antes de cambiar nada. Lo mismo hace el módulo del panel con un usuario `panel` ajeno.
+  - **SSH.** El archivo pasa a `01-hangar.conf`, para ganarle a cloud-init, y se borra el `99-hardening.conf` anterior.
+    - Ya no usa `AllowUsers`.
+    - Root queda en `prohibit-password` si tiene llaves y en `no` si no las tiene.
+    - La contraseña se apaga solo si ninguna cuenta con shell entra solo con contraseña.
+    - Lo que no se aplica sale como aviso, para correr el instalador de nuevo cuando ya se pueda.
+  - **apply.** Una base que existe y no figura en `state.json`, un vhost ajeno que sirve el dominio o una carpeta `/srv/apps/<app>` ajena detienen `apply`.
+    - La carpeta cuenta como ajena si no está en `state.json` y su dueño no es `apps`. El mensaje sugiere otro nombre.
+    - `--takeover` permite usar la base, que queda `db_adopted` y nunca se borra, y reemplazar el vhost, que se guarda en `legacy/`. Es el camino de la migración de 1.8.
+    - Usuarios MySQL ajenos con los nombres de hangar detienen `apply` siempre.
+    - Para que un `apply` cortado no deje recursos propios como ajenos, la base y la unidad se anotan en `state.json` apenas se crean. `backup restore --all` también anota las bases que recrea.
+  - **hangar new** elige una base libre (`<base>_2`…) si la de por defecto ya existe o la usa otra app, y lo informa. La app no lo nota, porque lee `DB_NAME` del `.env`.
+- Alternativas descartadas:
+  - Renombrar solo la base dentro de `apply` (sin escribirlo en el registro): el registro dejaría de ser la fuente de verdad y la recuperación desde la copia crearía otra base.
+  - Renombrar automáticamente la app o los usuarios del sistema (`hangar-apps`…): el nombre de la app aparece en dominios, workflows y comandos, y `apps`/`deploy` están en los workflows de todos los repos. Detenerse con una sugerencia es más claro.
+  - Mantener `AllowUsers` agregando las cuentas existentes: dejaría fuera a las que se creen después para otras apps.
+  - Seguir usando la base existente sin `--takeover`: es como hangar terminaría usando y escribiendo la base de otra app que se llama igual.
+
+## D-100 – Un solo hangar por servidor
+- Fecha: 2026-12-19
+- Hito: M9 (pedido del usuario)
+- Contexto: el usuario preguntó qué pasa si instala un segundo hangar en el mismo VPS.
+- Decisión: un servidor tiene un solo hangar, que maneja todas las apps y entornos. Correr el instalador otra vez, con otra versión o con otro `server.yml`, no crea una segunda instancia ni rompe la primera: revisa la instalación, agrega lo que falte y conserva `/etc/hangar/server.yml`. Un `--config` distinto se ignora con un aviso. Para actualizar está `self-update`.
+- Alternativas descartadas: instancias separadas con prefijo, como `/etc/hangar-<n>`, `/srv/apps-<n>`, usuarios `apps-<n>` y `deploy-<n>`, su propio sudoers, su propio cron y su propio PM2. Habría que cambiar todas las rutas de la especificación, los workflows (el usuario `deploy` está en cada repo) y el panel. Además, dos hangar competirían por los puertos 80 y 443, por los certificados y por MySQL, y no aporta nada que un solo hangar con varios entornos no haga.

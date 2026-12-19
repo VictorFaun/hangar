@@ -5,10 +5,8 @@
 ensure_base_packages() {
   step "Paquetes del sistema"
   apt_env
-  if [[ $MODE == fresh ]]; then
-    apt_update_once
-    run apt-get -o DPkg::Lock::Timeout=600 upgrade -y -q
-  fi
+  # No se hace apt upgrade: actualizaría (y reiniciaría) programas que usan otras apps. Las
+  # actualizaciones de seguridad las instala unattended-upgrades.
   ensure_packages unattended-upgrades fail2ban ufw jq git curl ca-certificates xz-utils openssl acl rsync gzip
   ensure_command nginx nginx
   ensure_command certbot certbot
@@ -18,6 +16,8 @@ ensure_base_packages() {
     # Si ya hay MySQL o MariaDB instalado no se instala otro: apt reemplazaría el existente.
     if ! command -v mysqld >/dev/null 2>&1 && ! command -v mariadbd >/dev/null 2>&1; then
       ensure_packages mysql-server
+      # shellcheck disable=SC2034  # lo lee ensure_mysql (lib/mysql.sh)
+      MYSQL_NEW=1
     fi
   fi
   write_file /etc/apt/apt.conf.d/20auto-upgrades 644 root:root \
@@ -29,13 +29,15 @@ ensure_base_packages() {
   done
 }
 
-ensure_timezone() {
+# La zona horaria del sistema no se cambia: la usan las otras apps del servidor (D-099). Las horas
+# de hangar (backups, reset) se convierten a la zona del sistema en /etc/cron.d/hangar.
+check_timezone() {
   step "Zona horaria"
   local current
   current=$(timedatectl show -p Timezone --value 2>/dev/null || true)
-  if [[ $current != "$TIMEZONE" ]]; then
-    run timedatectl set-timezone "$TIMEZONE"
-    mark_changed
+  if [[ -n $current && $current != "$TIMEZONE" ]]; then
+    log "el sistema usa $current y hangar $TIMEZONE: el sistema no se cambia y las horas de hangar se convierten"
+  else
+    log "$TIMEZONE"
   fi
-  log "$TIMEZONE"
 }

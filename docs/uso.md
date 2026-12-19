@@ -61,12 +61,31 @@ curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/hangar-$V.tar.g
 curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing      # tiene que decir OK
 tar -xzf hangar-$V.tar.gz
-sudo ./hangar-$V/installer/install.sh --fresh --config server.yml
+sudo ./hangar-$V/installer/install.sh --dry-run --config server.yml   # primero: qué haría
+sudo ./hangar-$V/installer/install.sh --config server.yml
 ```
 
-- `--fresh`: servidor vacío. Aplica todo.
-- `--adopt`: servidor que ya tiene apps corriendo. No toca puertos, vhosts ni procesos existentes; las apps se pasan a Hangar después, una por una.
-- `--dry-run`: muestra qué haría sin cambiar nada.
+El mismo comando sirve en un servidor vacío y en uno que ya tiene otras apps: no hay que elegir un modo. `--dry-run` muestra qué haría sin cambiar nada. (`--fresh` y `--adopt`, de versiones anteriores, se aceptan y hacen lo mismo).
+
+#### Convivir con lo que ya hay en el servidor
+
+Hangar revisa qué hay instalado, instala solo lo que falta y crea solo lo suyo. No toca lo demás, ni al instalar ni después:
+
+| Si ya existe… | Hangar |
+| --- | --- |
+| Sitios de Nginx | No los cambia. Sus vhosts se llaman `hangar-*.conf`. Instala su servidor por defecto (el que cierra dominios desconocidos) solo si no tienes otro `default_server`; el de Ubuntu sin modificar sí lo reemplaza. |
+| MySQL o MariaDB, con otras bases | Lo usa tal como está: no lo reconfigura, no lo reinicia y no borra usuarios. Solo avisa si escucha en todas las interfaces o tiene usuarios anónimos o root remoto. |
+| Una base con el nombre que usaría una app | `hangar new` elige otro (`tienda_2`, `tienda_3`…). La app no lo nota: lee el nombre de `DB_NAME` en su `.env`. Si escribes a mano una base que ya existe, `apply` se detiene. |
+| Usuarios de MySQL con el nombre que usaría hangar (`<base>_app`, `<base>_mig`) | Nunca los toca: `apply` se detiene y pide otra base. |
+| Un sitio de Nginx que ya sirve el dominio de una app | `apply` se detiene. Si es la misma app y quieres pasarla a hangar: `--takeover` (ver "Migrar una app que ya corría en el servidor"). |
+| La carpeta `/srv/apps/<app>` de otra app | `apply` y `hangar new` se detienen y sugieren otro nombre. |
+| Apps con PM2 propio | No se mezclan: las apps de hangar corren en el PM2 del usuario `apps`, aparte del tuyo. |
+| Puertos en uso | Hangar asigna a sus APIs puertos libres del rango `ports.range` (por defecto 3001–3999). Para tus apps fuera de hangar usa puertos fuera de ese rango. |
+| Usuarios del sistema `apps`, `deploy` o `panel` que no son de hangar | El instalador (o el módulo del panel) se detiene antes de cambiar nada: tomarlos cortaría lo que corre con ellos. Renómbralos o bórralos si no se usan. |
+| La zona horaria del sistema | No se cambia: la usan tus otras apps. Las horas de hangar (backups, reset) se convierten a la zona del sistema. |
+| Firewall | Si UFW no estaba activo, lo activa dejando abiertos los puertos públicos que ya se usan (salvo MySQL, que avisa) más 22, 80 y 443. Una app nueva fuera de hangar que necesite un puerto público: `sudo ufw allow <puerto>/tcp`. |
+| SSH | Solo endurece lo que no deja a nadie fuera: no limita qué usuarios entran; si root tiene llaves, sigue entrando con llave (no con contraseña); el acceso con contraseña se apaga solo si ninguna otra cuenta depende de él. Lo que no se aplicó lo dice en un aviso. |
+| Hangar ya instalado | Volver a correr el instalador revisa la instalación y agrega lo que falte; conserva `/etc/hangar/server.yml` (un `--config` distinto se ignora con un aviso). Un servidor tiene un solo hangar, que maneja todas las apps y entornos. |
 
 El instalador es idempotente: si se corta o lo corres dos veces, no rompe nada. Al final muestra **una sola vez** las dos llaves privadas de deploy (`standard` y `protected`): cópialas a GitHub (ver "Conectar el repo") y no las guardes en otro lado. Si se pierden, `hangar ci rotate-keys` genera otras.
 
@@ -484,7 +503,7 @@ Para verlo sin servidor, con datos de ejemplo: `npm ci --prefix packages/panel-w
 
 Solo necesitas el repo `infra-<servidor>`, la copia externa y los secretos que guardaste aparte (`backup.age.key`, `rclone.conf` y la llave de infra).
 
-1. En el servidor nuevo: instala con `install.sh --fresh` (ver "Instalar").
+1. En el servidor nuevo: instala con `install.sh` (ver "Instalar").
 2. Copia tus secretos a `/etc/hangar/secrets/` (600). Reemplazan a los que generó la instalación nueva. Basta con la llave privada de infra (`infra-push.key`): hangar regenera `infra-push.key.pub` a partir de ella.
 3. Trae la configuración:
 
@@ -504,12 +523,14 @@ Solo necesitas el repo `infra-<servidor>`, la copia externa y los secretos que g
 
 ## Migrar una app que ya corría en el servidor
 
-Con un servidor instalado con `--adopt`, cada app se pasa a Hangar sin cortar el servicio:
+Cada app que ya corría en el servidor se pasa a Hangar sin cortar el servicio:
 
 1. Créale el registro con su dominio y su base actuales (`hangar new` y `hangar edit`).
-2. `hangar apply <app> --no-nginx`: crea todo menos el vhost, que sigue siendo el antiguo.
+2. `hangar apply <app> --no-nginx --takeover`: crea todo menos el vhost, que sigue siendo el antiguo. `--takeover` le dice a hangar que la base que ya existe es de esta app: la usa y nunca la borra (ni con `hangar rm`).
 3. Despliega desde GitHub y comprueba que el proceso nuevo responde.
-4. `hangar apply <app>`: reemplaza el vhost antiguo (queda una copia en `/var/lib/hangar/legacy`).
+4. `hangar apply <app> --takeover`: reemplaza el vhost antiguo (queda una copia en `/var/lib/hangar/legacy`).
+
+Sin `--takeover`, hangar se detiene ante una base o un sitio de Nginx que no creó. Así nunca toma por error lo de otra app.
 
 Los pasos completos y el inventario por app están en `docs/plan.md`, sección 1.8.
 

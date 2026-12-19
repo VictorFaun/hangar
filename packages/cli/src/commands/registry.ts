@@ -11,6 +11,7 @@ import {
   newApp,
   openEditor,
   previewNewApp,
+  withFreeNames,
   previewRegistry,
   parseRef,
   registryText,
@@ -137,7 +138,7 @@ export function registerRegistryCommands(program: Command): void {
     .option('--repo <owner/repo>', 'repo de GitHub que puede desplegar (en un proyecto, el de la API)')
     .option('--web-repo <owner/repo>', 'proyecto: repo de la web (por defecto el mismo de --repo)')
     .option('--routing <modo>', 'proyecto: subdomains (la API en su dominio, por defecto) o same-domain (bajo /api de la web)')
-    .option('--env <entorno=dominio[:rama]...>', 'entornos; sin rama, deploy manual (por ejemplo prod=api.tienda.cl:main; en un proyecto prod=tienda.cl,api.tienda.cl:main)')
+    .option('--env <entornos...>', 'entornos como entorno=dominio[:rama]; sin rama, deploy manual (por ejemplo prod=api.tienda.cl:main; en un proyecto prod=tienda.cl,api.tienda.cl:main)')
     .option('--migrations <modo>', 'api o proyecto: none, sql o command')
     .option('--migrations-command <comando>', 'con --migrations command, por ejemplo "npm run migrate"')
     .option('--apply', 'aplica la app después de crear el registro')
@@ -152,11 +153,14 @@ export function registerRegistryCommands(program: Command): void {
         const interactive = !g.json && isInteractive();
         if (g.preview) {
           const r = await previewNewApp(sys, await loadConfig(sys.paths), specFromOptions(name, g));
-          out.result(r, () => [r.text, ...r.changes.map((c) => `  · ${c.action}: ${c.target}`), ...r.dns.filter((d) => !d.ok).map((d) => `  ! ${d.domain} no apunta a este servidor`)].join('\n'));
+          out.result(r, () => [...(r.notes ?? []), r.text, ...r.changes.map((c) => `  · ${c.action}: ${c.target}`), ...r.dns.filter((d) => !d.ok).map((d) => `  ! ${d.domain} no apunta a este servidor`)].join('\n'));
           return 0;
         }
-        const spec = interactive ? await wizard(name, g) : specFromOptions(name, g);
+        const model0 = await loadConfig(sys.paths);
+        const free = await withFreeNames(sys, model0, interactive ? await wizard(name, g) : specFromOptions(name, g));
+        const spec = free.spec;
         const text = renderNewApp(spec);
+        for (const n of free.notes) out.info(n);
         if (interactive && !g.yes && !g.dryRun) {
           out.info(`\n${text}`);
           if (!(await confirm(`¿Crear ${sys.paths.appFile(name)}?`))) {

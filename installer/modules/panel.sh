@@ -69,6 +69,10 @@ tailscale_identity() {
 }
 
 ensure_panel_user() {
+  # Un usuario panel que ya existía y no es de hangar no recibe la regla de sudoers (D-099).
+  if id panel >/dev/null 2>&1 && [[ ! -d $DATA_DIR ]]; then
+    die "ya existe un usuario del sistema llamado panel y no es de hangar: no se le da acceso a hangar. Renómbralo o bórralo si no se usa, y vuelve a activar el módulo"
+  fi
   if ! id panel >/dev/null 2>&1; then
     run useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin panel
     mark_changed

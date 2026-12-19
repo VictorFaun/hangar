@@ -20,6 +20,7 @@ import { applyNginxChanges, type NginxChange } from '../nginx/apply';
 import { limitZones, renderGlobalConf, type LimitZone } from '../nginx/global';
 import { extraSnippetFile, renderVhost, type MountTarget } from '../nginx/vhost';
 import { ensureDatabase, setUserPassword } from '../mysql';
+import { databaseOwned, foreignAppDir, foreignDatabase, suggestAppName } from '../ownership';
 import { APPS_USER, pm2List, startOrReload, writeEcosystem } from '../pm2';
 import { allocatePort, readState, unitState, updateState, type State } from '../state';
 import { query, type Sys } from '../sys';
@@ -28,6 +29,12 @@ import { generatedBlock, idOf, migrateEnvContent, readEnvFile, readMigrateEnv, r
 export interface ApplyOptions {
   /** No toca vhosts ni certificados (útil al migrar una app que ya funciona). */
   noNginx?: boolean;
+  /**
+   * Usa lo que ya existía fuera de hangar (D-099): la base de MySQL del registro y los vhosts que
+   * sirven sus dominios. Sin esta opción, apply se detiene en vez de tocarlos. Es para pasar a
+   * hangar una app que ya corría en el servidor (plan 1.8).
+   */
+  takeover?: boolean;
   /** Vhosts anteriores que el nuevo reemplaza en la misma transacción (project merge): nuevo → anterior. */
   replaceVhosts?: Map<string, string>;
 }
@@ -148,7 +155,7 @@ interface DbResult {
  * Base, usuarios, .env y .env.migrate de una API. Conserva las contraseñas existentes;
  * si los usuarios ya existían pero el .env no tiene contraseña, se les fija una nueva.
  */
-async function ensureEnvFiles(sys: Sys, u: ResolvedEnv, port: number): Promise<{ db?: DbResult; changed: boolean }> {
+async function ensureEnvFiles(sys: Sys, u: ResolvedEnv, port: number, ctx: { state: State; takeover: boolean }): Promise<{ db?: DbResult; changed: boolean }> {
   const id = idOf(u);
   const current = await readEnvFile(sys, id);
   const migrate = await readMigrateEnv(sys, id);
@@ -163,7 +170,18 @@ async function ensureEnvFiles(sys: Sys, u: ResolvedEnv, port: number): Promise<{
     const newMig = migPassword === undefined;
     appPassword ??= randomPassword();
     migPassword ??= randomPassword();
+    await checkForeignDatabase(sys, u, ctx.state, ctx.takeover);
     const prov = await ensureDatabase(sys, u.database, appPassword, migPassword);
+    // Se anota de inmediato: si apply se corta más adelante, la base ya consta como de hangar.
+    if (!sys.dryRun && !databaseOwned(ctx.state, u.database)) {
+      const database = u.database;
+      await updateState(sys, (s) => {
+        const us = unitState(s, u.vhost);
+        us.ref = u.ref;
+        us.database = database;
+        us.db_adopted = prov.adopted;
+      });
+    }
     const created = new Set(prov.createdUsers.map((x) => x.split('@')[0]));
     // Usuarios que ya existían sin contraseña conocida: se alinean con el .env nuevo.
     if (newApp && !created.has(dbAppUser(u.database))) await setUserPassword(sys, dbAppUser(u.database), appPassword);
@@ -182,6 +200,29 @@ async function ensureEnvFiles(sys: Sys, u: ResolvedEnv, port: number): Promise<{
   if (current && serializeEnvFile(current) !== text) await backupEnvFile(sys, id, 'apply');
   changed = (await writeFile(sys, sys.paths.envFile(id), text, { mode: 0o600, owner: APPS_USER, group: APPS_USER, secret: true })) || changed;
   return { ...(db ? { db } : {}), changed };
+}
+
+/**
+ * Una base (o sus usuarios) que ya existe y no es de hangar no se usa sin `--takeover`. Los
+ * usuarios ajenos nunca se tocan: hangar les cambiaría la contraseña y cortaría a quien los usa.
+ */
+async function checkForeignDatabase(sys: Sys, u: ResolvedEnv, state: State, takeover: boolean): Promise<void> {
+  const foreign = await foreignDatabase(sys, state, u.database!);
+  if (!foreign) return;
+  if (foreign.users.length > 0) {
+    throw new HangarError(
+      `${u.ref}: en MySQL ya existen los usuarios ${foreign.users.join(', ')} y no son de hangar. ` +
+        `Para no cambiarles la contraseña, usa otra base en el registro (hangar edit ${u.app}).`,
+    );
+  }
+  if (!takeover) {
+    throw new HangarError(
+      `${u.ref}: la base ${u.database} ya existe en MySQL y no la creó hangar. ` +
+        `Si es de otra app, usa otro nombre en el registro (hangar edit ${u.app}). ` +
+        `Si es la base de esta misma app y quieres que hangar la use (sin borrarla nunca): hangar apply ${u.ref} --takeover`,
+    );
+  }
+  sys.log.info(`${u.ref}: la base ${u.database} ya existía; hangar la usa y nunca la borrará.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,7 +246,7 @@ export interface LegacySite {
   names: string[];
 }
 
-/** Vhosts que no son de hangar y sirven alguno de los dominios (apps migradas con --adopt). */
+/** Vhosts que no son de hangar y sirven alguno de los dominios (apps que se pasan a hangar con --takeover). */
 export async function findLegacySites(sys: Sys, domains: string[]): Promise<LegacySite[]> {
   const out: LegacySite[] = [];
   const want = new Set(domains.map((d) => d.toLowerCase()));
@@ -302,7 +343,7 @@ async function applyNginx(
   sys: Sys,
   model: ConfigModel,
   u: ResolvedEnv,
-  ctx: { ports: Map<string, number>; paused: boolean; reuseCert?: string; globalConf: string; state: State; replaces?: string },
+  ctx: { ports: Map<string, number>; paused: boolean; reuseCert?: string; globalConf: string; state: State; replaces?: string; takeover: boolean },
 ): Promise<NginxResult> {
   const mode = certMode(model.server);
   const domains = [u.domain!, ...u.aliases];
@@ -321,6 +362,13 @@ async function applyNginx(
   const extra = await extraChanges(sys, u);
 
   const legacySites = await findLegacySites(sys, domains);
+  if (legacySites.length > 0 && !ctx.takeover) {
+    throw new HangarError(
+      `${u.ref}: ${legacySites.map((s) => s.entry).join(', ')} (fuera de hangar) ya sirve ${domains.filter((d) => legacySites.some((s) => s.names.includes(d.toLowerCase()))).join(', ')}. ` +
+        'Hangar no toca sitios que no creó. Si es otra app, usa otro dominio. ' +
+        `Si es esta misma app y quieres que hangar la reemplace (guarda una copia en ${sys.paths.legacyDir}): hangar apply ${u.ref} --takeover`,
+    );
+  }
   let cert = await existingCertificate(sys, req, ctx.reuseCert);
   const legacy = legacySites.map((s) => s.entry);
 
@@ -394,16 +442,23 @@ async function applyUnit(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: St
   const port = ports.get(u.vhost);
   if (port !== undefined) report.port = port;
 
+  if (!sys.dryRun && !state.units[u.vhost]?.ref) {
+    // Se anota antes de crear carpetas: si apply se corta, la próxima vez la carpeta consta como de hangar.
+    await updateState(sys, (s) => {
+      unitState(s, u.vhost).ref = u.ref;
+    });
+  }
+
   report.changed = (await ensureUnitDirs(sys, u)) || report.changed;
 
   if (u.type === 'api') {
-    const env = await ensureEnvFiles(sys, u, port!);
+    const env = await ensureEnvFiles(sys, u, port!, { state, takeover: Boolean(opts.takeover) });
     report.changed = env.changed || report.changed;
     if (env.db && u.database) report.database = { name: u.database, created: env.db.created, adopted: env.db.adopted };
   }
 
   if (u.domain && !opts.noNginx) {
-    const n = await applyNginx(sys, model, u, { ports, paused, globalConf, state, ...(prev.cert_name ? { reuseCert: prev.cert_name } : {}), ...(opts.replaceVhosts?.get(u.vhost) ? { replaces: opts.replaceVhosts.get(u.vhost)! } : {}) });
+    const n = await applyNginx(sys, model, u, { ports, paused, globalConf, state, takeover: Boolean(opts.takeover), ...(prev.cert_name ? { reuseCert: prev.cert_name } : {}), ...(opts.replaceVhosts?.get(u.vhost) ? { replaces: opts.replaceVhosts.get(u.vhost)! } : {}) });
     report.cert = n.cert;
     report.legacy = n.legacy;
     report.changed = n.changed || report.changed;
@@ -436,6 +491,17 @@ async function applyUnit(sys: Sys, model: ConfigModel, u: ResolvedEnv, state: St
 
 /** Aplica unidades ya resueltas. Toma el candado de cada entorno. */
 export async function applyUnits(sys: Sys, model: ConfigModel, units: ResolvedEnv[], opts: ApplyOptions = {}): Promise<ApplyReport> {
+  // Antes de anotar nada en state.json (los puertos lo hacen): una carpeta de otra app no se toca.
+  const before = await readState(sys);
+  for (const app of new Set(units.map((u) => u.app))) {
+    const foreignDir = await foreignAppDir(sys, before, app);
+    if (foreignDir) {
+      throw new HangarError(
+        `${app}: ${foreignDir} ya existe y no es de hangar. Para no tocar esa app, elige otro nombre ` +
+          `(por ejemplo ${await suggestAppName(sys, model, before, app)}) y crea el registro con ese nombre.`,
+      );
+    }
+  }
   const ports = await assignPorts(sys, model, units);
   const globalConf = await renderGlobalConf(sys, await globalZones(sys, model));
   const reports: UnitReport[] = [];
@@ -450,7 +516,7 @@ export async function applyUnits(sys: Sys, model: ConfigModel, units: ResolvedEn
 /** `hangar apply <ref> [--no-nginx]`. */
 export async function apply(sys: Sys, model: ConfigModel, ref: Ref, opts: ApplyOptions = {}): Promise<ApplyReport> {
   const units = selectUnits(model, ref);
-  return audited(sys, 'apply', { ref: formatRef(ref), no_nginx: opts.noNginx }, async () => {
+  return audited(sys, 'apply', { ref: formatRef(ref), no_nginx: opts.noNginx, ...(opts.takeover ? { takeover: true } : {}) }, async () => {
     const report = await applyUnits(sys, model, units, opts);
     if (report.changed) await commitEtc(sys, `apply ${formatRef(ref)}`);
     return report;

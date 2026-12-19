@@ -103,16 +103,19 @@ export function registerAppCommands(program: Command): void {
     .argument('[ref]', '<app>[@entorno] o <proyecto>[/<componente>][@entorno] (sin entorno: todos)')
     .option('--all', 'todas las apps del registro (al recuperar un servidor)')
     .option('--no-nginx', 'no toca vhosts ni certificados (útil al migrar)')
+    .option('--takeover', 'usa la base y reemplaza el vhost que ya existían fuera de hangar (al pasar una app a hangar)')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
     .option('-y, --yes', 'no pide confirmación después de mostrar los cambios')
     .action(
-      action(async (refText: string | undefined, opts: DryRun & { nginx?: boolean; all?: boolean }, cmd: Command) => {
-        const g = cmd.optsWithGlobals<DryRun & { nginx?: boolean; all?: boolean }>();
+      action(async (refText: string | undefined, opts: DryRun & { nginx?: boolean; all?: boolean; takeover?: boolean }, cmd: Command) => {
+        const g = cmd.optsWithGlobals<DryRun & { nginx?: boolean; all?: boolean; takeover?: boolean }>();
         if (Boolean(refText) === Boolean(g.all)) throw new InvalidInputError('indica una app o --all');
         const noNginx = g.nginx === false;
+        const takeover = g.takeover === true;
+        if (takeover && !refText) throw new InvalidInputError('--takeover se usa con una app, no con --all');
         const ctx = cliSys(g);
         const model = await loadConfig(ctx.sys.paths);
-        return applyWithPreview(g, ctx, model, (sys, m) => (refText ? apply(sys, m, parseRef(refText), { noNginx }) : applyAll(sys, m, { noNginx })));
+        return applyWithPreview(g, ctx, model, (sys, m) => (refText ? apply(sys, m, parseRef(refText), { noNginx, takeover }) : applyAll(sys, m, { noNginx })));
       }),
     );
 

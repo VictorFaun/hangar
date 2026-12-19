@@ -9,8 +9,9 @@ source "$MODULES_DIR/../lib/common.sh"
 # shellcheck source=../lib/mysql.sh
 source "$MODULES_DIR/../lib/mysql.sh"
 
-MODE=upgrade
 MODULE_MYSQL=true
+# 1 si este script instala MySQL: solo entonces se reconfigura (D-099).
+MYSQL_NEW=0
 
 case ${1:-} in
   enable)
@@ -19,6 +20,7 @@ case ${1:-} in
       apt_env
       apt_update_once
       ensure_packages mysql-server
+      MYSQL_NEW=1
     fi
     ensure_mysql
     ;;

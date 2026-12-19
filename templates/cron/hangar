@@ -1,4 +1,5 @@
-# Generado por hangar: no editar a mano. Las horas usan la zona del servidor (<%= it.timezone %>).
+# Generado por hangar: no editar a mano. Las horas están en la zona del sistema (<%= it.systemTimezone %>),
+# convertidas desde la de hangar (<%= it.timezone %>).
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAILTO=""

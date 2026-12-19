@@ -14,7 +14,7 @@ import type { ResolvedEnv } from './config/types';
 import { ForbiddenError, HangarError } from './errors';
 import { ensureDir, exists, listDir, readText, writeFile } from './fsx';
 import { databaseExists, dumpDatabase, restoreDatabase, rootExec, rootQuery, sqlId } from './mysql';
-import { readState, type State } from './state';
+import { readState, unitState, updateState, type State } from './state';
 import { mutate, query, record, type Sys } from './sys';
 import { ageRecipient, backupEnvFile, idOf } from './vars';
 
@@ -299,6 +299,16 @@ export async function backupRestoreAll(sys: Sys, model: ConfigModel, opts: { yes
           await rootExec(sys, [`CREATE DATABASE IF NOT EXISTS ${sqlId(u.database)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`], `crear ${u.database}`);
           await restoreDatabase(sys, u.database, newest);
           report.databases.push({ ref: u.ref, from: newest });
+          // La base la recreó hangar: consta como suya para el apply --all que sigue (D-099).
+          if (!sys.dryRun) {
+            const database = u.database;
+            await updateState(sys, (s) => {
+              const us = unitState(s, u.vhost);
+              us.ref = u.ref;
+              us.database = database;
+              us.db_adopted = false;
+            });
+          }
         }
       }
       const envCopies = await dated(sys.paths.envBackupsDir(id), '.env.age');

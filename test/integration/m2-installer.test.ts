@@ -1,6 +1,6 @@
 /**
  * M2 – Instalador. Listo cuando: en una VM nueva, --fresh termina con doctor en verde;
- * correrlo una segunda vez no cambia nada; y --adopt sobre una VM con una app antigua la deja intacta.
+ * correrlo una segunda vez no cambia nada; y sobre una VM con otras apps (Nginx, MySQL) no las toca (D-099).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hasTarget, Vm } from './helpers';
@@ -43,11 +43,11 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
   it('MySQL escucha solo en 127.0.0.1 y SSH quedó endurecido', async () => {
     const r = await vm.sh('ss -Hltn | grep -E ":3306\\b"; sshd -T | grep -E "^(permitrootlogin|passwordauthentication|allowusers) "');
     expect(r.out).toMatch(/127\.0\.0\.1:3306/);
-    expect(r.out).toContain('permitrootlogin no');
+    // root con llaves sigue entrando solo con llave; sin llaves, no entra (D-099).
+    expect(r.out).toMatch(/^permitrootlogin (no|without-password|prohibit-password)$/m);
     expect(r.out).toContain('passwordauthentication no');
-    // sshd -T muestra cada usuario de AllowUsers en su propia línea.
-    expect(r.out).toMatch(/^allowusers ubuntu$/m);
-    expect(r.out).toMatch(/^allowusers deploy$/m);
+    // Sin AllowUsers: hangar no limita qué cuentas entran.
+    expect(r.out).not.toMatch(/^allowusers /m);
   });
 
   it('la llave standard solo puede ejecutar ci-gate (sin shell)', async () => {
@@ -84,16 +84,17 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
   });
 });
 
-describe.skipIf(!hasTarget)('M2: install.sh --adopt sobre una app antigua', () => {
+describe.skipIf(!hasTarget)('M2: install.sh sobre un servidor con otras apps (D-099)', () => {
   const vm = new Vm('hangar-adopt');
 
   beforeAll(async () => {
     await vm.fresh();
-    // App "antigua": Node en el puerto 4000 con su propio usuario, detrás de un vhost propio de Nginx.
+    // Servidor con cosas propias: una app Node con su usuario detrás de un vhost que es el
+    // default_server, y un MySQL con una base api_tienda (con datos) y su usuario.
     const setup = await vm.sh(`set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q >/dev/null
-apt-get install -y -q nginx nodejs >/dev/null
+apt-get install -y -q nginx nodejs mysql-server >/dev/null
 id legacy >/dev/null 2>&1 || adduser --disabled-password --gecos '' legacy >/dev/null
 cat > /home/legacy/server.js <<'JS'
 require('http').createServer((q, s) => s.end('legacy ok')).listen(4000, '127.0.0.1');
@@ -107,9 +108,17 @@ Restart=always
 WantedBy=multi-user.target
 UNIT
 cat > /etc/nginx/sites-available/legacy.conf <<'NGX'
-server { listen 80; server_name legacy.test; location / { proxy_pass http://127.0.0.1:4000; } }
+server { listen 80 default_server; server_name legacy.test; location / { proxy_pass http://127.0.0.1:4000; } }
 NGX
+rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/legacy.conf /etc/nginx/sites-enabled/legacy.conf
+mysql -uroot <<'SQL'
+CREATE DATABASE IF NOT EXISTS api_tienda;
+CREATE TABLE IF NOT EXISTS api_tienda.pedidos (id INT PRIMARY KEY);
+INSERT IGNORE INTO api_tienda.pedidos VALUES (1), (2);
+CREATE USER IF NOT EXISTS 'legacy_db'@'localhost' IDENTIFIED BY 'clave-de-prueba-legacy';
+GRANT ALL ON api_tienda.* TO 'legacy_db'@'localhost';
+SQL
 systemctl daemon-reload && systemctl enable --now legacy
 systemctl reload nginx
 sleep 1
@@ -121,16 +130,53 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
     await vm.destroy();
   });
 
-  it('no modifica el vhost, el proceso ni el puerto de la app antigua', async () => {
-    const before = await vm.sh('sha256sum /etc/nginx/sites-available/legacy.conf; systemctl show -p MainPID --value legacy; ls /etc/nginx/sites-enabled');
-    const r = await vm.install('--adopt');
+  const snapshot = 'sha256sum /etc/nginx/sites-available/legacy.conf; systemctl show -p MainPID --value legacy; timedatectl show -p Timezone --value; ls /etc/nginx/sites-enabled';
+
+  it('sin opciones: no modifica el vhost, el proceso, la zona horaria ni MySQL', async () => {
+    const before = await vm.sh(snapshot);
+    const r = await vm.install();
     expect(r.code, r.out + r.err).toBe(0);
-    const after = await vm.sh('sha256sum /etc/nginx/sites-available/legacy.conf; systemctl show -p MainPID --value legacy; ls /etc/nginx/sites-enabled');
-    // Mismo vhost, mismo PID; solo se agregan los archivos de hangar (default no se toca en --adopt)
-    expect(after.out.split('\n').slice(0, 2)).toEqual(before.out.split('\n').slice(0, 2));
+    const after = await vm.sh(snapshot);
+    expect(after.out.split('\n').slice(0, 3)).toEqual(before.out.split('\n').slice(0, 3));
     expect(after.out).toContain('legacy.conf');
-    expect(after.out).toContain('default');
-    const curl = await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/");
-    expect(curl.out).toBe('legacy ok');
+    // Ya hay un default_server propio: hangar no instala el suyo.
+    expect(after.out).not.toContain('hangar-default.conf');
+    expect((await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/")).out).toBe('legacy ok');
+    const db = await vm.sh(
+      "mysql -uroot -N -e \"SELECT COUNT(*) FROM api_tienda.pedidos; SELECT User FROM mysql.user WHERE User = 'legacy_db'\"; ls /etc/mysql/mysql.conf.d/",
+    );
+    expect(db.out).toMatch(/^2$/m);
+    expect(db.out).toMatch(/^legacy_db$/m);
+    expect(db.out).not.toContain('99-hangar.cnf');
+    expect(r.out + r.err).toContain('MySQL ya estaba instalado');
+  });
+
+  it('hangar new elige otra base y apply no toca la existente', async () => {
+    const n = await vm.hangar('new', 'api-tienda', '--type', 'api', '--repo', 'mi-org/api-tienda', '--env', 'prod=api.legacy.test', '--yes');
+    expect(n.code, n.out + n.err).toBe(0);
+    expect((await vm.sh('cat /etc/hangar/apps/api-tienda.yml')).out).toContain('database: api_tienda_2');
+    const a = await vm.hangar('apply', 'api-tienda@prod', '--no-nginx', '--yes');
+    expect(a.code, a.out + a.err).toBe(0);
+    const db = await vm.sh("mysql -uroot -N -e \"SHOW DATABASES LIKE 'api_tienda%'; SELECT COUNT(*) FROM api_tienda.pedidos\"");
+    expect(db.out).toMatch(/^api_tienda_2$/m);
+    expect(db.out).toMatch(/^2$/m);
+  });
+
+  it('apply no reemplaza un sitio ajeno con el mismo dominio sin --takeover', async () => {
+    const n = await vm.hangar('new', 'web-legacy', '--type', 'static', '--repo', 'mi-org/web-legacy', '--env', 'prod=legacy.test', '--yes');
+    expect(n.code, n.out + n.err).toBe(0);
+    const a = await vm.hangar('apply', 'web-legacy@prod', '--yes');
+    expect(a.code).not.toBe(0);
+    expect(a.out + a.err).toContain('--takeover');
+    expect((await vm.sh('ls /etc/nginx/sites-enabled')).out).toContain('legacy.conf');
+    expect((await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/")).out).toBe('legacy ok');
+  });
+
+  it('una segunda instalación sobre hangar ya instalado solo revisa', async () => {
+    const r = await vm.install();
+    expect(r.out, r.err).toContain('hangar ya está instalado');
+    expect(r.out).toContain('Sin cambios');
+    // El doctor final marca las apps de prueba que quedaron a medias (sin certificado); el resto, en verde.
+    expect(r.out).not.toMatch(/^✗ (?!api-tienda@prod|web-legacy@prod)/m);
   });
 });

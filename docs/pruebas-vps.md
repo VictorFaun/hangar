@@ -45,7 +45,7 @@ npm run vm -- exec uname -a
 
 Con Multipass, M2 guarda un snapshot "instalado" y cada prueba siguiente vuelve a él. En un VPS no hay snapshots, así que:
 
-- Una prueba que necesita **un servidor limpio** (`--fresh` y `--adopt` de M2, y el segundo servidor de M8) exige que el VPS no tenga Hangar instalado.
+- Una prueba que necesita **un servidor limpio** (las dos de M2 y el segundo servidor de M8) exige que el VPS no tenga Hangar instalado.
 - Las demás parten de un servidor **sin apps**. Si el VPS está limpio o solo tiene Hangar, la prueba instala o actualiza Hangar con el código actual y sigue.
 - Si el VPS tiene apps de una prueba anterior, la prueba se detiene con un mensaje como este:
 
@@ -62,7 +62,7 @@ Corre los archivos uno por uno, en este orden. **Antes de cada paso marcado con 
 | Paso | Comando | Qué comprueba |
 | --- | --- | --- |
 | ⟳ 1 | `npm run test:integration -- test/integration/m2-installer.test.ts -t "install.sh --fresh"` | Instalador desde cero, idempotencia, `--dry-run`, permisos, SSH y MySQL, ShellCheck. Guarda las llaves de deploy en `dev/keys/` |
-| ⟳ 2 | `npm run test:integration -- test/integration/m2-installer.test.ts -t "adopt"` | `--adopt` sobre un servidor con una app antigua no la toca |
+| ⟳ 2 | `npm run test:integration -- test/integration/m2-installer.test.ts -t "otras apps"` | El instalador sobre un servidor con Nginx, MySQL y una app propios no los toca; `hangar new` elige otra base y `apply` no reemplaza un sitio ajeno sin `--takeover` |
 | ⟳ 3 | `npm run test:integration -- test/integration/m3-provision.test.ts` | `apply`, entornos, variables, pausa y borrado sin restos |
 | ⟳ 4 | `npm run test:integration -- test/integration/m4-deploy.test.ts` | Deploy por `ci-gate`, rollback automático, deploys simultáneos, llaves, `promote` |
 | ⟳ 5 | `npm run test:integration -- test/integration/m5-data.test.ts` | Migraciones con snapshot, migración fallida, clon anonimizado, reset de demo |
@@ -101,4 +101,4 @@ Lo demás se prueba a mano, con el módulo del panel activo y Tailscale instalad
 
 - Las pruebas no verifican la llave de host del VPS (`StrictHostKeyChecking=no`), porque cambia en cada reinstalación. Por eso el servidor tiene que ser de prueba y desechable: nunca apuntes `HANGAR_TEST_HOST` a un servidor real.
 - El remoto de backups de M8 es una carpeta del mismo VPS, cifrada con una clave aleatoria que no queda en ningún archivo del repo.
-- M8 agrega un usuario `git` al VPS (hace de repo `infra-<servidor>`) y lo permite en `AllowUsers`. Es solo para la prueba.
+- M8 agrega un usuario `git` al VPS (hace de repo `infra-<servidor>`). Es solo para la prueba.

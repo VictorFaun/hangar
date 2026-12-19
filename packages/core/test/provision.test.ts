@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile as fsWrite } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load';
-import { exists, isDir, readLink } from '../src/fsx';
+import { clearIdCache, exists, isDir, readLink } from '../src/fsx';
 import { apply, serverNames } from '../src/provision/apply';
 import { envAdd, envRemove, inferDatabase, inferDomain, pause, removeApp, resume } from '../src/provision/lifecycle';
 import { projectMerge, projectSplit } from '../src/provision/project';
@@ -192,7 +192,10 @@ describe('apply', () => {
   it('reemplaza un vhost antiguo que sirve el dominio y guarda una copia en legacy/', async () => {
     env = await setup({ 'api-tienda': API });
     const legacy = await env.put('etc/nginx/sites-enabled/tienda-api', 'server {\n  listen 80;\n  server_name qa-api.tienda.cl;\n}\n');
-    await apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' });
+    // Sin --takeover hangar no toca el sitio ajeno (D-099).
+    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/fuera de hangar.*--takeover/s);
+    expect(await exists(legacy)).toBe(true);
+    await apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' }, { takeover: true });
     expect(await exists(legacy)).toBe(false);
     expect(await readFile(path.join(env.sys.paths.legacyDir, 'tienda-api'), 'utf8')).toContain('qa-api.tienda.cl');
   });
@@ -200,8 +203,41 @@ describe('apply', () => {
   it('se detiene si el vhost antiguo sirve también otros dominios', async () => {
     env = await setup({ 'api-tienda': API });
     const legacy = await env.put('etc/nginx/sites-enabled/todo', 'server { server_name qa-api.tienda.cl otro.cl; }\n');
-    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/otro\.cl/);
+    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' }, { takeover: true })).rejects.toThrow(/otro\.cl/);
     expect(await exists(legacy)).toBe(true);
+  });
+
+  it('no usa una base que ya existe fuera de hangar sin --takeover, y con --takeover nunca la borra', async () => {
+    env = await setup({ 'api-tienda': API });
+    const mysql = fakeMysql(env);
+    mysql.dbs.add('tienda_qa');
+    const model = await loadConfig(env.sys.paths);
+    await expect(apply(env.sys, model, { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/la base tienda_qa ya existe.*--takeover/s);
+    expect(mysql.users.size).toBe(0);
+    const r = await apply(env.sys, model, { app: 'api-tienda', env: 'qa' }, { takeover: true });
+    expect(r.units[0]!.database).toEqual({ name: 'tienda_qa', created: false, adopted: true });
+    expect((await readState(env.sys)).units['api-tienda-qa']).toMatchObject({ database: 'tienda_qa', db_adopted: true });
+    // Ya es de hangar: el siguiente apply no pide --takeover.
+    await apply(env.sys, model, { app: 'api-tienda', env: 'qa' });
+  });
+
+  it('nunca toca usuarios de MySQL ajenos con el nombre que usaría hangar', async () => {
+    env = await setup({ 'api-tienda': API });
+    const mysql = fakeMysql(env);
+    mysql.users.add('tienda_qa_app@localhost');
+    const model = await loadConfig(env.sys.paths);
+    await expect(apply(env.sys, model, { app: 'api-tienda', env: 'qa' }, { takeover: true })).rejects.toThrow(/tienda_qa_app y no son de hangar/);
+    expect(mysql.dbs.has('tienda_qa')).toBe(false);
+  });
+
+  it('no usa una carpeta /srv/apps/<app> de otra app', async () => {
+    env = await setup({ 'api-tienda': API });
+    await env.put('etc/passwd', 'root:x:0:0::/root:/bin/bash\napps:x:4242:4242::/home/apps:/bin/bash\n');
+    clearIdCache();
+    await env.put('srv/apps/api-tienda/index.js', 'otra app');
+    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'api-tienda', env: 'qa' })).rejects.toThrow(/srv.apps.api-tienda ya existe y no es de hangar.*api-tienda-2/s);
+    expect(await exists(env.sys.paths.envDir({ app: 'api-tienda', env: 'qa' }))).toBe(false);
+    clearIdCache();
   });
 
   it('serverNames lee server_name sin comentarios', () => {

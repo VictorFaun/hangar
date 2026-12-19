@@ -75,7 +75,7 @@ Orden de trabajo:
 
 1. Construir y probar `hangar` en tu PC, siguiendo los hitos de la guía de construcción. Las secciones 1.1 a 1.11 describen qué hace cada pieza.
 2. Pasar la checklist completa en un VPS de prueba con la versión publicada.
-3. Instalar en tu VPS con `install.sh --adopt` (1.9), que aplica el hardening (1.1) sin tocar las apps.
+3. Instalar en tu VPS con `install.sh` (1.9), que aplica el hardening (1.1) sin tocar las apps.
 4. Configurar backups externos y alertas (1.7).
 5. Piloto: migrar una API y una web (1.8).
 6. Migrar el resto de las apps, una por una (1.8).
@@ -104,7 +104,7 @@ Estos pasos no se hacen a mano: los ejecuta `install.sh` (ver 1.9). Se detallan 
    apt update && apt upgrade -y
    apt install -y unattended-upgrades fail2ban ufw jq git
    dpkg-reconfigure -plow unattended-upgrades
-   timedatectl set-timezone America/Santiago   # el valor de server.timezone
+   # La zona horaria del sistema no se cambia (D-099): las horas de server.timezone se convierten en el cron.
    ```
 3. Crear `admin` con tu llave pública y comprobar que puedes entrar con él y usar `sudo` **antes** de cerrar la sesión de root.
 4. Crear `apps` y `deploy` sin contraseña:
@@ -113,15 +113,16 @@ Estos pasos no se hacen a mano: los ejecuta `install.sh` (ver 1.9). Se detallan 
    adduser --disabled-password --gecos '' apps
    adduser --disabled-password --gecos '' deploy
    ```
-5. Endurecer SSH en `/etc/ssh/sshd_config.d/99-hardening.conf`:
+5. Endurecer SSH en `/etc/ssh/sshd_config.d/01-hangar.conf` (antes de `50-cloud-init.conf`, para que sus valores ganen):
 
    ```
-   PermitRootLogin no
-   PasswordAuthentication no
+   PermitRootLogin no            # prohibit-password si root tiene llaves (D-099)
+   PasswordAuthentication no     # solo si ninguna otra cuenta entra con contraseña
    KbdInteractiveAuthentication no
-   AllowUsers admin deploy      # admin = server.admin_user
    MaxAuthTries 3
    ```
+
+   Sin `AllowUsers`: hangar no limita qué cuentas entran, para no cortar a las que ya existen ni a las que se creen después (D-099).
 
    Probar con `sshd -t`, recargar y abrir una segunda sesión para confirmar el acceso antes de cerrar la primera.
 6. Firewall con UFW y el mismo criterio en el firewall de hPanel:
@@ -875,11 +876,11 @@ Primero se migran una API con base de datos y una web, elegidas entre las de men
 **Migrar una app**
 
 1. Crear su YAML con el mismo dominio. Si es API, puede conservar su puerto actual.
-2. `hangar apply <app> --no-nginx`: prepara carpetas, `.env` y PM2 sin tocar el vhost que funciona hoy.
+2. `hangar apply <app> --no-nginx --takeover`: prepara carpetas, `.env` y PM2 sin tocar el vhost que funciona hoy. `--takeover` indica que la base existente es de esta app (sin él, hangar no usa una base que no creó).
 3. Copiar las variables del `.env` actual al nuevo con `hangar vars edit <app>@prod`. La base de datos actual se conserva: se crea un usuario exclusivo para ella y se cambia en el `.env`.
 4. Agregar el workflow al repo y hacer push. La release queda lista en `/srv/apps`.
 5. Si es API, probar la nueva instancia directamente: `curl http://127.0.0.1:<puerto>/health`.
-6. Cambio: `hangar apply <app>` reemplaza el vhost antiguo (que se guarda en `/var/lib/hangar/legacy/`) y recarga Nginx. Tarda menos de un segundo.
+6. Cambio: `hangar apply <app> --takeover` reemplaza el vhost antiguo (que se guarda en `/var/lib/hangar/legacy/`) y recarga Nginx. Tarda menos de un segundo.
 7. Verificar el sitio en el navegador y en el monitor de uptime.
 8. Detener el proceso PM2 antiguo. La carpeta antigua se conserva 2 semanas.
 
@@ -941,7 +942,7 @@ modules:                         # qué instala y administra este servidor
 
 ```bash
 git clone https://github.com/mi-org/hangar.git
-cd hangar && sudo ./install.sh --adopt      # o --fresh en un VPS vacío
+cd hangar && sudo ./install.sh              # igual en un VPS vacío o con apps
 ```
 
 `install.sh` pregunta lo necesario, o lee un `server.yml` con `--config`, y luego:
@@ -954,10 +955,7 @@ cd hangar && sudo ./install.sh --adopt      # o --fresh en un VPS vacío
 6. Configura cron para backups, `hangar doctor` y el push diario de la configuración.
 7. Termina con `hangar doctor`.
 
-El script es idempotente: si se corta a la mitad o se corre dos veces, no rompe nada. Tiene dos modos:
-
-- `--fresh`: servidor vacío, aplica todo.
-- `--adopt`: servidor con apps corriendo, como tu Hostinger actual. No cambia nada que pueda cortar el servicio, ni puertos, ni vhosts, ni procesos existentes. Las apps se migran después como indica 1.8.
+El script es idempotente: si se corta a la mitad o se corre dos veces, no rompe nada. No tiene modos (D-099): en un servidor vacío o con apps corriendo, como tu Hostinger actual, hace lo mismo. Revisa qué hay, instala solo lo que falta y nunca cambia lo que no creó: ni puertos, ni vhosts, ni procesos, ni bases, ni la zona horaria. Las apps existentes se migran después como indica 1.8. (`--fresh` y `--adopt` se aceptan por compatibilidad y hacen lo mismo).
 
 **Actualizar la herramienta**
 

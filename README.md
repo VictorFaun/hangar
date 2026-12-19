@@ -22,7 +22,7 @@ curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/hangar-$V.tar.g
 curl -fLO https://github.com/mi-org/hangar/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf hangar-$V.tar.gz
-sudo ./hangar-$V/installer/install.sh --fresh --config server.yml   # o --adopt si ya hay apps
+sudo ./hangar-$V/installer/install.sh --config server.yml   # igual si el servidor ya tiene otras apps
 ```
 
 El instalador muestra una sola vez las llaves privadas de deploy para copiarlas a GitHub, y termina con `hangar doctor`. La guía completa está en [docs/uso.md](docs/uso.md).

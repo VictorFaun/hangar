@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Instalador de hangar (plan 1.9, especificación 1 y 13).
 #
-#   sudo ./install.sh --fresh   [--config server.yml]   servidor vacío: aplica todo
-#   sudo ./install.sh --adopt   [--config server.yml]   servidor con apps: no corta ningún servicio
-#   sudo ./install.sh --upgrade [--no-activate]         nueva versión de hangar: solo agrega lo que falta
+#   sudo ./install.sh [--config server.yml]   instala o revisa hangar; no toca lo que ya hay en el servidor
+#   sudo ./install.sh --upgrade [--no-activate]   nueva versión de hangar: solo agrega lo que falta
 #
 # Opciones: --dry-run (muestra qué haría), --config <archivo> (sin preguntas), -h/--help.
-# Es idempotente: correrlo dos veces no cambia nada la segunda vez.
+# Sirve igual en un servidor vacío o con otras apps (Nginx, MySQL, PM2): solo crea lo suyo (D-099).
+# Es idempotente: correrlo dos veces no cambia nada la segunda vez. --fresh y --adopt se aceptan
+# por compatibilidad y hacen lo mismo que sin opción.
 set -Eeuo pipefail
 umask 022
 
@@ -46,18 +47,23 @@ ADMIN_USER=""
 SSH_PORT=22
 TIMEZONE=""
 MODULE_MYSQL=true
+MYSQL_NEW=0
 ADMIN_KEYS=()
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 parse_args() {
   while (($# > 0)); do
     case $1 in
-    --fresh | --adopt | --upgrade)
-      [[ -z $MODE ]] || die "usa solo uno de --fresh, --adopt o --upgrade"
-      MODE=${1#--}
+    --fresh | --adopt | --install)
+      [[ $MODE != upgrade ]] || die "--upgrade no se combina con $1"
+      MODE=install
+      ;;
+    --upgrade)
+      [[ $MODE != install ]] || die "--upgrade no se combina con --fresh, --adopt o --install"
+      MODE=upgrade
       ;;
     --config)
       [[ $# -ge 2 ]] || die "--config necesita un archivo"
@@ -74,7 +80,7 @@ parse_args() {
     esac
     shift
   done
-  [[ -n $MODE ]] || die "indica el modo: --fresh, --adopt o --upgrade (usa --help)"
+  [[ -n $MODE ]] || MODE=install
   if [[ -n $CONFIG ]]; then
     [[ -f $CONFIG ]] || die "no existe $CONFIG"
     CONFIG=$(cd -P "$(dirname "$CONFIG")" && pwd)/$(basename "$CONFIG")
@@ -198,7 +204,8 @@ seed_server_yml() {
 system_files() {
   step "Archivos del sistema (Nginx, sudoers, cron, fail2ban, logrotate)"
   local args=(internal system-files)
-  [[ $MODE == fresh ]] && args+=(--default-site)
+  # El servidor por defecto de hangar solo se instala si Nginx no tiene otro (lo decide hangar).
+  args+=(--default-site)
   [[ $DRY_RUN == 1 ]] && args+=(--dry-run)
   local out
   out=$(pkg_hangar "${args[@]}") || {
@@ -222,12 +229,18 @@ main() {
   VERSION=$(package_version)
   exec 9>/run/hangar-install.lock
   flock -n 9 || die "otro install.sh está corriendo"
-  printf 'hangar %s: instalación en modo --%s%s\n' "$VERSION" "$MODE" "$([[ $DRY_RUN == 1 ]] && printf ' (dry-run)')"
+  local what=instalación
+  if [[ $MODE == upgrade ]]; then
+    what=actualización
+  elif [[ -f /etc/hangar/server.yml ]]; then
+    what='revisión (hangar ya está instalado: se conserva su configuración)'
+  fi
+  printf 'hangar %s: %s%s\n' "$VERSION" "$what" "$([[ $DRY_RUN == 1 ]] && printf ' (dry-run)')"
 
   install_runtime
   load_config
   ensure_base_packages
-  [[ $MODE == upgrade ]] || ensure_timezone
+  [[ $MODE == upgrade ]] || check_timezone
   ensure_users
   ensure_dirs
   ensure_etc_git
@@ -242,7 +255,7 @@ main() {
     ensure_ssh_hardening
     ensure_firewall
   fi
-  commit_etc "hangar: instalación $VERSION (--$MODE)"
+  commit_etc "hangar: $([[ $MODE == upgrade ]] && printf actualización || printf instalación) $VERSION"
 
   if [[ $CHANGED == 0 ]]; then
     printf '\nSin cambios: el servidor ya estaba al día.\n'

@@ -106,7 +106,10 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
   out.push((await exists(p.sudoersFile)) ? ok('sudoers', 'regla de sudoers de ci-gate') : err('sudoers', `falta ${p.sudoersFile}`));
   out.push((await exists(p.cronFile)) ? ok('cron', 'tareas programadas') : err('cron', `falta ${p.cronFile}`));
   out.push(
-    (await exists(p.join('etc/ssh/sshd_config.d/99-hardening.conf'))) ? ok('ssh', 'SSH endurecido') : warn('ssh', 'SSH sin endurecer (falta 99-hardening.conf)'),
+    // 01-hangar.conf desde D-099; 99-hardening.conf en servidores instalados antes.
+    (await exists(p.join('etc/ssh/sshd_config.d/01-hangar.conf'))) || (await exists(p.join('etc/ssh/sshd_config.d/99-hardening.conf')))
+      ? ok('ssh', 'SSH endurecido')
+      : warn('ssh', 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'),
   );
 
   const services = ['nginx', 'fail2ban', 'pm2-apps'];
