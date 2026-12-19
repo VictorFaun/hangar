@@ -1,5 +1,6 @@
 /** `hangar doctor`: revisiones de salud del servidor. */
 import { APPS_USER, DEPLOY_USER, unitCertName } from './naming';
+import type { Paths } from './naming';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
@@ -110,7 +111,7 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
     // 01-hangar.conf desde D-099; 99-hardening.conf en servidores instalados antes.
     (await exists(p.join('etc/ssh/sshd_config.d/01-hangar.conf'))) || (await exists(p.join('etc/ssh/sshd_config.d/99-hardening.conf')))
       ? ok('ssh', 'SSH endurecido')
-      : warn('ssh', 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'),
+      : warn('ssh', admin ? await sshHint(p, admin) : 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'),
   );
 
   const services = ['nginx', 'fail2ban', `pm2-${APPS_USER}`];
@@ -389,4 +390,13 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS)
   }
   if (!sys.dryRun) await writeDoctorMemory(sys, memory);
   return { ok: !results.some((r) => r.level === 'error'), checks: results };
+}
+
+/** Por qué SSH sigue sin endurecer: sin llave del admin, el instalador no lo toca (no deja a nadie fuera). */
+async function sshHint(p: Paths, admin: string): Promise<string> {
+  const home = admin === 'root' ? p.join('root') : p.join(`home/${admin}`);
+  const keys = (await readText(`${home}/.ssh/authorized_keys`)) ?? '';
+  return keys.trim()
+    ? 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'
+    : `SSH sin endurecer: ${admin} no tiene llave SSH y se mantiene el acceso con contraseña. Agrega tu llave pública en ${home}/.ssh/authorized_keys y vuelve a correr install.sh`;
 }
