@@ -826,3 +826,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: con D-102, `hangar new` se detiene si la base por defecto ya existe, y el asistente del panel no tenía cómo elegir otra.
 - Decisión: el paso de entornos tiene una columna "Base de datos" (solo en API y proyectos), que muestra como ejemplo la base por defecto. Si se deja vacía, se usa esa base. El panel valida el nombre con la misma expresión que core y lo pasa como `--database <entorno>=<base>`. Si hay conflicto, la revisión vuelve al paso 1 y muestra el motivo y un nombre sugerido. El modo demo simula el conflicto con las bases de las apps de ejemplo.
 - Alternativas descartadas: que el panel elija solo otro nombre (el usuario pidió que se le avise, D-102); un diálogo aparte después del error (sería un paso más para lo mismo).
+
+## D-104 – Primera instalación real con `v1.0.0-rc.1` y la etiqueta `v1`
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: el usuario quiere instalar directamente en su VPS real y desplegar una app de prueba. Los workflows de las apps usan `@v1`, y `release.yml` solo mueve `v1` en las versiones finales; con una candidata, `v1` no existiría y el deploy fallaría. El asistente del instalador tampoco preguntaba el repo de hangar, y sin él `hangar ci setup` deja un repo de ejemplo en el workflow.
+- Decisión: se publica `v1.0.0-rc.1` y la etiqueta `v1` se crea a mano en el mismo commit. Cuando salga `v1.0.0`, `release.yml` la mueve sola. El asistente del instalador pregunta el repo (`owner/nombre`, opcional) y lo guarda como `updates.source`.
+- Alternativas descartadas: publicar `v1.0.0` sin terminar la checklist de M9 (se perdería la versión candidata); que `release.yml` mueva `v1` también con candidatas (con varias candidatas, los proyectos recibirían código sin terminar).

@@ -124,13 +124,15 @@ ask() {
 
 interactive_config() {
   [[ -t 0 ]] || die "sin terminal: indica --config <server.yml>"
-  local file name admin email tz
+  local file name admin email tz repo
   file=$(mktemp)
   step "Datos del servidor"
   name=$(ask "Nombre corto del servidor (por ejemplo hostinger1)")
   admin=$(ask "Usuario administrador" "admin")
   email=$(ask "Email para Let's Encrypt y alertas")
   tz=$(ask "Zona horaria" "America/Santiago")
+  repo=$(ask "Repo de hangar en GitHub, para actualizaciones y CI (owner/nombre, vacío si no)")
+  [[ -z $repo || $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repo inválido: $repo (usa owner/nombre)"
   cat >"$file" <<YAML
 schema_version: 1
 server:
@@ -156,6 +158,7 @@ modules:
   mysql: true
   panel: false
 YAML
+  if [[ -n $repo ]]; then printf 'updates:\n  source: github:%s\n' "$repo" >>"$file"; fi
   printf '%s' "$file"
 }
 
