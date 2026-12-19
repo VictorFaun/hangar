@@ -833,3 +833,17 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: el usuario quiere instalar directamente en su VPS real y desplegar una app de prueba. Los workflows de las apps usan `@v1`, y `release.yml` solo mueve `v1` en las versiones finales; con una candidata, `v1` no existiría y el deploy fallaría. El asistente del instalador tampoco preguntaba el repo de hangar, y sin él `hangar ci setup` deja un repo de ejemplo en el workflow.
 - Decisión: se publica `v1.0.0-rc.1` y la etiqueta `v1` se crea a mano en el mismo commit. Cuando salga `v1.0.0`, `release.yml` la mueve sola. El asistente del instalador pregunta el repo (`owner/nombre`, opcional) y lo guarda como `updates.source`.
 - Alternativas descartadas: publicar `v1.0.0` sin terminar la checklist de M9 (se perdería la versión candidata); que `release.yml` mueva `v1` también con candidatas (con varias candidatas, los proyectos recibirían código sin terminar).
+
+## D-105 – Root con contraseña, puertos UDP y un dry-run más claro (primer servidor real)
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: el primer `--dry-run` en un VPS real (Hostinger, Ubuntu 24.04) mostró tres huecos:
+  - root entraba por SSH con contraseña y sin llaves, y hangar le iba a cerrar el acceso (`PermitRootLogin no`) sin avisar, cortando también scripts o deploys de otras apps que entren así;
+  - el firewall solo dejaba abiertos los puertos TCP que escuchan en todas las interfaces: los UDP y los atados a una IP concreta se cortaban;
+  - en dry-run no se veía el archivo de SSH, el cron salía con la zona UTC (todavía no existía `/etc/hangar/server.yml`) y terminaba diciendo "Instalación terminada".
+- Decisión:
+  - si root tiene contraseña, no tiene llaves y hoy `sshd` lo deja entrar con ella, se mantienen `PermitRootLogin yes` y el acceso con contraseña, con un aviso de cómo cerrarlo. Es la misma regla que ya había para las otras cuentas que dependen de la contraseña;
+  - con hangar instalado por root como admin, root queda en `prohibit-password` (antes quedaba en `no`);
+  - el firewall deja abiertos los puertos TCP y UDP que escuchan fuera de loopback, salvo MySQL, DHCP y mDNS;
+  - el dry-run muestra el `01-hangar.conf` que escribiría, usa el `server.yml` que se va a instalar y termina con "Fin del dry-run: no se cambió nada.".
+- Alternativas descartadas: cerrar igual el acceso de root con contraseña (es más seguro, pero corta el acceso de hoy sin que el usuario lo haya pedido, contra D-099); preguntar en medio de la instalación (rompe `--config`, que no hace preguntas).

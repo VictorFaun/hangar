@@ -4,7 +4,9 @@
 # - no limita qué usuarios entran (sin AllowUsers): otras cuentas del servidor siguen igual;
 # - root con llaves sigue entrando con llave (prohibit-password) para no cortar scripts o deploys
 #   de otras apps; sin llaves, root no entra;
-# - el acceso con contraseña se apaga solo si ninguna otra cuenta depende de él.
+# - el acceso con contraseña se apaga solo si ninguna otra cuenta depende de él;
+# - root que hoy entra con contraseña y sin llaves sigue entrando igual (D-105), con aviso.
+# En dry-run muestra la configuración que escribiría y las decisiones.
 # shellcheck shell=bash
 
 SSH_DROPIN=/etc/ssh/sshd_config.d/01-hangar.conf
@@ -25,19 +27,47 @@ password_only_users() {
   done < <(getent passwd)
 }
 
+# Las llaves que ensure_admin le daría al admin: las de server.yml o las de quien instala.
+admin_will_have_keys() {
+  [[ ${#ADMIN_KEYS[@]} -gt 0 ]] && return 0
+  if [[ -n ${SUDO_USER:-} && $SUDO_USER != "$ADMIN_USER" ]]; then
+    [[ -s $(getent passwd "$SUDO_USER" | cut -d: -f6)/.ssh/authorized_keys ]] && return 0
+  fi
+  [[ -s /root/.ssh/authorized_keys ]]
+}
+
+# root tiene contraseña usable y hoy sshd lo deja entrar con ella.
+root_uses_password() {
+  local hash current
+  hash=$(getent shadow root | cut -d: -f2)
+  [[ -n $hash && $hash != '!'* && $hash != '*'* ]] || return 1
+  current=$(sshd -T 2>/dev/null | awk '$1 == "permitrootlogin" {print $2}')
+  [[ $current == yes ]] || return 1
+  current=$(sshd -T 2>/dev/null | awk '$1 == "passwordauthentication" {print $2}')
+  [[ $current == yes ]]
+}
+
 ensure_ssh_hardening() {
   step "SSH"
   local home keys
   home=$(getent passwd "$ADMIN_USER" | cut -d: -f6 || true)
   keys=$home/.ssh/authorized_keys
-  if [[ $DRY_RUN != 1 && ( -z $home || ! -s $keys ) ]]; then
+  # En dry-run, ensure_admin todavía no copió las llaves: cuenta si las va a tener.
+  if [[ -z $home || ! -s $keys ]] && ! { [[ $DRY_RUN == 1 ]] && admin_will_have_keys; }; then
     warn "el usuario $ADMIN_USER no tiene llaves SSH en $keys: no se endurece SSH para no dejarte sin acceso. Agrega tu llave pública (server.admin_keys en server.yml) y vuelve a correr el instalador."
     return 0
   fi
   local root_login=no password=no pw_users
-  if [[ -s /root/.ssh/authorized_keys && $ADMIN_USER != root ]]; then
+  if [[ $ADMIN_USER == root ]]; then
+    root_login=prohibit-password
+  elif [[ -s /root/.ssh/authorized_keys ]]; then
     root_login=prohibit-password
     warn "root tiene llaves SSH: puede seguir entrando con llave (no con contraseña). Si nada lo usa, borra /root/.ssh/authorized_keys y vuelve a correr el instalador para cerrarlo."
+  elif root_uses_password; then
+    # Cortarlo dejaría fuera a quien hoy entra como root (o a scripts y deploys de otras apps).
+    root_login=yes
+    password=yes
+    warn "root entra hoy por SSH con contraseña y no tiene llaves: se mantiene así para no dejarlo fuera. Para cerrarlo, entra con $ADMIN_USER y usa sudo, o agrega una llave a root, y vuelve a correr el instalador."
   fi
   pw_users=$(password_only_users | tr '\n' ' ')
   if [[ -n ${pw_users// /} ]]; then
@@ -61,6 +91,11 @@ ensure_ssh_hardening() {
   fi
   local ssh_changed=$CHANGED
   CHANGED=$((before | ssh_changed))
+  if [[ $DRY_RUN == 1 ]]; then
+    printf '%s\n' "$conf" | sed 's/^/      /'
+    log "SSH: root $root_login, contraseña $([[ $password == no ]] && printf 'apagada' || printf 'encendida')"
+    return 0
+  fi
   [[ $ssh_changed == 1 && $DRY_RUN != 1 ]] || return 0
   if ! sshd -t; then
     rm -f "$SSH_DROPIN"

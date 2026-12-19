@@ -109,8 +109,6 @@ pkg_hangar() {
   [[ -f $js ]] || die "no existe $js: compila con npm run build"
   if [[ -x $NODE_BIN ]] && "$NODE_BIN" -v >/dev/null 2>&1; then
     "$NODE_BIN" "$js" "$@"
-  elif [[ $DRY_RUN == 1 ]] && command -v node >/dev/null; then
-    node "$js" "$@"
   else
     die "no hay runtime de Node para ejecutar hangar"
   fi
@@ -216,6 +214,8 @@ system_files() {
   # El servidor por defecto de hangar solo se instala si Nginx no tiene otro (lo decide hangar).
   args+=(--default-site)
   [[ $DRY_RUN == 1 ]] && args+=(--dry-run)
+  # En dry-run el server.yml todavía no está en /etc/hangar: se usa el que se instalaría.
+  [[ $DRY_RUN == 1 && ! -f /etc/hangar/server.yml ]] && args+=(--server-yml "$SEED_CONFIG")
   local out
   out=$(pkg_hangar "${args[@]}") || {
     printf '%s\n' "$out"
@@ -266,7 +266,9 @@ main() {
   fi
   commit_etc "hangar: $([[ $MODE == upgrade ]] && printf actualización || printf instalación) $VERSION"
 
-  if [[ $CHANGED == 0 ]]; then
+  if [[ $DRY_RUN == 1 ]]; then
+    printf '\nFin del dry-run: no se cambió nada. Sin --dry-run, hace lo de arriba.\n'
+  elif [[ $CHANGED == 0 ]]; then
     printf '\nSin cambios: el servidor ya estaba al día.\n'
   else
     printf '\nInstalación terminada.\n'

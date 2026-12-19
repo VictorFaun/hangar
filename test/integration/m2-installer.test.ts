@@ -119,7 +119,23 @@ INSERT IGNORE INTO api_tienda.pedidos VALUES (1), (2);
 CREATE USER IF NOT EXISTS 'legacy_db'@'localhost' IDENTIFIED BY 'clave-de-prueba-legacy';
 GRANT ALL ON api_tienda.* TO 'legacy_db'@'localhost';
 SQL
-systemctl daemon-reload && systemctl enable --now legacy
+# Como en muchos VPS: root entra por SSH con contraseña y sin llaves, y hay un servicio UDP.
+echo 'root:clave-de-prueba-root' | chpasswd
+rm -f /root/.ssh/authorized_keys
+printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/10-proveedor.conf
+systemctl reload ssh
+cat > /home/legacy/udp.js <<'JS'
+require('dgram').createSocket('udp4').bind(51820, '0.0.0.0');
+JS
+cat > /etc/systemd/system/legacy-udp.service <<'UNIT'
+[Service]
+User=legacy
+ExecStart=/usr/bin/node /home/legacy/udp.js
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload && systemctl enable --now legacy legacy-udp
 systemctl reload nginx
 sleep 1
 curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
@@ -132,6 +148,17 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
 
   const snapshot = 'sha256sum /etc/nginx/sites-available/legacy.conf; systemctl show -p MainPID --value legacy; timedatectl show -p Timezone --value; ls /etc/nginx/sites-enabled';
 
+  it('--dry-run muestra la configuración de SSH y respeta el acceso de root con contraseña (D-105)', async () => {
+    const r = await vm.install('--dry-run');
+    expect(r.code, r.out + r.err).toBe(0);
+    const all = r.out + r.err;
+    expect(all).toContain('PermitRootLogin yes');
+    expect(all).toContain('root entra hoy por SSH con contraseña');
+    expect(all).toContain('el puerto UDP 51820');
+    expect(all).toContain('Fin del dry-run: no se cambió nada.');
+    expect(all).not.toContain('desde la de hangar (UTC)');
+  });
+
   it('sin opciones: no modifica el vhost, el proceso, la zona horaria ni MySQL', async () => {
     const before = await vm.sh(snapshot);
     const r = await vm.install();
@@ -142,6 +169,10 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
     // Ya hay un default_server propio: hangar no instala el suyo.
     expect(after.out).not.toContain('hangar-default.conf');
     expect((await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/")).out).toBe('legacy ok');
+    const ssh = await vm.sh('sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "; ufw status | grep -c "51820/udp"');
+    expect(ssh.out).toContain('permitrootlogin yes');
+    expect(ssh.out).toContain('passwordauthentication yes');
+    expect(Number(ssh.out.trim().split('\n').at(-1))).toBeGreaterThan(0);
     const db = await vm.sh(
       "mysql -uroot -N -e \"SELECT COUNT(*) FROM api_tienda.pedidos; SELECT User FROM mysql.user WHERE User = 'legacy_db'\"; ls /etc/mysql/mysql.conf.d/",
     );

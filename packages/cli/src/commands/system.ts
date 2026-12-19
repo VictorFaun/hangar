@@ -42,10 +42,11 @@ export function registerSystemCommands(program: Command): void {
     .option('--default-site', 'instala el servidor por defecto de Nginx')
     .option('--skip-nginx', 'no toca Nginx')
     .option('--dry-run', 'muestra qué cambiaría sin aplicarlo')
+    .option('--server-yml <archivo>', 'server.yml a usar si todavía no está en /etc/hangar (dry-run del instalador)')
     .action(
-      action(async (opts: { defaultSite?: boolean; skipNginx?: boolean; dryRun?: boolean }, cmd: Command) => {
+      action(async (opts: { defaultSite?: boolean; skipNginx?: boolean; dryRun?: boolean; serverYml?: string }, cmd: Command) => {
         const { sys, out } = cliSys({ ...cmd.optsWithGlobals<GlobalOptions>(), dryRun: Boolean(opts.dryRun) });
-        const model = await loadConfig(sys.paths);
+        const model = await loadConfig(opts.serverYml ? { ...sys.paths, serverYml: opts.serverYml } : sys.paths);
         const changed = await writeSystemFiles(sys, model.server, model.apps.values(), {
           ...(opts.defaultSite ? { defaultSite: true } : {}),
           ...(opts.skipNginx ? { skipNginx: true } : {}),

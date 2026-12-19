@@ -14,7 +14,7 @@ Hangar convive con lo que ya hay en el servidor: no toca tus sitios de Nginx, tu
 
 1. **Saca un snapshot o backup del VPS** en tu proveedor. Es tu forma de volver atrás.
 2. Abre **dos sesiones SSH** y deja una sin tocar hasta el final. Si el cambio de SSH te deja fuera, esa sesión te deja arreglarlo.
-3. Si usas algún servicio por **UDP** (WireGuard, juegos, etc.) o te conectas a MySQL **desde otro servidor**, anótalo: el firewall no lo deja abierto solo (paso 4).
+3. Si te conectas a MySQL **desde fuera** (tu PC con Workbench o DBeaver, u otro servidor), anótalo: el firewall cierra el puerto 3306 hacia fuera (paso 4).
 
 ## 2. Descargar hangar
 
@@ -40,7 +40,9 @@ sudo ./hangar-<versión>/installer/install.sh --dry-run
 
 Lee lo que muestra: lista lo que instalaría, crearía y cambiaría. Si algo no te convence, detente aquí; no se ha cambiado nada.
 
-> Si el servidor no tiene Node instalado, el `--dry-run` se detiene con "no hay runtime de Node". Es normal: hangar trae su propio Node, pero en modo de prueba no lo descarga.
+> Para poder mostrarte todo, el `--dry-run` descarga el Node de hangar en una carpeta temporal y la borra al terminar. No instala nada.
+
+Revisa en especial la sección **SSH**: muestra el archivo que escribiría, o avisa que no toca SSH si tu usuario no tiene llave SSH (así no te deja fuera).
 
 ## 4. Instalar
 
@@ -67,8 +69,8 @@ Al final corre `hangar doctor`, que revisa todo. Lo que aparezca con ✗ te dice
 
 Qué cambia en el servidor, además de agregar lo suyo:
 
-- **SSH**: root solo entra con llave. Las contraseñas se apagan solo si ningún usuario depende de ellas.
-- **Firewall (UFW)**: quedan abiertos 22, 80, 443 y los puertos TCP que hoy usan tus apps. MySQL (3306) queda cerrado hacia fuera. Para abrir otro: `sudo ufw allow <puerto>/tcp` (o `/udp`).
+- **SSH**: solo si tu usuario administrador entra con llave. Las contraseñas se apagan solo si ninguna cuenta depende de ellas, y si root entra hoy con contraseña, sigue igual. Si no tienes llave, SSH no se toca.
+- **Firewall (UFW)**: quedan abiertos 22, 80, 443 y los puertos (TCP y UDP) que hoy usan tus apps. MySQL (3306) queda cerrado hacia fuera. Para abrir otro: `sudo ufw allow <puerto>/tcp` (o `/udp`).
 - **Nginx** se recarga, sin cortar lo que ya sirve.
 
 Puedes correr el instalador las veces que quieras: si todo está bien, dice "Sin cambios".
