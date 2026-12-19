@@ -2,11 +2,17 @@ import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 import { Api, Session } from './api';
 
-/** Exige sesión (pregunta a la API una vez al cargar). */
+/**
+ * Exige sesión (pregunta a la API una vez al cargar); sin sesión, lleva al login.
+ * Todo inject() va antes del await: después ya no hay contexto de inyección (NG0203) y la
+ * navegación fallaba, dejando la pantalla en negro.
+ */
 const authed: CanActivateFn = async () => {
   const session = inject(Session);
-  if (!session.checked()) await inject(Api).loadMe();
-  return session.me() ? true : inject(Router).createUrlTree(['/login']);
+  const api = inject(Api);
+  const router = inject(Router);
+  if (!session.checked()) await api.loadMe();
+  return session.me() ? true : router.createUrlTree(['/login']);
 };
 
 const admin: CanActivateFn = () => (inject(Session).can('admin') ? true : inject(Router).createUrlTree(['/']));
