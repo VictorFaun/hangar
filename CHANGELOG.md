@@ -5,6 +5,13 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Conectar el repo de una app desde el panel (**Conectar repo**): los cuatro pasos con todo listo
+  para copiar y la confirmación del primer deploy. Cada app tiene sus propias llaves de deploy
+  (`hangar ci keys <app>`), que solo sirven para desplegar esa app: cambiarlas no toca los otros
+  repos (D-110).
+- `hangar report` y la página **Estado** del panel: un informe completo del servidor para revisar
+  o compartir, sin secretos, con botones para copiarlo. `hangar doctor` sigue siendo la revisión
+  corta (D-111).
 - El panel avisa cuando hay una versión nueva de hangar y la instala con un botón, en la página
   Servidor: muestra los cambios, pide la versión escrita y el código TOTP, y sigue el avance. Solo
   versiones finales de la misma mayor (D-109). También avisa las apps con un workflow antiguo.

@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { Dialogs } from './ui/dialogs';
-import type { AppGroup, AuditEntry, BackupList, EnvDetail, Me, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
+import type { AppGroup, AuditEntry, BackupList, CiSetup, EnvDetail, ServerReport, Me, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
 
 const RANK: Record<Role, number> = { lector: 0, operador: 1, admin: 2 };
 
@@ -97,6 +97,7 @@ export class Api {
   backups = (app?: string) => this.get<BackupList>('/api/backups', { app });
   audit = (f: { app?: string; user?: string; command?: string; origin?: string; limit?: number }) => this.get<AuditEntry[]>('/api/audit', f);
   access = () => this.get<PanelEvent[]>('/api/access');
+  report = () => this.get<ServerReport>('/api/report');
   migrations = (app: string, env: string, component?: string) => this.get<MigrateStatus>(`/api/apps/${unitPath(app, env, component)}/migrations`);
 
   /**
@@ -123,6 +124,7 @@ export class Api {
 
   // nivel 3 (admin): lecturas y vistas previas, sin cambios
   secrets = () => this.get<ServerSecret[]>('/api/secrets');
+  connect = (app: string) => this.get<CiSetup>(`/api/apps/${enc(app)}/connect`);
   updateCheck = (version: string) => this.get<UpdateCheck>('/api/update/check', { version });
   vars = (app: string, env: string, component?: string) => this.get<VarsList>(`/api/apps/${unitPath(app, env, component)}/vars`);
   registry = (app: string) => this.get<{ app: string; text: string }>(`/api/registry/${enc(app)}`);

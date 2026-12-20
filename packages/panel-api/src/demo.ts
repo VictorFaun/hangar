@@ -3,8 +3,8 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { defaultApiDomain, defaultDatabase, parseRef, renderNewApp, SERVER_SECRETS } from '@hangar/core';
-import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo } from '@hangar/core';
+import { defaultApiDomain, defaultDatabase, formatDoctor, formatReport, parseRef, renderNewApp, SERVER_SECRETS, WORKFLOW_REVISION } from '@hangar/core';
+import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo, type AppKeys, type CiSetup, type CheckResult, type ServerReport } from '@hangar/core';
 
 const DAY = 86_400_000;
 const DEMO_LATEST = '1.1.0';
@@ -97,6 +97,9 @@ export class DemoHangarRunner implements HangarRunner {
   /** Secretos del servidor cargados en el demo: solo los nombres, como el real. */
   private readonly secretsSet = new Set<string>(['smtp.password']);
   private hangarVersion = '1.0.0';
+  /** Apps con llaves de deploy propias (D-110). */
+  private readonly keyed = new Set<string>(['api-tienda', 'web-tienda']);
+  private keyCount = 0;
   /** Las releases se calculan desde un instante fijo: sus nombres no cambian mientras corre. */
   private readonly t0: Date;
 
@@ -205,6 +208,160 @@ export class DemoHangarRunner implements HangarRunner {
       ...(this.hangarVersion === '1.0.0' ? { update: { latest: DEMO_LATEST, checked_at: new Date(this.t0.getTime() - 3 * 3600_000).toISOString() } } : {}),
       workflows_outdated: ['landing'],
     };
+  }
+
+  private apps(): string[] {
+    return [...new Set(this.units.map((u) => u.ref.split(/[@/]/)[0]!))].sort();
+  }
+
+  /** ci setup simulado: el mismo formato que el real, con un workflow abreviado. */
+  private ciSetup(app: string): CiSetup {
+    const units = this.appUnits(app);
+    if (units.length === 0) throw new HangarCallError(`no existe "${app}"`, 3);
+    const comps = [...new Set(units.map((u) => (u.ref.includes('/') ? u.ref.split('/')[1]!.split('@')[0]! : '')))];
+    const repo = `mi-org/${app}`;
+    const done = units.filter((u) => !u.fresh).sort((a, b) => a.ago - b.ago)[0];
+    const yaml = (comp: string, api: boolean, branches: string[]) =>
+      [
+        `# Generado por hangar ${this.hangarVersion} (workflow ${WORKFLOW_REVISION}) para ${comp ? `${app}/${comp}` : app}.`,
+        '# Copia el archivo completo: no depende del repo de hangar.',
+        `name: ${comp ? `Deploy ${comp}` : 'Deploy'}`,
+        'on:',
+        '  push:',
+        `    branches: [${branches.map((b) => JSON.stringify(b)).join(', ')}]`,
+        ...(comp ? ['    paths:', `      - "${comp}/**"`] : []),
+        '  workflow_dispatch:',
+        '    inputs:',
+        '      environment: { description: "Entorno (vacío: el de la rama)", required: false }',
+        'env:',
+        `  HANGAR_WORKFLOW: "${WORKFLOW_REVISION}"`,
+        `  HANGAR_WORKING_DIRECTORY: ${comp || '.'}`,
+        '  HANGAR_NODE: "24"',
+        ...(api ? ['  HANGAR_TEST_COMMAND: npm test --if-present'] : ['  HANGAR_BUILD: "true"', '  HANGAR_BUILD_COMMAND: npm run build', '  HANGAR_OUTPUT: dist']),
+        'jobs:',
+        '  resolve:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - name: Resolver destinos con ci-gate',
+        '        env:',
+        '          HOST: ${{ secrets.HOSTINGER1_HOST }}',
+        '          KEY: ${{ secrets.HOSTINGER1_DEPLOY_KEY }}',
+        '        # … (el archivo real sigue con la compilación y el envío a ci-gate)',
+      ].join('\n') + '\n';
+    return {
+      app,
+      repo,
+      server: 'hostinger1',
+      prefix: 'HOSTINGER1',
+      secrets: [
+        { name: 'HOSTINGER1_HOST', scope: 'repo', value: '203.0.113.10', note: 'IP o dominio del servidor' },
+        { name: 'HOSTINGER1_PORT', scope: 'repo', value: '22', note: 'puerto SSH' },
+        { name: 'HOSTINGER1_KNOWN_HOSTS', scope: 'repo', value: '203.0.113.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoHuellaDelServidorDemoHuellaDelServ', note: 'huella del servidor (evita que otro se haga pasar por él)' },
+        { name: 'HOSTINGER1_DEPLOY_KEY', scope: 'repo', note: `llave privada standard de esta app: la genera hangar ci keys ${app}` },
+        { name: 'HOSTINGER1_DEPLOY_KEY_PROTECTED', scope: 'production', note: `llave privada protected de esta app (hangar ci keys ${app}); solo en el environment production de este repo` },
+      ],
+      environments: [
+        { name: 'production', note: 'con revisores obligatorios (tú); guarda la llave protegida' },
+        { name: 'auto', note: 'sin reglas' },
+      ],
+      command: `scripts/setup-github-repo.sh ${repo} hostinger1`,
+      units: comps.map((comp) => {
+        const mine = units.filter((u) => (comp ? u.ref.startsWith(`${app}/${comp}@`) : true));
+        const branches = [...new Set(mine.flatMap((u) => (u.branch ? [u.branch] : [])))];
+        const api = mine[0]!.type === 'api';
+        return {
+          ref: comp ? `${app}/${comp}` : app,
+          ...(comp ? { component: comp } : {}),
+          workflow: api ? ('deploy-api.yml' as const) : ('deploy-static.yml' as const),
+          file: `.github/workflows/${comp ? `deploy-${comp}` : 'deploy'}.yml`,
+          branches,
+          manualEnvs: mine.filter((u) => !u.branch).map((u) => u.ref.split('@')[1]!),
+          protectedEnvs: mine.filter((u) => u.ref.endsWith('@prod')).map(() => 'prod'),
+          yaml: yaml(comp, api, branches.length > 0 ? branches : ['main']),
+        };
+      }),
+      warnings: [],
+      keys: { app: this.keyed.has(app) ? ['standard', 'protected'] : [], server: ['standard', 'protected'] },
+      ...(done ? { last_deploy: { ref: done.ref, revision: app === 'landing' ? 1 : WORKFLOW_REVISION, repo, at: iso(this.t0, done.ago) } } : {}),
+    };
+  }
+
+  private ciKeys(app: string, actor: PanelActor): AppKeys {
+    if (this.appUnits(app).length === 0) throw new HangarCallError(`no existe "${app}"`, 3);
+    const replaced = this.keyed.has(app);
+    this.keyed.add(app);
+    this.record(actor, 'ci keys', { app });
+    const key = (scope: string) => {
+      this.keyCount++;
+      const body = Buffer.from(`demo-${app}-${scope}-${this.keyCount}-`.repeat(12)).toString('base64').match(/.{1,70}/g)!.slice(0, 5).join('\n');
+      return `-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n-----END OPENSSH PRIVATE KEY-----\n`;
+    };
+    return {
+      app,
+      replaced,
+      keys: [
+        { scope: 'standard', publicKey: `ssh-ed25519 AAAADEMO hangar-standard-${app}`, privateKey: key('standard'), secret: 'HOSTINGER1_DEPLOY_KEY' },
+        { scope: 'protected', publicKey: `ssh-ed25519 AAAADEMO hangar-protected-${app}`, privateKey: key('protected'), secret: 'HOSTINGER1_DEPLOY_KEY_PROTECTED' },
+      ],
+    };
+  }
+
+  /** report simulado: datos del demo con el mismo formato de texto que el real. */
+  private report(): ServerReport {
+    const ok = (id: string, message: string): CheckResult => ({ id, level: 'ok', message });
+    const checks: CheckResult[] = [
+      ok('tool', `hangar activo: /opt/hangar/${this.hangarVersion}`),
+      ok('config', 'configuración válida'),
+      ok('dirs', 'carpetas y permisos'),
+      ok('deploy-keys', 'llaves de deploy standard y protected'),
+      { id: 'ssh', level: 'warning', message: 'SSH sin endurecer: ubuntu no tiene llave SSH y se mantiene el acceso con contraseña. Agrega tu llave pública en /home/ubuntu/.ssh/authorized_keys y vuelve a correr install.sh' },
+      ok('svc-nginx', 'nginx activo'),
+      ok('svc-fail2ban', 'fail2ban activo'),
+      ok('svc-mysql', 'mysql activo'),
+      ok('ufw', 'firewall activo'),
+      ok('nginx-config', 'nginx -t correcto'),
+      ok('certs', 'certificados vigentes'),
+      ok('disk', 'disco bajo 70 %'),
+      ok('ram', 'RAM al 40 %'),
+      ok('processes', '6 proceso(s) en línea'),
+      ok('health', '6 API(s) responden su healthcheck'),
+      ok('backups', 'backups al día'),
+      ...(this.hangarVersion === DEMO_LATEST ? [ok('version', `hangar ${DEMO_LATEST} al día`)] : [{ id: 'version', level: 'warning' as const, message: `hay una versión nueva de hangar: ${DEMO_LATEST} (activa ${this.hangarVersion}). Revisa con hangar self-update ${DEMO_LATEST} --check` }]),
+      { id: 'workflows', level: 'warning', message: 'landing despliega con un workflow antiguo: corre hangar ci setup landing y reemplaza el archivo en su repo' },
+    ];
+    const doctor = { ok: true, checks };
+    const rows = this.status();
+    const apps = this.apps().map((name) => {
+      const setup = this.ciSetup(name);
+      return {
+        name,
+        project: this.units.some((u) => u.ref.startsWith(`${name}/`)),
+        repo: setup.repo!,
+        own_keys: this.keyed.has(name),
+        ...(setup.last_deploy ? { github: { at: setup.last_deploy.at, revision: setup.last_deploy.revision } } : {}),
+        envs: rows.filter((r) => r.ref.startsWith(`${name}@`) || r.ref.startsWith(`${name}/`)),
+      };
+    });
+    const recent = this.audit([])
+      .filter((e) => e.result !== 'ok')
+      .map(({ ts, origin, user, command, args, result, error }) => ({ ts, origin, user, command, args, result, ...(error ? { error } : {}) }));
+    const base = {
+      generated_at: this.now().toISOString(),
+      server: 'hostinger1',
+      ok: true,
+      counts: { errors: 0, warnings: checks.filter((c) => c.level === 'warning').length, ok: checks.filter((c) => c.level === 'ok').length },
+      system: this.system(),
+      modules: ['backups', 'mysql', 'panel (ip)'],
+      config_issues: [],
+      doctor,
+      apps,
+      backups: this.backups().last_run,
+      backup_remote: true,
+      alerts: 'telegram',
+      recent_errors: recent,
+      summary: formatDoctor(doctor),
+    };
+    return { ...base, text: formatReport(base) };
   }
 
   /** self-update simulado: tarda unos segundos y deja la versión nueva, como el real con el panel reiniciado. */
@@ -505,6 +662,8 @@ export class DemoHangarRunner implements HangarRunner {
     switch (cmd) {
       case 'self-update':
         return this.update(args, actor);
+      case 'ci':
+        return a1 === 'setup' ? this.ciSetup(a2!) : this.ciKeys(a2!, actor);
       case 'secret': {
         if (a1 === 'list') return Object.entries(SERVER_SECRETS).map(([name, note]) => ({ name, set: this.secretsSet.has(name), note }));
         const name = a2!;
@@ -676,14 +835,16 @@ export class DemoHangarRunner implements HangarRunner {
 
   async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
     const [cmd, a1] = args;
-    const reads = ['system', 'status', 'releases', 'deploys', 'show', 'audit'];
-    const isRead = reads.includes(cmd!) || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (['vars', 'secret'].includes(cmd!) && a1 === 'list');
+    const reads = ['system', 'status', 'releases', 'deploys', 'show', 'audit', 'report'];
+    const isRead = reads.includes(cmd!) || (cmd === 'ci' && a1 === 'setup') || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (['vars', 'secret'].includes(cmd!) && a1 === 'list');
     // Las acciones tardan un poco, para ver el estado "trabajando" en la interfaz.
     await new Promise((r) => setTimeout(r, isRead ? this.pace.read : this.pace.action));
     const data: unknown = (() => {
       switch (cmd) {
         case 'system':
           return this.system();
+        case 'report':
+          return this.report();
         case 'status':
           return this.status(a1);
         case 'releases':

@@ -13,7 +13,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { ConfigModel } from './config/load';
 import { extractPackage } from './deploy/extract';
 import { HangarError, InvalidInputError, NotFoundError } from './errors';
-import { ensureDir, exists, readLink, readText } from './fsx';
+import { ensureTmpDir, exists, readLink, readText } from './fsx';
 import type { Sys } from './sys';
 import { compareVersions, isValidVersion, parseVersion, VERSION } from './version';
 
@@ -161,7 +161,7 @@ export async function unpackPackage(sys: Sys, tarball: string, version: string, 
 
 /** Carpeta temporal propia para una actualización (root, 700). */
 export async function updateTmpDir(sys: Sys, version: string): Promise<string> {
-  await ensureDir(sys, sys.paths.tmpDir, { mode: 0o770 });
+  await ensureTmpDir(sys);
   return fs.mkdtemp(path.join(sys.paths.tmpDir, `update-${version}-`));
 }
 

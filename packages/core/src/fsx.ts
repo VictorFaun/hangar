@@ -171,6 +171,19 @@ async function readBuffer(file: string): Promise<Buffer | undefined> {
 }
 
 /** Crea una carpeta (y sus padres) y ajusta permisos y dueño si difieren. */
+/**
+ * /var/lib/hangar/tmp: la crea el instalador con 2770 root:hangar, porque ahí escriben root y
+ * hangar-apps (ci-gate). Si falta, se crea igual; si ya existe, nunca se le cambian permisos: un
+ * comando de root que la dejara en 700 cortaría los deploys siguientes.
+ */
+export async function ensureTmpDir(sys: Sys): Promise<string> {
+  if (!(await isDir(sys.paths.tmpDir)) && !sys.dryRun) {
+    await fs.mkdir(sys.paths.tmpDir, { recursive: true, mode: 0o2770 });
+    if (process.platform !== 'win32') await fs.chmod(sys.paths.tmpDir, 0o2770);
+  }
+  return sys.paths.tmpDir;
+}
+
 export async function ensureDir(sys: Sys, dir: string, opts: WriteOptions = {}): Promise<boolean> {
   const present = await isDir(dir);
   if (!present) {

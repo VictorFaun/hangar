@@ -196,6 +196,28 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect((await vm.sh('systemctl list-units "hangar-self-update-*" --no-legend --plain')).out.trim()).toBe('');
   }, 120_000);
 
+  it('conectar repo e informe por sudo: ci setup, ci keys --yes y report (D-110, D-111)', async () => {
+    const setup = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ci setup demo-api --json`);
+    expect(setup.code, setup.err).toBe(0);
+    expect(setup.out).toContain('HANGAR_WORKFLOW');
+    const keys = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ci keys demo-api --yes --json`);
+    expect(keys.code, keys.err).toBe(0);
+    expect(keys.out).toContain('PRIVATE KEY');
+    for (const forbidden of ['ci rotate-keys --yes --json', 'ci keys demo-api --json', 'doctor --alert --json']) {
+      expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ${forbidden}`)).code, forbidden).not.toBe(0);
+    }
+    const report = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} report --json`);
+    expect(report.code, report.err).toBe(0);
+    const r = JSON.parse(report.out) as { text: string; summary: string; apps: { name: string; own_keys: boolean }[] };
+    expect(r.text).toContain('== Apps');
+    expect(r.apps.find((a) => a.name === 'demo-api')?.own_keys).toBe(true);
+    expect(r.text).not.toContain('PRIVATE KEY');
+    // La auditoría anota quién pidió las llaves, sin la llave.
+    const audit = (await vm.sh('sudo tail -n 20 /var/lib/hangar/audit.log')).out;
+    expect(audit).toContain('"command":"ci keys"');
+    expect(audit).not.toContain('PRIVATE KEY');
+  }, 120_000);
+
   it('hangar panel user add crea usuarios con 2FA', async () => {
     for (const [name, role] of [['admin1', 'admin'], ['lector1', 'lector']] as const) {
       const password = `clave-de-prueba-${name}-larga`;

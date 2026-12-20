@@ -290,6 +290,44 @@ describe('panel-api', () => {
       expect(runner.calls.at(-1)!.args).toEqual(['secret', 'unset', 'telegram.token']);
     });
 
+    it('conectar repo: solo el admin; las llaves piden TOTP y, si ya hay, el nombre (D-110)', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await get(app, op, '/api/apps/landing/connect')).statusCode).toBe(403);
+      expect((await send(app, op, 'POST', '/api/apps/landing/keys', {})).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const info = (await get(app, ana, '/api/apps/landing/connect')).json() as { repo: string; keys: { app: string[] }; units: { yaml: string }[] };
+      expect(runner.calls.at(-1)!.args).toEqual(['ci', 'setup', 'landing']);
+      expect(info.keys.app).toEqual([]);
+      expect(info.units[0]!.yaml).toContain('HANGAR_WORKFLOW');
+      expect((await send(app, ana, 'POST', '/api/apps/landing/keys', {})).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      const r = await send(app, ana, 'POST', '/api/apps/landing/keys', {});
+      expect(r.statusCode).toBe(200);
+      expect(r.headers['cache-control']).toBe('no-store');
+      expect(runner.calls.at(-1)!.args).toEqual(['ci', 'keys', 'landing', '--yes']);
+      const keys = (r.json() as { result: { keys: { secret: string; privateKey: string }[] } }).result.keys;
+      expect(keys.map((k) => k.secret)).toEqual(['HOSTINGER1_DEPLOY_KEY', 'HOSTINGER1_DEPLOY_KEY_PROTECTED']);
+      expect(keys[0]!.privateKey).toContain('BEGIN OPENSSH PRIVATE KEY');
+      // Ya tiene llaves: reemplazarlas exige escribir el nombre.
+      expect((await send(app, ana, 'POST', '/api/apps/landing/keys', {})).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/apps/landing/keys', { confirm: 'landing' })).statusCode).toBe(200);
+      expect((await get(app, ana, '/api/apps/Mala/connect')).statusCode).toBe(400);
+    });
+
+    it('informe del servidor: lo ve cualquier rol y trae el texto para copiar (D-111)', async () => {
+      const { app, runner } = await setup();
+      const luis = await login(app, 'luis');
+      const r = await get(app, luis, '/api/report');
+      expect(r.statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['report']);
+      const rep = r.json() as { text: string; summary: string; counts: { warnings: number } };
+      expect(rep.text).toContain('Informe de hangar · hostinger1');
+      expect(rep.text).toContain('== Apps (');
+      expect(rep.summary).toContain('SSH sin endurecer');
+      expect(rep.counts.warnings).toBeGreaterThan(0);
+    });
+
     it('actualizar hangar: aviso en system, changelog, versión escrita y TOTP (D-109)', async () => {
       const { app, runner } = await setup();
       const op = await login(app, 'pedro');

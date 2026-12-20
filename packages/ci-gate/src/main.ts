@@ -2,12 +2,12 @@
  * ci-gate: comando forzado de las llaves de deploy (especificación 5). Solo parsea la entrada
  * y llama a core. Corre como `hangar-apps` (sudo -u hangar-apps desde authorized_keys).
  */
-import { createSys, errorMessage, gateCode, GateExit, parseScope, runGate } from '@hangar/core';
+import { createSys, errorMessage, gateCode, GateExit, parseGateKey, runGate, type GateKey } from '@hangar/core';
 
 async function main(): Promise<number> {
-  let scope;
+  let key: GateKey;
   try {
-    scope = parseScope(process.argv.slice(2));
+    key = parseGateKey(process.argv.slice(2));
   } catch (err) {
     process.stderr.write(`error: ${errorMessage(err)}\n`);
     return GateExit.INVALID;
@@ -16,7 +16,7 @@ async function main(): Promise<number> {
   // ci-gate siempre usa las rutas reales: HANGAR_ROOT se ignora (D-012).
   const sys = createSys({
     origin: 'ci',
-    actor: `github:${scope}`,
+    actor: key.app ? `github:${key.scope}:${key.app}` : `github:${key.scope}`,
     log: {
       step: (m) => out(`→ ${m}\n`),
       info: (m) => out(`${m}\n`),
@@ -32,7 +32,7 @@ async function main(): Promise<number> {
     process.chdir('/');
   }
   try {
-    return await runGate(sys, scope, process.env.SSH_ORIGINAL_COMMAND, { stdin: process.stdin, write: out });
+    return await runGate(sys, key, process.env.SSH_ORIGINAL_COMMAND, { stdin: process.stdin, write: out });
   } catch (err) {
     process.stderr.write(`error: ${errorMessage(err)}\n`);
     return gateCode(err);

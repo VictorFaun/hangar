@@ -1,4 +1,5 @@
 import { Component, inject, signal, type OnDestroy, type OnInit } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Api, errorText } from '../api';
 import { ago, when } from '../format';
 import type { ServerSecret, SystemInfo, UpdateCheck } from '../types';
@@ -20,7 +21,7 @@ interface Running {
 /** Servidor (solo admin): versión de hangar con su actualización (D-109) y secretos del servidor (D-108). */
 @Component({
   selector: 'hangar-server',
-  imports: [Icon],
+  imports: [Icon, RouterLink],
   template: `
     <header class="topbar">
       <div class="titles">
@@ -128,10 +129,10 @@ interface Running {
             </div>
           </div>
           <div class="pad">
-            <p class="lead">En el servidor, corre el comando de cada app y reemplaza <span class="mono">.github/workflows/deploy.yml</span> en su repo con el archivo que muestra.</p>
+            <p class="lead">Abre la conexión de cada app y reemplaza el archivo del workflow en su repo por el que muestra (paso 4). Las llaves y los secrets no cambian.</p>
             <ul class="cmds">
               @for (a of sys()!.workflows_outdated!; track a) {
-                <li><span class="mono">sudo hangar ci setup {{ a }}</span></li>
+                <li><a [routerLink]="['/apps', a, 'conectar']">{{ a }}</a> <span class="faint mono">· sudo hangar ci setup {{ a }}</span></li>
               }
             </ul>
           </div>

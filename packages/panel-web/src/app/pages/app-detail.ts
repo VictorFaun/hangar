@@ -59,6 +59,9 @@ const CONFIG_TEXT: Record<string, string> = {
           }
         </div>
         <div class="selectors">
+          @if (session.can('admin')) {
+            <a class="btn sm connect" [routerLink]="['/apps', app(), 'conectar']"><hangar-icon name="git" [size]="14" />Conectar repo</a>
+          }
           @if (components().length > 1) {
             <div class="segmented" aria-label="Componente">
               @for (c of components(); track c) {
@@ -349,7 +352,8 @@ const CONFIG_TEXT: Record<string, string> = {
     .title { display: flex; align-items: center; gap: 10px; font-size: 24px; }
     .head-sub { display: flex; align-items: center; gap: 14px; font-size: 13.5px; }
     .head-sub a { display: inline-flex; align-items: center; gap: 4px; font-weight: 560; }
-    .selectors { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .selectors { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+    .connect { white-space: nowrap; }
     .gap { margin-bottom: 16px; }
     .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
     .subnav { padding: 6px; display: grid; gap: 1px; position: sticky; top: 16px; }

@@ -238,14 +238,21 @@ Para convertir apps que ya existen en un proyecto, sin perder releases ni datos:
 
 ## Conectar el repo de GitHub
 
+Lo más simple es el panel: en la app, **Conectar repo**. Muestra los cuatro pasos con todo listo para copiar: genera las llaves de la app, dice qué environments y secrets crear en GitHub, entrega el workflow y, después del primer push, confirma que llegó el deploy. Al crear una app desde el panel, termina en esa página.
+
+Desde la terminal es lo mismo en dos comandos:
+
 ```bash
-hangar ci setup api-tienda
+sudo hangar ci keys api-tienda     # llaves de deploy propias de la app (se muestran una sola vez)
+sudo hangar ci setup api-tienda    # qué crear en GitHub y el workflow
 ```
 
-Muestra exactamente qué crear y el workflow para el repo:
+Cada app tiene su propio par de llaves (`standard` y `protected`). Solo sirven para desplegar esa app: si una se filtra, no da acceso a las demás, y cambiarla (`hangar ci keys api-tienda --yes`) no toca los otros repos. Las llaves del servidor que mostró el instalador siguen funcionando para cualquier app; `hangar ci rotate-keys` las cambia.
 
-- **Secrets** (de organización o del repo): `HOSTINGER1_HOST`, `HOSTINGER1_PORT`, `HOSTINGER1_KNOWN_HOSTS` y `HOSTINGER1_DEPLOY_KEY` (la llave `standard`).
-- **Environment `production`** en el repo, con revisores obligatorios y el secret `HOSTINGER1_DEPLOY_KEY_PROTECTED` (la llave `protected`). GitHub no permite secrets de environment a nivel de organización, así que va en cada repo.
+Lo que va en GitHub:
+
+- **Secrets** del repo: `HOSTINGER1_HOST`, `HOSTINGER1_PORT`, `HOSTINGER1_KNOWN_HOSTS` y `HOSTINGER1_DEPLOY_KEY` (la llave `standard` de la app).
+- **Environment `production`** en el repo, con revisores obligatorios y el secret `HOSTINGER1_DEPLOY_KEY_PROTECTED` (la llave `protected` de la app). GitHub no permite secrets de environment a nivel de organización, así que va en cada repo.
 - **Environment `auto`**, sin reglas.
 
 `scripts/setup-github-repo.sh mi-org/api-tienda hostinger1` crea los environments con la CLI `gh`.
@@ -377,8 +384,11 @@ hangar remove api-tienda            # respalda todo y borra la app (pide escribi
 hangar status                         # apps y entornos: estado, dominio, puerto, release, CPU, RAM
 hangar logs api-tienda@prod --follow  # PM2 y Nginx; --app o --nginx para filtrar, -n líneas
 hangar doctor                         # servicios, configuración, certificados, disco, RAM, procesos, healthcheck de las APIs y backups
+hangar report                         # informe completo: doctor, apps, deploys, backups y errores de la semana
 hangar alert test                     # prueba el canal de alertas
 ```
+
+`hangar doctor` es la revisión corta. `hangar report` es para cuando algo falla o quieres una foto completa: copia su salida y compártela (no trae contraseñas, llaves ni valores de `.env`). En el panel, la página **Estado** muestra los dos y tiene botones para copiarlos.
 
 ### Tareas programadas
 

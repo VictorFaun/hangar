@@ -429,8 +429,8 @@ export class NewAppPage {
     try {
       const r = await this.api.act('/api/apps', { ...this.input(), apply: this.applyNow() }, `Crear ${this.name()} necesita tu código TOTP.`);
       if (r === undefined) return;
-      this.toasts.show('ok', `${this.name()} ${this.project() ? 'creado' : 'creada'}`, this.applyNow() ? 'Siguiente paso: hangar ci setup para conectar el repo.' : 'Aplícala cuando los DNS estén listos.');
-      await this.router.navigate(['/apps', this.name()]);
+      this.toasts.show('ok', `${this.name()} ${this.project() ? 'creado' : 'creada'}`, this.applyNow() ? 'Siguiente paso: conectar su repo de GitHub.' : 'Aplícala cuando los DNS estén listos; después conecta su repo.');
+      await this.router.navigate(this.applyNow() ? ['/apps', this.name(), 'conectar'] : ['/apps', this.name()]);
     } catch (e) {
       this.error.set(errorText(e));
     } finally {

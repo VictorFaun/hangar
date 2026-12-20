@@ -291,6 +291,8 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   type EnvParams = { app: string; env: string; component?: string };
 
   app.get('/api/system', async (req) => opts.hangar.system(actor(req)));
+  // Informe del servidor (D-111): lo ve cualquier rol; no trae secretos.
+  app.get('/api/report', async (req) => opts.hangar.report(actor(req)));
 
   app.get('/api/apps', async (req) => groupStatus(await opts.hangar.status(actor(req))));
 
@@ -566,6 +568,18 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
       return { ok: true, result: await opts.hangar.newApp(actor(req), input, applyNow !== false) };
     },
   );
+
+  // Conectar el repo de una app (D-110): lo que va en GitHub y sus llaves de deploy propias.
+  app.get<{ Params: { app: string } }>('/api/apps/:app/connect', admin, async (req) => opts.hangar.ciSetup(actor(req), req.params.app));
+  const keysBody = { type: 'object', additionalProperties: false, properties: { confirm: str(40) } } as const;
+  app.post<{ Params: { app: string }; Body: { confirm?: string } | undefined }>('/api/apps/:app/keys', { ...admin, schema: { body: keysBody } }, async (req, reply) => {
+    const a = req.params.app;
+    // Reemplazar llaves corta los deploys de ese repo hasta cambiar sus secrets: se escribe el nombre.
+    const setup = await opts.hangar.ciSetup(actor(req), a);
+    if (setup.keys.app.length > 0 && req.body?.confirm !== a) return reply.code(400).send({ error: `${a} ya tiene llaves: escribe el nombre de la app (${a}) para reemplazarlas` });
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.ciKeys(actor(req), a) };
+  });
 
   app.get<{ Params: { app: string } }>('/api/registry/:app', admin, async (req) => opts.hangar.registryText(actor(req), req.params.app));
   const registryBody = { type: 'object', required: ['text'], additionalProperties: false, properties: { text: str(64 * 1024) } } as const;

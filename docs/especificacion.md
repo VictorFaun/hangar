@@ -114,7 +114,13 @@ command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard",n
 command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=protected",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 BBBB... hangar-protected
 ```
 
-`/etc/sudoers.d/hangar` permite a `hangar-deploy` ejecutar como `hangar-apps` exactamente esas dos líneas de comando, con su argumento `--scope` fijo. El deploy completo corre como `hangar-apps`: no necesita root.
+Además, cada app puede tener sus propias llaves (`hangar ci keys <app>`, D-110), con `--app=<app>` en el comando forzado:
+
+```
+command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard --app=api-tienda",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 CCCC... hangar-standard-api-tienda
+```
+
+`/etc/sudoers.d/hangar` permite a `hangar-deploy` ejecutar como `hangar-apps` exactamente esas líneas de comando: `--scope` fijo y, en las llaves de una app, `--app=<app>`. `ci-gate` rechaza con código 2 cualquier otro argumento y `--app` fuera de `^[a-z][a-z0-9-]{0,30}$`. El deploy completo corre como `hangar-apps`: no necesita root.
 
 `ci-gate` lee el pedido desde `SSH_ORIGINAL_COMMAND`. Comandos:
 
@@ -138,6 +144,7 @@ Reglas:
 - Sin `entorno`: destinos = entornos de la unidad con `branch` igual a la rama y `deploy` distinto de `manual`.
 - Con `entorno`: ese entorno, aunque sea `manual`. Su `branch`, si la tiene, debe coincidir con la rama.
 - Un destino protegido con `--scope=standard` se rechaza con código 4.
+- Con `--app=<app>`, `resolve` y `deploy` de otra app se rechazan con código 4 ("esta llave es de <app>"). `ping` responde igual.
 - El paquete se guarda primero en `/var/lib/hangar/tmp/` con un máximo de 500 MB. Se extrae rechazando rutas absolutas, `..`, enlaces simbólicos o duros que apunten fuera de la release, y archivos de dispositivo.
 
 Códigos de salida:
@@ -188,6 +195,8 @@ El servidor, la app y el componente quedan escritos en el archivo.
 
 `<SERVIDOR>` es el nombre del servidor en mayúsculas, con `_` en lugar de `-`, y va escrito en el workflow.
 
+**Llaves**: `<SERVIDOR>_DEPLOY_KEY` y `<SERVIDOR>_DEPLOY_KEY_PROTECTED` llevan las llaves propias de la app (`hangar ci keys <app>`), que solo sirven para desplegar esa app. Las del servidor (las que mostró el instalador) siguen sirviendo para cualquier app. `ci setup` dice si la app ya tiene llaves propias y cuándo llegó su último deploy desde GitHub.
+
 **Environments de cada repo de proyecto**: `production` (con revisores obligatorios y el secreto protegido) y `auto` (sin reglas). `scripts/setup-github-repo.sh <owner/repo> <servidor>` los crea con la CLI `gh`, y `hangar ci setup <unidad>` muestra exactamente qué ejecutar.
 
 **Tags**: los workflows no dependen de tags del repo de hangar. `release.yml` publica la versión y su paquete; ya no mueve `v1`.
@@ -208,7 +217,9 @@ Todos en `/etc/hangar/secrets/` (root, 700; archivos 600), fuera de git:
 
 `hangar secret list | set <nombre> [--stdin] | unset <nombre>` maneja solo `github.token`, `smtp.password` y `telegram.token` (D-108): `set` lee el valor de la entrada estándar (o lo pide sin mostrarlo), escribe el archivo con 600 y deja una línea en `audit.log` sin el valor; `list` dice cuáles están cargados, nunca los valores. Cambiar `github.token` hace que el próximo `doctor` vuelva a consultar la última versión. El panel usa estos mismos comandos (admin y código TOTP). Los demás secretos de la tabla siguen fuera del panel.
 
-Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el servidor: el instalador las genera, muestra la privada una sola vez para copiarla a GitHub y deja solo la pública en `authorized_keys`. `hangar ci rotate-keys` genera un par nuevo.
+Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el servidor: el instalador las genera, muestra la privada una sola vez para copiarla a GitHub y deja solo la pública en `authorized_keys`. `hangar ci rotate-keys` genera un par nuevo de las llaves del servidor, sin tocar las de cada app.
+
+`hangar ci keys <app> [--yes]` (D-110) crea las dos llaves propias de una app y devuelve las privadas una sola vez. Si la app ya tenía, las reemplaza (con `--yes`, o confirmando en la terminal): las anteriores dejan de servir y los otros repos no cambian. `hangar remove <app>` borra sus llaves. Desde el panel: admin, código TOTP y, para reemplazar, el nombre de la app escrito.
 
 `basic_auth` se maneja con `hangar basic-auth set|remove <ref>@<entorno> <usuario>`.
 
@@ -282,6 +293,12 @@ alerts:
 ```
 
 `hangar alert test` envía un mensaje de prueba. Se implementan los dos canales.
+
+### Estado del servidor: `doctor` y `report`
+
+- `hangar doctor`: las revisiones, una por línea (`✓` bien, `!` aviso, `✗` problema). Sale con 1 si hay algún problema. Solo `doctor --alert` (cron) guarda los reinicios vistos de cada proceso: una consulta a mano o desde el panel no mueve esa base, así la alerta sigue viendo los reinicios desde su última revisión.
+- `hangar report` (D-111): informe completo en texto plano para revisar o compartir. Trae versiones, recursos, módulos, la revisión de doctor (problemas primero), los avisos de configuración, cada app con su repo, si tiene llaves propias, su último deploy desde GitHub y el estado de cada entorno, el último backup y los errores y reversiones de `audit.log` de los últimos 7 días (hasta 15). Nunca incluye secretos, llaves ni valores de `.env`. Sale con 0. Con `--json` trae los mismos datos, más `summary` (el texto de doctor) y `text` (el informe).
+- El panel muestra los dos en la página **Estado**, para todos los roles, con botones para copiar el resumen y el informe.
 
 ## 13. Versiones y actualizaciones
 

@@ -41,6 +41,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
             <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" aria-keyshortcuts="g i"><hangar-icon name="home" [size]="17" />Inicio</a>
             <a routerLink="/apps" routerLinkActive="active" aria-keyshortcuts="g a"><hangar-icon name="grid" [size]="17" />Apps</a>
             <a routerLink="/backups" routerLinkActive="active" aria-keyshortcuts="g b"><hangar-icon name="db" [size]="17" />Backups</a>
+            <a routerLink="/estado" routerLinkActive="active" aria-keyshortcuts="g e"><hangar-icon name="monitor" [size]="17" />Estado</a>
             <a routerLink="/auditoria" routerLinkActive="active" aria-keyshortcuts="g u"><hangar-icon name="audit" [size]="17" />Auditoría</a>
             @if (session.can('admin')) {
               <a routerLink="/servidor" routerLinkActive="active"
@@ -71,7 +72,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
               </button>
               <button class="ghost icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión" (click)="logout()"><hangar-icon name="logout" [size]="16" /></button>
             </div>
-            <p class="keys" title="g y luego i, a, b o u: Inicio, Apps, Backups, Auditoría"><kbd>/</kbd> buscar · <kbd>g</kbd> <kbd>a</kbd> ir a apps</p>
+            <p class="keys" title="g y luego i, a, b, e o u: Inicio, Apps, Backups, Estado, Auditoría"><kbd>/</kbd> buscar · <kbd>g</kbd> <kbd>a</kbd> ir a apps</p>
           </div>
         </aside>
         <main>
@@ -99,6 +100,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
               <span class="grow"></span>
               <span class="pill" [class.ok]="!!sys()">{{ sys()?.hostname ?? 'servidor' }}</span>
             </div>
+            <a class="item" routerLink="/estado" (click)="more.set(false)"><hangar-icon name="monitor" [size]="20" />Estado</a>
             <a class="item" routerLink="/auditoria" (click)="more.set(false)"><hangar-icon name="audit" [size]="20" />Auditoría</a>
             @if (session.can('admin')) {
               <a class="item" routerLink="/servidor" (click)="more.set(false)"
@@ -208,7 +210,7 @@ export class App {
       if (!(e instanceof NavigationEnd)) return;
       this.more.set(false);
       this.searchOpen.set(false);
-      this.inMore.set(/^\/(auditoria|accesos|servidor)/.test(e.urlAfterRedirects));
+      this.inMore.set(/^\/(auditoria|accesos|servidor|estado)/.test(e.urlAfterRedirects));
     });
   }
 
@@ -239,7 +241,7 @@ export class App {
       this.lastG = Date.now();
       return;
     }
-    const routes: Record<string, string> = { i: '/', a: '/apps', b: '/backups', u: '/auditoria' };
+    const routes: Record<string, string> = { i: '/', a: '/apps', b: '/backups', e: '/estado', u: '/auditoria' };
     if (Date.now() - this.lastG < 1000 && routes[e.key]) {
       this.lastG = 0;
       void this.router.navigateByUrl(routes[e.key]!);

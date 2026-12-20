@@ -11,6 +11,8 @@ import type { BackupList, DeployHistory, SystemInfo } from '../insights';
 import type { StatusRow } from '../ops';
 import type { ReleaseRow } from '../deploy/release';
 import { assertServerSecret, cleanSecretValue, type SecretInfo } from '../secrets';
+import type { AppKeys, CiSetup } from '../ci';
+import type { ServerReport } from '../report';
 
 /** Quién hace la petición, para la auditoría de hangar. */
 export interface PanelActor {
@@ -241,6 +243,11 @@ export class PanelHangar {
     return this.runner.json(['system'], a);
   }
 
+  /** Informe completo: doctor, apps, backups y errores recientes (D-111). */
+  report(a: PanelActor): Promise<ServerReport> {
+    return this.runner.json(['report'], a);
+  }
+
   status(a: PanelActor, app?: string): Promise<StatusRow[]> {
     return this.runner.json(['status', ...(app ? [name(app, 'app')] : [])], a);
   }
@@ -357,6 +364,16 @@ export class PanelHangar {
   }
 
   /** Secretos del servidor (D-108): solo si están cargados, nunca los valores. */
+  /** Lo que hay que crear en GitHub para conectar el repo de una app (D-110). */
+  ciSetup(a: PanelActor, app: string): Promise<CiSetup> {
+    return this.runner.json(['ci', 'setup', name(app, 'app')], a);
+  }
+
+  /** Llaves de deploy propias de la app: las privadas vuelven una sola vez (D-110). */
+  ciKeys(a: PanelActor, app: string): Promise<AppKeys> {
+    return this.runner.json(['ci', 'keys', name(app, 'app'), '--yes'], a);
+  }
+
   secrets(a: PanelActor): Promise<SecretInfo[]> {
     return this.runner.json(['secret', 'list'], a) as Promise<SecretInfo[]>;
   }

@@ -1,6 +1,7 @@
-import { readdir, readFile, writeFile as fsWrite } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, stat, writeFile as fsWrite } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import { authorizedKeyLine, ciSetup, rotateKeys, secretPrefix, WORKFLOW_REVISION } from '../src/ci';
+import { appKeys, ciSetup, rotateKeys, secretPrefix, WORKFLOW_REVISION } from '../src/ci';
+import { authorizedKeyLine, listDeployKeys, parseKeyLine, removeAppKeys } from '../src/deploykeys';
 import { VERSION } from '../src/version';
 import { loadConfig } from '../src/config/load';
 import { exists } from '../src/fsx';
@@ -194,5 +195,98 @@ describe('ci rotate-keys', () => {
     const r = await rotateKeys(env.sys, m, undefined, { yes: true });
     expect(r.map((k) => k.secret)).toEqual(['VPS_1_DEPLOY_KEY', 'VPS_1_DEPLOY_KEY_PROTECTED']);
     expect((await readFile(env.sys.paths.deployAuthorizedKeys, 'utf8')).trim().split('\n')).toHaveLength(2);
+  });
+});
+
+describe('ci keys (llaves de una app, D-110)', () => {
+  function fakeKeygen(t: TestEnv) {
+    let n = 0;
+    t.runner.on('ssh-keygen', async (c) => {
+      const file = c.args[c.args.indexOf('-f') + 1]!;
+      n++;
+      await fsWrite(file, `PRIVADA-${n}\n`);
+      await fsWrite(`${file}.pub`, `ssh-ed25519 PUB${n} ${c.args[c.args.indexOf('-C') + 1]}\n`);
+      return {};
+    });
+  }
+
+  it('la línea de una app fija --app y se reconoce', () => {
+    const line = authorizedKeyLine('standard', 'ssh-ed25519 AAA hangar-standard-clinica', 'clinica');
+    expect(line).toBe('command="sudo -u hangar-apps /opt/hangar/current/bin/ci-gate --scope=standard --app=clinica",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAA hangar-standard-clinica');
+    expect(parseKeyLine(line)).toEqual({ scope: 'standard', app: 'clinica' });
+    expect(parseKeyLine(authorizedKeyLine('protected', 'ssh-ed25519 B x'))).toEqual({ scope: 'protected' });
+    expect(parseKeyLine('ssh-ed25519 AAA alguien')).toBeUndefined();
+    expect(() => authorizedKeyLine('standard', 'ssh-ed25519 AAA', 'Mala App')).toThrow(/inválida/);
+  });
+
+  it('crea las dos llaves de la app sin tocar las del servidor ni las de otras apps; reemplazar pide --yes', async () => {
+    env = await setup();
+    fakeKeygen(env);
+    const ak = env.sys.paths.deployAuthorizedKeys;
+    await env.put('home/hangar-deploy/.ssh/authorized_keys', `${authorizedKeyLine('standard', 'ssh-ed25519 SERV1 hangar-standard')}\n${authorizedKeyLine('protected', 'ssh-ed25519 SERV2 hangar-protected')}\n${authorizedKeyLine('standard', 'ssh-ed25519 OTRA hangar-standard-api-tienda', 'api-tienda')}\n`);
+    const m = await loadConfig(env.sys.paths);
+
+    const r = await appKeys(env.sys, m, 'clinica');
+    expect(r.replaced).toBe(false);
+    expect(r.keys.map((k) => [k.scope, k.secret, k.privateKey])).toEqual([
+      ['standard', 'VPS_1_DEPLOY_KEY', 'PRIVADA-1\n'],
+      ['protected', 'VPS_1_DEPLOY_KEY_PROTECTED', 'PRIVADA-2\n'],
+    ]);
+    expect(await listDeployKeys(env.sys)).toEqual([{ scope: 'standard' }, { scope: 'protected' }, { scope: 'standard', app: 'api-tienda' }, { scope: 'standard', app: 'clinica' }, { scope: 'protected', app: 'clinica' }]);
+    expect(await readdir(env.sys.paths.tmpDir)).toEqual([]);
+
+    await expect(appKeys(env.sys, m, 'clinica')).rejects.toThrow(/--yes/);
+    const again = await appKeys(env.sys, m, 'clinica', { yes: true });
+    expect(again.replaced).toBe(true);
+    const text = await readFile(ak, 'utf8');
+    expect(text).not.toContain('PUB1 ');
+    expect(text).toContain('PUB3 hangar-standard-clinica');
+    expect(text).toContain('SERV1');
+    expect(text).toContain('OTRA');
+
+    // rotate-keys cambia solo las del servidor.
+    await rotateKeys(env.sys, m, ['standard'], { yes: true });
+    const after = await readFile(ak, 'utf8');
+    expect(after).not.toContain('SERV1');
+    expect(after).toContain('PUB3 hangar-standard-clinica');
+
+    const setupInfo = await ciSetup(env.sys, m, parseRef('clinica'));
+    expect(setupInfo.keys).toEqual({ app: ['standard', 'protected'], server: ['standard', 'protected'] });
+
+    expect(await removeAppKeys(env.sys, 'clinica')).toBe(true);
+    expect(await removeAppKeys(env.sys, 'clinica')).toBe(false);
+    expect((await listDeployKeys(env.sys)).filter((k) => k.app === 'clinica')).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('no cambia los permisos de /var/lib/hangar/tmp (ahí escribe ci-gate)', async () => {
+    env = await setup();
+    fakeKeygen(env);
+    await mkdir(env.sys.paths.tmpDir, { recursive: true });
+    await chmod(env.sys.paths.tmpDir, 0o2770);
+    const m = await loadConfig(env.sys.paths);
+    await appKeys(env.sys, m, 'clinica');
+    await rotateKeys(env.sys, m, ['standard'], { yes: true });
+    expect((await stat(env.sys.paths.tmpDir)).mode & 0o7777).toBe(0o2770);
+  });
+
+  it('app desconocida y --dry-run sin cambios', async () => {
+    env = await setup();
+    fakeKeygen(env);
+    const m = await loadConfig(env.sys.paths);
+    await expect(appKeys(env.sys, m, 'nada')).rejects.toThrow();
+    const dry = { ...env.sys, dryRun: true, changes: [] };
+    const d = await appKeys(dry, m, 'clinica');
+    expect(d.keys.map((k) => k.privateKey)).toEqual([undefined, undefined]);
+    expect(await exists(env.sys.paths.deployAuthorizedKeys)).toBe(false);
+    expect(env.runner.calls).toEqual([]);
+  });
+
+  it('ci setup cuenta el último deploy desde GitHub', async () => {
+    env = await setup();
+    await env.put('var/lib/hangar/workflows.json', JSON.stringify({ 'clinica/api@qa': { revision: 2, repo: 'mi-org/clinica', at: '2026-12-01T10:00:00.000Z' }, 'clinica/web@prod': { revision: 1, repo: 'mi-org/clinica', at: '2026-12-02T10:00:00.000Z' }, 'api-tienda@prod': { revision: 2, repo: 'mi-org/api-tienda', at: '2026-12-03T10:00:00.000Z' } }));
+    const m = await loadConfig(env.sys.paths);
+    const r = await ciSetup(env.sys, m, parseRef('clinica'));
+    expect(r.last_deploy).toEqual({ ref: 'clinica/web@prod', revision: 1, repo: 'mi-org/clinica', at: '2026-12-02T10:00:00.000Z' });
+    expect(r.keys).toEqual({ app: [], server: [] });
   });
 });

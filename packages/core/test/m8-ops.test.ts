@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { alertTest, sendAlert } from '../src/alerts';
 import { loadConfig } from '../src/config/load';
 import type { ServerConfig } from '../src/config/types';
-import { backupChecks, certChecks, doctorAlert, healthChecks, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, workflowCheck, type DoctorReport } from '../src/doctor';
+import { backupChecks, certChecks, doctorAlert, formatDoctor, healthChecks, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, workflowCheck, type DoctorReport } from '../src/doctor';
+import { serverReport } from '../src/report';
 import { WORKFLOW_REVISION } from '../src/ci';
 import { recordWorkflow } from '../src/workflows';
 import { cleanup, logFiles, logs, status } from '../src/ops';
@@ -219,10 +220,45 @@ describe('doctor', () => {
     expect(await workflowCheck(env.sys, { model, memory: {} })).toEqual([]);
   });
 
-  it('runDoctor guarda la memoria entre ejecuciones', async () => {
+  it('runDoctor guarda la memoria entre ejecuciones; los reinicios vistos, solo con baseline (cron)', async () => {
     env = await setup();
-    await runDoctor(env.sys, [async (_s, ctx) => ((ctx.memory.restarts = { x: 1 }), [])]);
-    expect(JSON.parse(await readFile(env.sys.paths.doctorStateFile, 'utf8'))).toEqual({ restarts: { x: 1 } });
+    const check = async (_s: Sys, ctx: { memory: { restarts?: Record<string, number>; version_check?: { at: string } } }) => ((ctx.memory.restarts = { x: 1 }), (ctx.memory.version_check = { at: 'hoy' }), []);
+    await runDoctor(env.sys, [check], { baseline: true });
+    expect(JSON.parse(await readFile(env.sys.paths.doctorStateFile, 'utf8'))).toEqual({ restarts: { x: 1 }, version_check: { at: 'hoy' } });
+    // Una consulta a mano o desde el panel no mueve la base que usa la alerta de cron.
+    await runDoctor(env.sys, [async (_s, ctx) => ((ctx.memory.restarts = { x: 9 }), [])]);
+    expect(JSON.parse(await readFile(env.sys.paths.doctorStateFile, 'utf8'))).toEqual({ restarts: { x: 1 }, version_check: { at: 'hoy' } });
+    await fsWrite(env.sys.paths.doctorStateFile, '{}');
+    await runDoctor(env.sys, [async (_s, ctx) => ((ctx.memory.restarts = { x: 9 }), [])]);
+    expect(JSON.parse(await readFile(env.sys.paths.doctorStateFile, 'utf8'))).toEqual({});
+  });
+
+  it('report: doctor, apps, backups y errores recientes en un texto sin secretos', async () => {
+    env = await setup();
+    await env.put('etc/hangar/secrets/telegram.token', '123456:TOKEN-SECRETO');
+    await recordWorkflow(env.sys, ['api-tienda@prod'], { revision: 1, repo: 'usuario/api-tienda' });
+    const now = env.sys.now().getTime();
+    const entry = (days: number, result: string, extra: object = {}) => JSON.stringify({ ts: new Date(now - days * 86_400_000).toISOString(), origin: 'ci', user: 'github:standard', command: 'deploy', args: { ref: 'api-tienda@qa' }, result, ...extra });
+    await env.put('var/lib/hangar/audit.log', [entry(10, 'error', { error: 'viejo' }), entry(1, 'ok'), entry(0.5, 'reverted', { error: 'el healthcheck falló' })].join('\n') + '\n');
+    const r = await serverReport(env.sys);
+    expect(r.server).toBe('vps1');
+    expect(r.apps.map((a) => [a.name, a.own_keys, a.github?.revision, a.envs.length])).toEqual([['api-tienda', false, 1, 2]]);
+    expect(r.recent_errors.map((e) => e.error)).toEqual(['el healthcheck falló']);
+    expect(r.counts.errors + r.counts.warnings + r.counts.ok).toBe(r.doctor.checks.length);
+    expect(r.summary).toBe(formatDoctor(r.doctor));
+    expect(r.text).toContain('Informe de hangar · vps1');
+    expect(r.text).toContain('== Apps (1) ==');
+    expect(r.text).toContain('api-tienda · sin repo · sin llaves propias · último deploy desde GitHub');
+    expect(r.text).toContain('(workflow antiguo, revisión 1)');
+    expect(r.text).toContain('api-tienda@qa: en pausa · qa-api.tienda.cl · puerto 3002');
+    expect(r.text).toContain('deploy api-tienda@qa (ci, github:standard): revertido: el healthcheck falló');
+    expect(r.text).not.toContain('viejo');
+    expect(r.text).not.toContain('TOKEN-SECRETO');
+    // Los problemas van primero.
+    const lines = r.text.split('\n');
+    const head = lines.findIndex((l) => l.startsWith('== Revisión'));
+    const marks = lines.slice(head + 1, head + 1 + r.doctor.checks.length).map((l) => l[0]);
+    expect(marks).toEqual([...marks].sort((a, b) => '✗!✓'.indexOf(a!) - '✗!✓'.indexOf(b!)));
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { doctorAlert, installerConfig, loadConfig, regenerateAll, runDoctor, upgradeApply, upgradePlan, VERSION, writeSystemFiles } from '@hangar/core';
+import { doctorAlert, formatDoctor, formatReport, installerConfig, serverReport, loadConfig, regenerateAll, runDoctor, upgradeApply, upgradePlan, VERSION, writeSystemFiles } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { action } from '../run';
 
@@ -11,16 +11,27 @@ export function registerSystemCommands(program: Command): void {
     .action(
       action(async (opts: { alert?: boolean }, cmd: Command) => {
         const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
-        const report = await runDoctor(sys);
+        const report = await runDoctor(sys, undefined, { baseline: Boolean(opts.alert) });
         const alert = opts.alert ? await doctorAlert(sys, (await loadConfig(sys.paths)).server, report) : undefined;
         out.result(alert ? { ...report, alert } : report, () =>
           [
-            ...report.checks.map((c) => `${c.level === 'ok' ? '✓' : c.level === 'warning' ? '!' : '✗'} ${c.message}`),
-            report.ok ? 'Todo en orden.' : 'Hay problemas que revisar.',
+            formatDoctor(report),
             ...(alert ? [`Alerta: ${alert.sent ? 'enviada' : 'no enviada'} (${alert.reason})${alert.deliveries.filter((d) => !d.ok).map((d) => `; ${d.channel}: ${d.error}`).join('')}`] : []),
           ].join('\n'),
         );
         return report.ok ? 0 : 1;
+      }),
+    );
+
+  program
+    .command('report')
+    .description('Informe completo del servidor para revisar o compartir: doctor, apps, deploys, backups y errores recientes')
+    .action(
+      action(async (_o: unknown, cmd: Command) => {
+        const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
+        const report = await serverReport(sys);
+        out.result(report, () => formatReport(report));
+        return 0;
       }),
     );
 

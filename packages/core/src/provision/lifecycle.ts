@@ -2,6 +2,7 @@
  * Ciclo de vida de los entornos (plan 1.3 y 1.10): pause, resume, restart,
  * env list/add/remove y remove de una app completa.
  */
+import { removeAppKeys } from '../deploykeys';
 import path from 'node:path';
 import { isMap, isScalar, YAMLMap, type Document } from 'yaml';
 import { audited } from '../audit';
@@ -304,6 +305,8 @@ export async function removeApp(sys: Sys, model: ConfigModel, name: string, opts
       await dropLockFile(sys, u.vhost);
     }
     await remove(sys, sys.paths.appDir(name), { recursive: true });
+    // Sus llaves de deploy dejan de servir (D-110): una app nueva con el mismo nombre tendrá otras.
+    await removeAppKeys(sys, name);
     await deleteRegistry(sys, name);
     await commitEtc(sys, `remove ${name}`);
     return { removed: app.units.map((u) => u.ref), backups };

@@ -2,18 +2,18 @@
  * Preparación de GitHub (plan 1.6, especificación 6): `hangar ci setup` muestra los secrets,
  * environments y el workflow de una unidad; `hangar ci rotate-keys` cambia las llaves de deploy.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import path from 'node:path';
 import { audited } from './audit';
 import { getApp, type ConfigModel } from './config/load';
 import type { ResolvedEnv } from './config/types';
 import type { Scope } from './deploy/gate';
+import { listDeployKeys, replaceKeys, SCOPES } from './deploykeys';
 import { ForbiddenError, InvalidInputError } from './errors';
-import { ensureDir, readText, writeFile } from './fsx';
-import { APPS_USER, DEPLOY_USER, type Ref } from './naming';
-import { mutateOk, record, type Sys } from './sys';
+import { readText } from './fsx';
+import type { Ref } from './naming';
+import type { Sys } from './sys';
 import { render } from './templates';
 import { VERSION } from './version';
+import { readWorkflowRecords, type WorkflowRecord } from './workflows';
 
 /**
  * Revisión del formato de los workflows que genera `hangar ci setup` (D-107). Sube solo cuando
@@ -60,6 +60,10 @@ export interface CiSetup {
   command: string;
   units: CiUnitSetup[];
   warnings: string[];
+  /** Llaves de deploy instaladas: las propias de la app (D-110) y las del servidor. */
+  keys: { app: Scope[]; server: Scope[] };
+  /** El último deploy que llegó desde GitHub para esta app (lo anota ci-gate). */
+  last_deploy?: WorkflowRecord & { ref: string };
 }
 
 function unique<T>(list: T[]): T[] {
@@ -140,9 +144,18 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
     { name: `${prefix}_HOST`, scope: 'repo', ...(host ? { value: host } : {}), note: 'IP o dominio del servidor' },
     { name: `${prefix}_PORT`, scope: 'repo', value: port, note: 'puerto SSH' },
     { name: `${prefix}_KNOWN_HOSTS`, scope: 'repo', ...(hostKey && host ? { value: `${port === '22' ? host : `[${host}]:${port}`} ${hostKey}` } : {}), note: 'huella del servidor (evita que otro se haga pasar por él)' },
-    { name: `${prefix}_DEPLOY_KEY`, scope: 'repo', note: 'llave privada standard (la mostró el instalador o hangar ci rotate-keys)' },
-    { name: `${prefix}_DEPLOY_KEY_PROTECTED`, scope: 'production', note: 'llave privada protected; solo en el environment production de este repo' },
+    { name: `${prefix}_DEPLOY_KEY`, scope: 'repo', note: `llave privada standard de esta app: la genera hangar ci keys ${app.name}` },
+    { name: `${prefix}_DEPLOY_KEY_PROTECTED`, scope: 'production', note: `llave privada protected de esta app (hangar ci keys ${app.name}); solo en el environment production de este repo` },
   ];
+  const installed = await listDeployKeys(sys);
+  const keys = {
+    app: SCOPES.filter((s) => installed.some((k) => k.scope === s && k.app === app.name)),
+    server: SCOPES.filter((s) => installed.some((k) => k.scope === s && k.app === undefined)),
+  };
+  const records = Object.entries(await readWorkflowRecords(sys))
+    .filter(([ref, r]) => ref.split(/[@/]/)[0] === app.name && typeof r.at === 'string')
+    .sort(([, x], [, y]) => y.at.localeCompare(x.at));
+  const last = records[0];
   if (!host) warnings.push('no se pudo saber la IP pública: agrega server.public_ip en server.yml o escribe el host a mano');
   return {
     app: app.name,
@@ -157,18 +170,14 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
     command: `scripts/setup-github-repo.sh ${repo ?? '<owner/repo>'} ${prefix.toLowerCase()}`,
     units,
     warnings,
+    keys,
+    ...(last ? { last_deploy: { ref: last[0], ...last[1] } } : {}),
   };
 }
 
 // ---------------------------------------------------------------------------
 // Llaves de deploy
 // ---------------------------------------------------------------------------
-
-export const SCOPES: Scope[] = ['standard', 'protected'];
-
-export function authorizedKeyLine(scope: Scope, publicKey: string): string {
-  return `command="sudo -u ${APPS_USER} /opt/hangar/current/bin/ci-gate --scope=${scope}",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ${publicKey.trim()}`;
-}
 
 export interface RotatedKey {
   scope: Scope;
@@ -178,40 +187,43 @@ export interface RotatedKey {
   secret: string;
 }
 
+function secretOf(prefix: string, s: Scope): string {
+  return s === 'standard' ? `${prefix}_DEPLOY_KEY` : `${prefix}_DEPLOY_KEY_PROTECTED`;
+}
+
 /**
- * `hangar ci rotate-keys [--scope]`: genera un par nuevo por alcance, reemplaza su línea en
- * authorized_keys y devuelve la privada para copiarla a GitHub. La llave anterior deja de servir
- * de inmediato (los deploys en curso terminan; los siguientes necesitan el secret nuevo).
+ * `hangar ci rotate-keys [--scope]`: genera un par nuevo por alcance para las llaves del servidor,
+ * reemplaza su línea en authorized_keys y devuelve la privada para copiarla a GitHub. La llave
+ * anterior deja de servir de inmediato (los deploys en curso terminan; los siguientes necesitan el
+ * secret nuevo). Las llaves propias de cada app no se tocan.
  */
 export async function rotateKeys(sys: Sys, model: ConfigModel, scopes: Scope[] = SCOPES, opts: { yes?: boolean } = {}): Promise<RotatedKey[]> {
   for (const s of scopes) if (!SCOPES.includes(s)) throw new InvalidInputError(`alcance inválido: ${s}`);
   if (!opts.yes && !sys.dryRun) throw new ForbiddenError('rotar las llaves corta los deploys hasta actualizar los secrets de GitHub: confirma con --yes');
   const prefix = secretPrefix(model.server.server.name);
-  const secretOf = (s: Scope) => (s === 'standard' ? `${prefix}_DEPLOY_KEY` : `${prefix}_DEPLOY_KEY_PROTECTED`);
-  return audited(sys, 'ci rotate-keys', { scopes }, async () => {
-    const file = sys.paths.deployAuthorizedKeys;
-    if (sys.dryRun) {
-      for (const s of scopes) record(sys, { action: 'write', target: file, detail: `llave nueva ${s}` });
-      return scopes.map((scope) => ({ scope, secret: secretOf(scope) }));
-    }
-    await ensureDir(sys, sys.paths.tmpDir, { mode: 0o700 });
-    const tmp = await mkdtemp(path.join(sys.paths.tmpDir, 'keys-'));
-    try {
-      const out: RotatedKey[] = [];
-      let lines = ((await readText(file)) ?? '').split('\n').filter((l) => l.trim() !== '');
-      for (const scope of scopes) {
-        const key = path.join(tmp, scope);
-        await mutateOk(sys, 'ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', `hangar-${scope}`, '-f', key]);
-        const publicKey = (await readFile(`${key}.pub`, 'utf8')).trim();
-        const privateKey = await readFile(key, 'utf8');
-        lines = [...lines.filter((l) => !l.includes(`--scope=${scope}"`)), authorizedKeyLine(scope, publicKey)];
-        out.push({ scope, publicKey, privateKey, secret: secretOf(scope) });
-      }
-      await ensureDir(sys, path.dirname(file), { mode: 0o700, owner: DEPLOY_USER, group: DEPLOY_USER });
-      await writeFile(sys, file, lines.join('\n') + '\n', { mode: 0o600, owner: DEPLOY_USER, group: DEPLOY_USER });
-      return out;
-    } finally {
-      await rm(tmp, { recursive: true, force: true });
-    }
-  });
+  return audited(sys, 'ci rotate-keys', { scopes }, async () => (await replaceKeys(sys, { scopes })).map((k) => ({ ...k, secret: secretOf(prefix, k.scope) })));
+}
+
+export interface AppKeys {
+  app: string;
+  /** Había llaves de esta app y se reemplazaron (las anteriores dejaron de servir). */
+  replaced: boolean;
+  keys: RotatedKey[];
+}
+
+/**
+ * `hangar ci keys <app>` (D-110): llaves de deploy propias de una app, standard y protected.
+ * ci-gate las acepta solo para esa app. Si ya había, reemplazarlas corta los deploys de ese repo
+ * hasta actualizar sus secrets, por eso pide --yes; los demás repos no se enteran.
+ */
+export async function appKeys(sys: Sys, model: ConfigModel, name: string, opts: { yes?: boolean } = {}): Promise<AppKeys> {
+  const app = getApp(model, name);
+  const replaced = (await listDeployKeys(sys)).some((k) => k.app === app.name);
+  if (replaced && !opts.yes && !sys.dryRun) throw new ForbiddenError(`${app.name} ya tiene llaves: las nuevas reemplazan a las actuales y sus deploys fallan hasta que actualices los secrets de su repo. Confirma con --yes`);
+  const prefix = secretPrefix(model.server.server.name);
+  return audited(sys, 'ci keys', { app: app.name }, async () => ({
+    app: app.name,
+    replaced,
+    keys: (await replaceKeys(sys, { scopes: SCOPES, app: app.name })).map((k) => ({ ...k, secret: secretOf(prefix, k.scope) })),
+  }));
 }

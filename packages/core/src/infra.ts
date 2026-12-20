@@ -9,7 +9,7 @@ import { audited } from './audit';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
 import { formatIssue } from './config/source';
 import { ForbiddenError, HangarError, InvalidInputError } from './errors';
-import { ensureDir, exists, listDir, readText, writeFile } from './fsx';
+import { ensureTmpDir, exists, listDir, readText, writeFile } from './fsx';
 import { commitEtc } from './gitconfig';
 import { createPaths } from './naming';
 import { mutate, query, record, type Sys } from './sys';
@@ -94,7 +94,7 @@ export async function configRestore(sys: Sys, repo: string, opts: { yes?: boolea
     throw new ForbiddenError(`/etc/hangar ya tiene ${current.length} app(s) registradas: config restore reemplaza la configuración. Confirma con --yes`);
   }
   return audited(sys, 'config restore', { repo, branch }, async () => {
-    await ensureDir(sys, sys.paths.tmpDir, { mode: 0o770 });
+    await ensureTmpDir(sys);
     const tmp = await fs.mkdtemp(path.join(sys.paths.tmpDir, 'infra-'));
     try {
       const stage = path.join(tmp, 'root');

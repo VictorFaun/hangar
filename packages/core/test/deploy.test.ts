@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load';
 import { GateExit } from '../src/errors';
 import { extractPackage, PackageError, receivePackage, safeEntryPath, symlinkInside } from '../src/deploy/extract';
-import { gateCode, parseGateCommand, parseScope, resolveTargets, runGate } from '../src/deploy/gate';
+import { gateCode, parseGateCommand, parseGateKey, parseScope, resolveTargets, runGate } from '../src/deploy/gate';
 import { WORKFLOW_REVISION } from '../src/ci';
 import { outdatedWorkflows, readWorkflowRecords } from '../src/workflows';
 import { activateRelease, currentRelease, listReleases, promote, rollback } from '../src/deploy/release';
@@ -230,6 +230,13 @@ describe('ci-gate: protocolo', () => {
     expect(parseScope(['--scope=protected'])).toBe('protected');
     expect(() => parseScope(['--scope=root'])).toThrow();
     expect(() => parseScope([])).toThrow();
+    // D-110: las llaves de una app agregan --app=<app>, y nada más.
+    expect(parseGateKey(['--scope=standard'])).toEqual({ scope: 'standard' });
+    expect(parseGateKey(['--scope=standard', '--app=clinica'])).toEqual({ scope: 'standard', app: 'clinica' });
+    expect(() => parseScope(['--scope=standard', '--app=clinica'])).toThrow();
+    for (const bad of [['--app=clinica'], ['--scope=standard', '--app=Clinica'], ['--scope=standard', '--app=a', '--app=b'], ['--scope=standard', '--app=a', 'x'], ['--scope=standard', '--app=../x'], ['--scope=standard', '--app=']]) {
+      expect(() => parseGateKey(bad), bad.join(' ')).toThrow();
+    }
     expect(parseGateCommand('ping')).toEqual({ cmd: 'ping' });
     expect(parseGateCommand('deploy clinica/api a1b2c3d qa mi-org/clinica')).toMatchObject({ unit: { app: 'clinica', component: 'api' }, commit: 'a1b2c3d' });
     expect(parseGateCommand('deploy clinica/api a1b2c3d qa mi-org/clinica')).not.toHaveProperty('workflow');
@@ -263,6 +270,17 @@ describe('ci-gate: protocolo', () => {
     await expect(runGate(env.sys, 'standard', 'deploy api-tienda a1b2c3d main usuario/api-tienda', io().io)).rejects.toMatchObject({ code: GateExit.FORBIDDEN });
     await expect(runGate(env.sys, 'protected', 'deploy api-tienda a1b2c3d main otro/api-tienda', io().io)).rejects.toMatchObject({ code: GateExit.FORBIDDEN });
     expect(await exists(path.join(env.sys.paths.envDir({ app: 'api-tienda', env: 'prod' }), 'current'))).toBe(false);
+  });
+
+  it('la llave de una app solo sirve para esa app (D-110)', async () => {
+    env = await setup();
+    await expect(runGate(env.sys, { scope: 'protected', app: 'otra-app' }, 'resolve api-tienda main', io().io)).rejects.toMatchObject({ code: GateExit.FORBIDDEN });
+    await expect(runGate(env.sys, { scope: 'standard', app: 'otra-app' }, 'deploy api-tienda a1b2c3d4e5 qa usuario/api-tienda', io().io)).rejects.toThrow(/esta llave es de otra-app/);
+    expect(await runGate(env.sys, { scope: 'standard', app: 'otra-app' }, 'ping', io().io)).toBe(0);
+    const { io: i, output } = io();
+    expect(await runGate(env.sys, { scope: 'standard', app: 'api-tienda' }, 'deploy api-tienda a1b2c3d4e5 qa usuario/api-tienda', i), output.join('')).toBe(0);
+    // Sigue valiendo la regla de los entornos protegidos.
+    await expect(runGate(env.sys, { scope: 'standard', app: 'api-tienda' }, 'deploy api-tienda a1b2c3d main usuario/api-tienda', io().io)).rejects.toMatchObject({ code: GateExit.FORBIDDEN });
   });
 });
 

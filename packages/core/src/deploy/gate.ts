@@ -39,12 +39,32 @@ export type GateRequest =
   | { cmd: 'resolve'; unit: UnitRef; branch: string; env?: string }
   | { cmd: 'deploy'; unit: UnitRef; commit: string; branch: string; repo: string; env?: string; workflow?: number };
 
+/** Lo que fija el comando forzado de la llave: su alcance y, si es la llave de una app, cuál (D-110). */
+export interface GateKey {
+  scope: Scope;
+  app?: string;
+}
+
+const GATE_USAGE = 'uso: ci-gate --scope=standard|protected [--app=<app>]';
+
+/** Argumentos de ci-gate: `--scope=<alcance>` y, en las llaves de una app, `--app=<app>`. Nada más. */
+export function parseGateKey(argv: string[]): GateKey {
+  const scopes = argv.filter((a) => a.startsWith('--scope='));
+  const apps = argv.filter((a) => a.startsWith('--app='));
+  if (scopes.length !== 1 || apps.length > 1 || argv.length !== 1 + apps.length) throw new GateError(GATE_USAGE, GateExit.INVALID);
+  const v = scopes[0]!.slice('--scope='.length);
+  if (v !== 'standard' && v !== 'protected') throw new GateError(`alcance inválido: ${v.slice(0, 32)}`, GateExit.INVALID);
+  if (apps.length === 0) return { scope: v };
+  const app = apps[0]!.slice('--app='.length);
+  if (!/^[a-z][a-z0-9-]{0,30}$/.test(app)) throw new GateError(`app inválida: ${app.slice(0, 32)}`, GateExit.INVALID);
+  return { scope: v, app };
+}
+
+/** Solo el alcance (las llaves del servidor). */
 export function parseScope(argv: string[]): Scope {
-  const flags = argv.filter((a) => a.startsWith('--scope='));
-  if (flags.length !== 1 || argv.length !== 1) throw new GateError('uso: ci-gate --scope=standard|protected', GateExit.INVALID);
-  const v = flags[0]!.slice('--scope='.length);
-  if (v !== 'standard' && v !== 'protected') throw new GateError(`alcance inválido: ${v}`, GateExit.INVALID);
-  return v;
+  const key = parseGateKey(argv);
+  if (key.app) throw new GateError(GATE_USAGE, GateExit.INVALID);
+  return key.scope;
 }
 
 function parseUnit(text: string | undefined): UnitRef {
@@ -146,12 +166,14 @@ export function gateCode(err: unknown): number {
 }
 
 /** Ejecuta un pedido completo. Devuelve el código de salida; la salida va por io.write. */
-export async function runGate(sys: Sys, scope: Scope, commandText: string | undefined, io: GateIO, hooks: GateHooks = {}): Promise<number> {
+export async function runGate(sys: Sys, key: Scope | GateKey, commandText: string | undefined, io: GateIO, hooks: GateHooks = {}): Promise<number> {
+  const { scope, app: keyApp } = typeof key === 'string' ? { scope: key, app: undefined } : key;
   const req = parseGateCommand(commandText);
   if (req.cmd === 'ping') {
     io.write(`hangar ${VERSION}\n`);
     return GateExit.OK;
   }
+  if (keyApp !== undefined && req.unit.app !== keyApp) throw new GateError(`esta llave es de ${keyApp}: no puede desplegar ${req.unit.app}`, GateExit.FORBIDDEN);
   const model = await loadConfig(sys.paths);
   const targets = resolveTargets(model, req.unit, req.branch, req.env);
   if (req.cmd === 'resolve') {

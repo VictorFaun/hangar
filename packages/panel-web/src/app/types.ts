@@ -41,6 +41,40 @@ export interface SystemInfo {
   workflows_outdated?: string[];
 }
 
+/** Lo que hay que crear en GitHub para conectar el repo de una app (hangar ci setup, D-110). */
+export interface CiSetup {
+  app: string;
+  repo?: string;
+  server: string;
+  prefix: string;
+  secrets: { name: string; scope: 'repo' | 'production'; value?: string; note: string }[];
+  environments: { name: string; note: string }[];
+  units: { ref: string; component?: string; file: string; branches: string[]; manualEnvs: string[]; protectedEnvs: string[]; yaml: string }[];
+  warnings: string[];
+  keys: { app: string[]; server: string[] };
+  last_deploy?: { ref: string; revision: number; repo: string; at: string };
+}
+
+/** Llaves de deploy recién creadas: las privadas llegan una sola vez. */
+export interface AppKeys {
+  app: string;
+  replaced: boolean;
+  keys: { scope: 'standard' | 'protected'; secret: string; privateKey?: string }[];
+}
+
+export type CheckLevel = 'ok' | 'warning' | 'error';
+
+/** Informe del servidor (hangar report, D-111). */
+export interface ServerReport {
+  generated_at: string;
+  server?: string;
+  ok: boolean;
+  counts: { errors: number; warnings: number; ok: number };
+  doctor: { ok: boolean; checks: { id: string; level: CheckLevel; message: string }[] };
+  summary: string;
+  text: string;
+}
+
 export interface ServerSecret {
   name: string;
   set: boolean;

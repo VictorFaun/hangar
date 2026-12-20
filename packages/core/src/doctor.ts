@@ -129,6 +129,14 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
 
 
 
+/** El resultado de doctor como texto, igual en la terminal, en el informe y en el panel. */
+export function formatDoctor(report: DoctorReport): string {
+  return [
+    ...report.checks.map((c) => `${c.level === 'ok' ? '✓' : c.level === 'warning' ? '!' : '✗'} ${c.message}`),
+    report.ok ? (report.checks.some((c) => c.level === 'warning') ? 'Todo funciona, con avisos que revisar.' : 'Todo en orden.') : 'Hay problemas que revisar.',
+  ].join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // Memoria de doctor (/var/lib/hangar/doctor.json)
 // ---------------------------------------------------------------------------
@@ -384,7 +392,12 @@ export const workflowCheck: DoctorCheck = async (sys, ctx) => {
 
 export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, healthChecks, backupChecks, dnsChecks, versionCheck, workflowCheck];
 
-export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS): Promise<DoctorReport> {
+/**
+ * Corre las revisiones. `baseline` (lo usa cron, con --alert) guarda los reinicios vistos para la
+ * próxima revisión; una consulta a mano o desde el panel no la mueve, así no se come los
+ * reinicios que la alerta de cron tiene que ver.
+ */
+export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS, opts: { baseline?: boolean } = {}): Promise<DoctorReport> {
   let model: ConfigModel | undefined;
   try {
     model = await loadConfig(sys.paths);
@@ -392,6 +405,7 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS)
     model = undefined;
   }
   const memory = await readDoctorMemory(sys);
+  const seen = memory.restarts;
   const results: CheckResult[] = [];
   for (const check of checks) {
     try {
@@ -399,6 +413,10 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS)
     } catch (e) {
       results.push(err('doctor', `una revisión falló: ${(e as Error).message}`));
     }
+  }
+  if (!opts.baseline) {
+    if (seen) memory.restarts = seen;
+    else delete memory.restarts;
   }
   if (!sys.dryRun) await writeDoctorMemory(sys, memory);
   return { ok: !results.some((r) => r.level === 'error'), checks: results };

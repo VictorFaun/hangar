@@ -141,7 +141,7 @@ jobs:
             0) ;;
             3) echo "::error::Ningún entorno de $unit despliega desde la rama $BRANCH. Revisa 'branch' en el registro o lanza el workflow con un entorno."; exit 3 ;;
             2) echo "::error::Pedido inválido (app, componente, rama o entorno)."; exit 2 ;;
-            4) echo "::error::Prohibido: revisa que el repo del registro sea ${GITHUB_REPOSITORY}."; exit 4 ;;
+            4) echo "::error::Prohibido: el repo del registro no es ${GITHUB_REPOSITORY} o la llave es de otra app (mira el mensaje de ci-gate arriba)."; exit 4 ;;
             *) echo "::error::ci-gate respondió con el código $code."; exit "$code" ;;
           esac
           {
@@ -215,7 +215,7 @@ jobs:
           fi
           case $code in
             0) echo "Deploy listo." ;;
-            4) echo "::error::Prohibido: llave sin alcance para el entorno o repo distinto al del registro." ;;
+            4) echo "::error::Prohibido: llave sin alcance para el entorno, llave de otra app o repo distinto al del registro." ;;
             5) echo "::error::El healthcheck falló: se volvió a la versión anterior." ;;
             6) echo "::error::La migración falló: la versión activa sigue funcionando." ;;
             7) echo "::error::El entorno está bloqueado por otro deploy hace más de 10 minutos." ;;
