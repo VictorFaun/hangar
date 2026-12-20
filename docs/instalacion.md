@@ -76,12 +76,13 @@ Puedes correr el instalador las veces que quieras: si todo está bien, dice "Sin
 
 ### Si el repo de hangar es privado
 
-- Guarda un token de GitHub de solo lectura (permiso *Contents: read* sobre el repo de hangar) para que funcionen las actualizaciones:
+- Guarda un token de GitHub de solo lectura (permiso *Contents: read* sobre el repo de hangar) para que funcionen las actualizaciones. Te pide el token sin mostrarlo:
 
   ```bash
-  sudo install -m 600 /dev/null /etc/hangar/secrets/github.token
-  sudo nano /etc/hangar/secrets/github.token      # pega el token
+  sudo hangar secret set github.token
   ```
+
+  También se puede cargar desde el panel, en **Servidor**.
 
 ## 5. Crear la app
 

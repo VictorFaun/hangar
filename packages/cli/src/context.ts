@@ -32,8 +32,15 @@ export async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
 }
 
+/**
+ * Una actualización que el panel lanzó con systemd-run (D-109) corre como root sin SUDO_USER;
+ * trae HANGAR_ORIGIN=panel para quedar en la auditoría a nombre de quien la pidió. sudo no deja
+ * pasar HANGAR_ORIGIN (env_reset), así que el panel no puede fijarla en sus otras llamadas.
+ */
+const delegatedFromPanel = (): boolean => !process.env.SUDO_USER && process.env.HANGAR_ORIGIN === 'panel';
+
 function origin(): Origin {
-  if (fromPanel()) return 'panel';
+  if (fromPanel() || delegatedFromPanel()) return 'panel';
   return process.env.HANGAR_ORIGIN === 'cron' ? 'cron' : 'cli';
 }
 
@@ -42,7 +49,7 @@ function origin(): Origin {
  * sudo con env_keep). Se validan: un valor raro queda como "panel" y sin IP.
  */
 function panelActor(): { actor?: string; ip?: string } {
-  if (!fromPanel()) return {};
+  if (!fromPanel() && !delegatedFromPanel()) return {};
   const user = process.env.HANGAR_ACTOR ?? '';
   const ip = process.env.HANGAR_ACTOR_IP ?? '';
   return {

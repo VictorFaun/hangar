@@ -5,6 +5,11 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- El panel avisa cuando hay una versión nueva de hangar y la instala con un botón, en la página
+  Servidor: muestra los cambios, pide la versión escrita y el código TOTP, y sigue el avance. Solo
+  versiones finales de la misma mayor (D-109). También avisa las apps con un workflow antiguo.
+- `hangar secret list|set|unset` y la página Servidor del panel cargan `github.token`,
+  `smtp.password` y `telegram.token` sin mostrarlos (D-108).
 - Los workflows de deploy son autocontenidos: `hangar ci setup` entrega el archivo completo para el
   repo de la app, sin `uses:` al repo de hangar, que sirve solo para instalar y actualizar hangar.
   Las apps pueden estar en cualquier cuenta u organización de GitHub. `doctor` avisa las apps que

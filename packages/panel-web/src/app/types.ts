@@ -35,6 +35,22 @@ export interface SystemInfo {
   memory: { total_mb: number; used_mb: number; percent: number };
   disk?: { total_gb: number; used_gb: number; percent: number };
   versions: { hangar: string; node_tool: string; nginx?: string; os?: string };
+  /** Versión nueva de hangar (última consulta diaria de doctor). blocked: por qué el panel no la instala. */
+  update?: { latest: string; checked_at: string; blocked?: string };
+  /** Apps que despliegan con un workflow antiguo. */
+  workflows_outdated?: string[];
+}
+
+export interface ServerSecret {
+  name: string;
+  set: boolean;
+  note: string;
+}
+
+export interface UpdateCheck {
+  from: string;
+  to: string;
+  check: { changelog: string; migrations: { file: string; applied: string[] }[]; vhosts: { file: string; diff: string }[] };
 }
 
 export interface ReleaseRow {

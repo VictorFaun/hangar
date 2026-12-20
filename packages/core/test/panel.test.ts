@@ -229,6 +229,17 @@ describe('regla de sudoers del panel', () => {
     await h.envRemove(a, 'tienda', 'demo');
     await h.envRemove(a, 'tienda', 'prod', 'tienda');
     await h.removeApp(a, 'tienda');
+    await h.updateCheck(a, '1.1.0');
+    await h.updateStart(a, '1.1.0');
+    for (const v of ['1.1.0-rc.1', '1.1', 'v1.1.0', '1.1.0 --rollback', '--rollback']) expect(() => h.updateStart(a, v)).toThrow(/versión inválida/);
+    await h.secrets(a);
+    await h.secretSet(a, 'github.token', 'ghp_x $(id)');
+    await h.secretUnset(a, 'telegram.token');
+    expect(calls.some((c) => c.includes('ghp_x'))).toBe(false);
+    expect(inputs).toContain('ghp_x $(id)');
+    expect(() => h.secretSet(a, 'rclone.conf', 'x')).toThrow(/desconocido/);
+    expect(() => h.secretSet(a, 'github.token', 'a\nb')).toThrow(/una sola línea/);
+    expect(() => h.secretUnset(a, 'infra-push.key')).toThrow(/desconocido/);
     // El secreto va por stdin, nunca en los argumentos.
     expect(calls.some((c) => c.includes('s3cr3t'))).toBe(false);
     expect(inputs).toContain('s3cr3t $(id) ; x');
@@ -247,7 +258,7 @@ describe('regla de sudoers del panel', () => {
     expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);
     const patterns = await sudoersPatterns();
     for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
-    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} self-update --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`]) {
+    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`, `${BIN} secret set github.token valor --json`, `${BIN} secret edit x --json`, `${BIN} self-update 1.1.0 --yes --json`, `${BIN} self-update --rollback --json`]) {
       expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
     }
   });

@@ -9,7 +9,7 @@ import type { FakeCall } from '../src/exec';
 import { exists, readLink, symlinkAtomic } from '../src/fsx';
 import { configPush, configRestore, INFRA_REPO } from '../src/infra';
 import { listModules, setModule } from '../src/modules';
-import { readToolState, selfRollback, selfUpdate } from '../src/selfupdate';
+import { panelUpdateBlock, readToolState, selfRollback, selfUpdate, startBackgroundUpdate, updateNotice } from '../src/selfupdate';
 import { readState, updateState } from '../src/state';
 import {
   changelogBetween,
@@ -402,5 +402,55 @@ describe('self-update', () => {
     await selfUpdate(env.sys, model, '0.2.0');
     expect(await selfRollback(env.sys)).toMatchObject({ to: '0.1.0', changed: true });
     await expect(selfRollback(env.sys)).resolves.toMatchObject({ to: '0.2.0' });
+  });
+});
+
+describe('actualizar desde el panel (D-109)', () => {
+  it('solo versiones finales, más nuevas y de la misma mayor', () => {
+    expect(panelUpdateBlock('1.0.0', '1.1.0')).toBeUndefined();
+    expect(panelUpdateBlock('1.0.0', '1.0.1')).toBeUndefined();
+    expect(panelUpdateBlock('1.0.0', '1.1.0-rc.1')).toMatch(/finales/);
+    expect(panelUpdateBlock('1.0.0', '2.0.0')).toMatch(/versión mayor/);
+    expect(panelUpdateBlock('1.1.0', '1.0.0')).toMatch(/al día/);
+    expect(panelUpdateBlock('1.1.0', '1.1.0')).toMatch(/al día/);
+    expect(panelUpdateBlock('1.0.0', 'x')).toMatch(/inválida/);
+  });
+
+  it('el aviso sale de la última consulta de doctor y dice si el panel puede aplicarla', async () => {
+    env = await testEnv();
+    await symlinkAtomic(env.sys, '1.0.0', env.sys.paths.optCurrent);
+    expect(await updateNotice(env.sys)).toBeUndefined();
+    await env.put('var/lib/hangar/doctor.json', JSON.stringify({ version_check: { at: '2026-12-19T10:00:00Z', latest: '1.0.0' } }));
+    expect(await updateNotice(env.sys)).toBeUndefined();
+    await env.put('var/lib/hangar/doctor.json', JSON.stringify({ version_check: { at: '2026-12-19T10:00:00Z', latest: '1.2.0' } }));
+    expect(await updateNotice(env.sys)).toEqual({ latest: '1.2.0', checked_at: '2026-12-19T10:00:00Z' });
+    await env.put('var/lib/hangar/doctor.json', JSON.stringify({ version_check: { at: '2026-12-19T10:00:00Z', latest: '2.0.0' } }));
+    expect((await updateNotice(env.sys))?.blocked).toMatch(/versión mayor/);
+  });
+
+  it('--background lanza una unidad aparte a nombre de quien la pidió y no deja dos a la vez', async () => {
+    env = await testEnv();
+    await symlinkAtomic(env.sys, '1.0.0', env.sys.paths.optCurrent);
+    const sys = { ...env.sys, origin: 'panel' as const, actor: 'panel:ana', ip: '100.64.0.2' };
+    await expect(startBackgroundUpdate(sys, '2.0.0')).rejects.toThrow(/versión mayor/);
+    await expect(startBackgroundUpdate(sys, '1.1.0-rc.1')).rejects.toThrow(/finales/);
+    const r = await startBackgroundUpdate(sys, '1.1.0');
+    expect(r).toMatchObject({ from: '1.0.0', to: '1.1.0', started: true });
+    expect(r.unit).toMatch(/^hangar-self-update-\d{14}$/);
+    const call = env.runner.calls.find((c) => c.file === 'systemd-run')!;
+    expect(call.args).toEqual([
+      `--unit=${r.unit}`,
+      '--collect',
+      '--quiet',
+      '--setenv=HANGAR_ORIGIN=panel',
+      '--setenv=HANGAR_ACTOR=ana',
+      '--setenv=HANGAR_ACTOR_IP=100.64.0.2',
+      path.join(env.sys.paths.optVersion('1.0.0'), 'bin', 'hangar'),
+      'self-update',
+      '1.1.0',
+      '--yes',
+    ]);
+    env.runner.on((c) => c.file === 'systemctl' && c.args[0] === 'list-units', { stdout: `${r.unit}.service loaded active running\n` });
+    await expect(startBackgroundUpdate(sys, '1.1.0')).rejects.toThrow(/en curso/);
   });
 });

@@ -6,7 +6,9 @@
 # protegidos cuando lo llama el panel.
 # Nivel 3 (administración, rol admin y código TOTP en panel-api): los secretos y los registros
 # llegan por la entrada estándar (--stdin), nunca en los argumentos; hangar rechaza --no-sanitize
-# cuando lo llama el panel. Quedan fuera self-update, module, config, ci y panel user.
+# cuando lo llama el panel. Los secretos del servidor se limitan a la lista de hangar secret (D-108).
+# self-update solo con --check o --background (versiones finales de la misma mayor, D-109).
+# Quedan fuera module, config, ci y panel user.
 Cmnd_Alias HANGAR_PANEL_READ = \
   /opt/hangar/current/bin/hangar system --json, \
   /opt/hangar/current/bin/hangar status --json, \
@@ -30,6 +32,11 @@ Cmnd_Alias HANGAR_PANEL_OPERATE = \
   /opt/hangar/current/bin/hangar db backup * --json
 Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar vars list * --json, \
+  /opt/hangar/current/bin/hangar secret list --json, \
+  /opt/hangar/current/bin/hangar secret set * --stdin --json, \
+  /opt/hangar/current/bin/hangar secret unset * --json, \
+  /opt/hangar/current/bin/hangar self-update * --check --json, \
+  /opt/hangar/current/bin/hangar self-update * --background --json, \
   /opt/hangar/current/bin/hangar vars set * --stdin --json, \
   /opt/hangar/current/bin/hangar vars unset * --json, \
   /opt/hangar/current/bin/hangar db restore * --snapshot * --json, \

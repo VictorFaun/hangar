@@ -172,6 +172,30 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect((await vm.sh('sudo -u hangar-panel sudo -n /bin/bash -c id')).code).not.toBe(0);
   }, 120_000);
 
+  it('secretos y actualización por sudo: solo lo permitido (D-108, D-109)', async () => {
+    const set = await vm.sh(`printf 'ghp_prueba' | sudo -u hangar-panel sudo -n ${HANGAR} secret set github.token --stdin --json`);
+    expect(set.code, set.err).toBe(0);
+    expect((await vm.sh('sudo stat -c %a /etc/hangar/secrets/github.token')).out.trim()).toBe('600');
+    const list = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} secret list --json`);
+    expect(list.out).toContain('"set": true');
+    expect(list.out).not.toContain('ghp_prueba');
+    expect((await vm.sh(`printf x | sudo -u hangar-panel sudo -n ${HANGAR} secret set rclone.conf --stdin --json`)).code).not.toBe(0);
+    expect((await vm.sh('sudo grep -c ghp_prueba /var/lib/hangar/audit.log || true')).out.trim()).toBe('0');
+    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} secret unset github.token --json`)).code).toBe(0);
+    // self-update: sudo deja --check y --background; hangar rechaza combinarlos con --rollback y versiones no permitidas.
+    for (const forbidden of ['self-update 9.9.9 --yes --json', 'self-update --rollback --json']) {
+      expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ${forbidden}`)).code, forbidden).not.toBe(0);
+    }
+    const rollback = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} self-update --rollback --check --json`);
+    expect(rollback.code).toBe(2);
+    const same = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} self-update 1.0.0 --background --json`);
+    expect(same.code).not.toBe(0);
+    expect(same.out + same.err).toContain('al día');
+    const major = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} self-update 2.0.0 --background --json`);
+    expect(major.out + major.err).toContain('versión mayor');
+    expect((await vm.sh('systemctl list-units "hangar-self-update-*" --no-legend --plain')).out.trim()).toBe('');
+  }, 120_000);
+
   it('hangar panel user add crea usuarios con 2FA', async () => {
     for (const [name, role] of [['admin1', 'admin'], ['lector1', 'lector']] as const) {
       const password = `clave-de-prueba-${name}-larga`;

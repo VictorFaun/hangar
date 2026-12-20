@@ -271,6 +271,46 @@ describe('panel-api', () => {
       expect(runner.calls.at(-1)!.args).toEqual(['vars', 'unset', 'api-tienda@prod', 'SMTP_PASSWORD']);
     });
 
+    it('secretos del servidor: solo el admin, con TOTP, por stdin y solo los de la lista (D-108)', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await get(app, op, '/api/secrets')).statusCode).toBe(403);
+      expect((await send(app, op, 'PUT', '/api/secrets/github.token', { value: 'x' })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      expect((await get(app, ana, '/api/secrets')).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['secret', 'list']);
+      expect((await send(app, ana, 'PUT', '/api/secrets/github.token', { value: 'ghp_123' })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'PUT', '/api/secrets/github.token', { value: 'ghp_123' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)).toMatchObject({ args: ['secret', 'set', 'github.token', '--stdin'], input: 'ghp_123' });
+      expect(JSON.stringify(runner.calls.map((c) => c.args))).not.toContain('ghp_123');
+      expect((await send(app, ana, 'PUT', '/api/secrets/rclone.conf', { value: 'x' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'PUT', '/api/secrets/..%2Fserver.yml', { value: 'x' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'DELETE', '/api/secrets/telegram.token')).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['secret', 'unset', 'telegram.token']);
+    });
+
+    it('actualizar hangar: aviso en system, changelog, versión escrita y TOTP (D-109)', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      const sys = (await get(app, op, '/api/system')).json() as { update?: { latest: string }; workflows_outdated?: string[] };
+      expect(sys.update?.latest).toBe('1.1.0');
+      expect(sys.workflows_outdated).toEqual(['landing']);
+      expect((await get(app, op, '/api/update/check?version=1.1.0')).statusCode).toBe(403);
+      expect((await send(app, op, 'POST', '/api/update', { version: '1.1.0', confirm: '1.1.0' })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const check = (await get(app, ana, '/api/update/check?version=1.1.0')).json() as { check: { changelog: string } };
+      expect(check.check.changelog).toContain('1.1.0');
+      expect(runner.calls.at(-1)!.args).toEqual(['self-update', '1.1.0', '--check']);
+      expect((await get(app, ana, '/api/update/check?version=1.1.0-rc.1')).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/update', { version: '1.1.0', confirm: '1.0.0' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/update', { version: '1.1.0', confirm: '1.1.0' })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/update', { version: '--rollback', confirm: '--rollback' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/update', { version: '1.1.0', confirm: '1.1.0' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['self-update', '1.1.0', '--background']);
+    });
+
     it('restaurar en un entorno protegido pide el nombre y el código', async () => {
       const { app, runner } = await setup();
       const ana = await login(app, 'ana');

@@ -10,6 +10,7 @@ import type { AuditEntry } from '../audit';
 import type { BackupList, DeployHistory, SystemInfo } from '../insights';
 import type { StatusRow } from '../ops';
 import type { ReleaseRow } from '../deploy/release';
+import { assertServerSecret, cleanSecretValue, type SecretInfo } from '../secrets';
 
 /** Quién hace la petición, para la auditoría de hangar. */
 export interface PanelActor {
@@ -215,6 +216,12 @@ function registry(text: string): string {
   return text;
 }
 
+/** Solo versiones finales: las candidatas se instalan por la CLI (D-109). */
+function panelVersion(version: string): string {
+  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) throw new InvalidInputError(`versión inválida: "${version}" (el panel solo instala versiones finales, como 1.2.0)`);
+  return version;
+}
+
 export interface AuditFilter {
   app?: string;
   user?: string;
@@ -337,6 +344,32 @@ export class PanelHangar {
   varsUnset(a: PanelActor, ref: EnvRef, key: string): Promise<unknown> {
     if (!RE.envKey.test(key)) throw new InvalidInputError(`nombre de variable inválido: "${key}"`);
     return this.runner.json(['vars', 'unset', panelRef(ref.app, ref.env, ref.component), key], a);
+  }
+
+  /** Changelog, migraciones y vhosts de una versión, sin aplicarla (D-109). Descarga el paquete. */
+  updateCheck(a: PanelActor, version: string): Promise<unknown> {
+    return this.runner.json(['self-update', panelVersion(version), '--check'], a);
+  }
+
+  /** Lanza la actualización aparte (systemd-run) y vuelve enseguida: el panel se reinicia al final. */
+  updateStart(a: PanelActor, version: string): Promise<unknown> {
+    return this.runner.json(['self-update', panelVersion(version), '--background'], a);
+  }
+
+  /** Secretos del servidor (D-108): solo si están cargados, nunca los valores. */
+  secrets(a: PanelActor): Promise<SecretInfo[]> {
+    return this.runner.json(['secret', 'list'], a) as Promise<SecretInfo[]>;
+  }
+
+  /** El valor va por la entrada estándar, nunca en los argumentos de sudo. */
+  secretSet(a: PanelActor, name: string, value: string): Promise<unknown> {
+    assertServerSecret(name);
+    return this.runner.json(['secret', 'set', name, '--stdin'], a, cleanSecretValue(value));
+  }
+
+  secretUnset(a: PanelActor, name: string): Promise<unknown> {
+    assertServerSecret(name);
+    return this.runner.json(['secret', 'unset', name], a);
   }
 
   /** Restaura un backup o snapshot. En un entorno protegido hay que repetir el nombre de la app. */

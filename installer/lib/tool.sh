@@ -16,7 +16,7 @@ stage_package() {
     # Desde el repo, el panel compilado está en dist/panel (en el paquete de release, en panel/).
     if [[ -d $PKG_ROOT/dist/panel ]]; then cp -a "$PKG_ROOT/dist/panel" "$dest/"; fi
   fi
-  for item in templates schema installer migrations panel CHANGELOG.md; do
+  for item in templates schema installer migrations panel CHANGELOG.md SOURCE; do
     [[ -e $PKG_ROOT/$item ]] && cp -a "$PKG_ROOT/$item" "$dest/"
   done
   printf '%s\n' "$VERSION" >"$dest/VERSION"

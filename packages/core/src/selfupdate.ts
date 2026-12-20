@@ -13,7 +13,7 @@ import { audited } from './audit';
 import { loadConfig, type ConfigModel } from './config/load';
 import type { ResolvedEnv } from './config/types';
 import { migrateConfigFiles, pendingConfigMigrations, type FileMigration } from './confmigrate';
-import { runDoctor, type DoctorReport } from './doctor';
+import { readDoctorMemory, runDoctor, type DoctorReport } from './doctor';
 import { ForbiddenError, HangarError, NotFoundError, RevertedError } from './errors';
 import { ensureDir, exists, listDir, readLink, readText, symlinkAtomic, unifiedDiff, writeFile } from './fsx';
 import { commitEtc, etcCommitsSince, etcHead, restoreEtc } from './gitconfig';
@@ -32,7 +32,7 @@ import {
   updateSource,
   updateTmpDir,
 } from './updates';
-import { compareVersions, isValidVersion } from './version';
+import { compareVersions, isValidVersion, parseVersion } from './version';
 
 // ---------------------------------------------------------------------------
 // Estado de la herramienta (/var/lib/hangar/tool.json)
@@ -217,24 +217,29 @@ export async function selfUpdate(sys: Sys, model: ConfigModel, versionArg: strin
     sys.log.info(`hangar ${to} ya es la versión activa.`);
     return { from, to, changed: false };
   }
-  const source = (await updateSource(sys, model));
-  if (!source) throw new HangarError('falta updates.source en server.yml (github:<owner>/<repo> o dir:/ruta), y el paquete instalado no trae su origen');
-  const tmp = await updateTmpDir(sys, to);
-  try {
-    sys.log.step(`Descargando hangar ${to} y verificando el checksum`);
-    const tarball = await fetchPackage(sys, source, to, tmp);
-    const pkg = await unpackPackage(sys, tarball, to, tmp);
-    if (opts.check || sys.dryRun) {
-      const changelog = changelogBetween((await readText(path.join(pkg, 'CHANGELOG.md'))) ?? '', from, to);
-      const plan = await query(sys, path.join(pkg, 'bin', 'hangar'), ['internal', 'upgrade-plan', '--json'], { timeoutMs: 300_000 });
-      if (plan.exitCode !== 0) throw new HangarError(`la versión ${to} no pudo calcular sus cambios: ${plan.stderr.trim()}`);
-      const p = JSON.parse(plan.stdout) as UpgradePlan;
-      return { from, to, changed: false, check: { changelog, migrations: p.migrations, vhosts: p.vhosts } };
+  const checkOnly = Boolean(opts.check || sys.dryRun);
+  const run = async (): Promise<SelfUpdateResult> => {
+    const source = await updateSource(sys, model);
+    if (!source) throw new HangarError('falta updates.source en server.yml (github:<owner>/<repo> o dir:/ruta), y el paquete instalado no trae su origen');
+    const tmp = await updateTmpDir(sys, to);
+    try {
+      sys.log.step(`Descargando hangar ${to} y verificando el checksum`);
+      const tarball = await fetchPackage(sys, source, to, tmp);
+      const pkg = await unpackPackage(sys, tarball, to, tmp);
+      if (checkOnly) {
+        const changelog = changelogBetween((await readText(path.join(pkg, 'CHANGELOG.md'))) ?? '', from, to);
+        const plan = await query(sys, path.join(pkg, 'bin', 'hangar'), ['internal', 'upgrade-plan', '--json'], { timeoutMs: 300_000 });
+        if (plan.exitCode !== 0) throw new HangarError(`la versión ${to} no pudo calcular sus cambios: ${plan.stderr.trim()}`);
+        const p = JSON.parse(plan.stdout) as UpgradePlan;
+        return { from, to, changed: false, check: { changelog, migrations: p.migrations, vhosts: p.vhosts } };
+      }
+      return await applyUpdate(sys, from, to, pkg);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
     }
-    return await audited(sys, 'self-update', { from, to }, () => applyUpdate(sys, from, to, pkg));
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
+  };
+  // Una descarga fallida también queda en audit.log: el panel la muestra si lanzó la actualización.
+  return checkOnly ? run() : audited(sys, 'self-update', { from, to }, run);
 }
 
 /**
@@ -379,4 +384,78 @@ export async function versionInfo(sys: Sys, model: ConfigModel | undefined): Pro
   } catch (e) {
     return { ...base, source: sourceText, update_available: false, error: (e as Error).message };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Actualizar desde el panel (D-109)
+// ---------------------------------------------------------------------------
+
+/** Por qué el panel no puede aplicar una versión (undefined: sí puede). Solo finales, de la misma mayor y más nuevas. */
+export function panelUpdateBlock(active: string, target: string): string | undefined {
+  if (!isValidVersion(target)) return `versión inválida: ${target}`;
+  const to = parseVersion(target);
+  if (to.pre !== undefined) return 'el panel solo instala versiones finales; una candidata se instala con hangar self-update';
+  if (!isValidVersion(active)) return `la versión activa (${active}) no permite comparar: actualiza con hangar self-update`;
+  if (compareVersions(target, active) <= 0) return `hangar ${active} ya está al día`;
+  if (to.major !== parseVersion(active).major) return `es una versión mayor (${active} → ${target}): lee la guía de migración y actualiza con hangar self-update`;
+  return undefined;
+}
+
+export interface UpdateNotice {
+  latest: string;
+  checked_at: string;
+  /** Motivo por el que el panel no la aplica: una mayor o una candidata. */
+  blocked?: string;
+}
+
+/** Aviso de versión nueva según la última consulta de doctor (una vez al día). No consulta la red. */
+export async function updateNotice(sys: Sys): Promise<UpdateNotice | undefined> {
+  const check = (await readDoctorMemory(sys)).version_check;
+  if (!check?.latest || !isValidVersion(check.latest)) return undefined;
+  const active = await activeVersion(sys);
+  if (isValidVersion(active) && compareVersions(check.latest, active) <= 0) return undefined;
+  const blocked = panelUpdateBlock(active, check.latest);
+  return { latest: normalizeVersion(check.latest), checked_at: check.at, ...(blocked ? { blocked } : {}) };
+}
+
+export interface BackgroundUpdate {
+  from: string;
+  to: string;
+  unit: string;
+  started: boolean;
+}
+
+export const UPDATE_UNIT_PREFIX = 'hangar-self-update-';
+
+/**
+ * `hangar self-update <versión> --background`: la lanza como una unidad de systemd aparte y
+ * vuelve enseguida. self-update reinicia el panel al terminar; si corriera dentro del panel,
+ * se cortaría a sí misma. El resultado queda en audit.log y en `hangar version`.
+ */
+export async function startBackgroundUpdate(sys: Sys, versionArg: string): Promise<BackgroundUpdate> {
+  const to = normalizeVersion(versionArg);
+  const from = await activeVersion(sys);
+  const blocked = panelUpdateBlock(from, to);
+  if (blocked) throw new ForbiddenError(blocked);
+  const running = await query(sys, 'systemctl', ['list-units', `${UPDATE_UNIT_PREFIX}*`, '--state=active,activating', '--no-legend', '--plain']);
+  if (running.stdout.trim()) throw new HangarError('ya hay una actualización de hangar en curso');
+  const unit = `${UPDATE_UNIT_PREFIX}${sys.now().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`;
+  const actor = /^panel:([a-z][a-z0-9._-]{1,31})$/.exec(sys.actor)?.[1];
+  const args = [
+    `--unit=${unit}`,
+    '--collect',
+    '--quiet',
+    '--setenv=HANGAR_ORIGIN=panel',
+    ...(actor ? [`--setenv=HANGAR_ACTOR=${actor}`] : []),
+    ...(sys.ip && /^[0-9a-fA-F.:]{2,45}$/.test(sys.ip) ? [`--setenv=HANGAR_ACTOR_IP=${sys.ip}`] : []),
+    bin(sys, from),
+    'self-update',
+    to,
+    '--yes',
+  ];
+  return audited(sys, 'self-update start', { from, to, unit }, async () => {
+    const r = await mutate(sys, 'systemd-run', args, { timeoutMs: 30_000 }, `actualizar hangar a ${to}`);
+    if (r.exitCode !== 0) throw new HangarError(`no se pudo lanzar la actualización: ${r.stderr.trim()}`);
+    return { from, to, unit, started: !sys.dryRun };
+  });
 }

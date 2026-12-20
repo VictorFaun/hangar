@@ -866,3 +866,22 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - los workflows cortos ya instalados siguen funcionando mientras exista la etiqueta `v1` en GitHub (ver la nota final).
 - Alternativas descartadas: una acción publicada (`uses: hangar/action@v1`), porque sigue dependiendo del repo de hangar; mantener los reutilizables (no sirve con repos de otras cuentas si hangar es privado).
 - Nota: la etiqueta `v1` del repo se puede borrar cuando ningún repo use el workflow corto. `doctor` muestra cuáles faltan.
+
+## D-108 – Secretos del servidor desde la CLI y el panel
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: el usuario quiere cargar desde el panel el token de GitHub (para buscar versiones con el repo privado) y los secretos de las alertas. Hasta ahora había que crearlos a mano con `install` y un editor.
+- Decisión: comando nuevo `hangar secret list | set | unset`, limitado a `github.token`, `smtp.password` y `telegram.token`. El valor entra por la entrada estándar (o se pide sin mostrarlo), se escribe con 600 y queda en `audit.log` sin el valor; `list` solo dice si están cargados. En el panel, página Servidor, solo admin y con código TOTP reciente; sudoers permite `secret list`, `secret set * --stdin` y `secret unset *`. Cambiar `github.token` borra la última consulta de versión, para que `doctor` vuelva a buscar.
+- Alternativas descartadas: dejar cargar cualquier archivo de `/etc/hangar/secrets` (las llaves, `rclone.conf` y `backup.age.key` permiten leer copias de todo el servidor y no deben poder cambiarse desde la web); mostrar los valores (un panel expuesto los filtraría).
+
+## D-109 – Actualizar hangar desde el panel
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: el usuario quiere que el aviso de versión nueva tenga un botón que la aplique. `self-update` reinicia el panel al terminar, así que no puede correr dentro del proceso del panel, y una actualización equivocada afecta a todo el servidor.
+- Decisión:
+  - el aviso sale de la consulta diaria de `doctor` (`system --json` trae `update`), sin ir a la red al abrir el panel;
+  - el botón está en la página Servidor (solo admin): "Ver cambios" corre `self-update <v> --check`, y "Actualizar" pide escribir la versión y el código TOTP;
+  - `self-update <v> --background` lanza la actualización con `systemd-run` en una unidad aparte, con el usuario del panel para la auditoría, y vuelve enseguida. La página consulta el estado hasta ver la versión nueva o un error en `audit.log`, y retoma el seguimiento si se recarga;
+  - el panel solo instala versiones finales, más nuevas y de la misma mayor (lo revisan el cliente del panel y `hangar`); desde el panel, `self-update` solo acepta `--check` o `--background`. No hay rollback desde el panel;
+  - `self-update` deja en `audit.log` también las descargas fallidas, para que el panel no espere en vano.
+- Alternativas descartadas: correr `self-update` directo por sudo desde panel-api (se cortaría a sí misma al reiniciar el panel); actualizar solo, sin botón (el usuario quiere decidir cuándo); permitir candidatas y versiones mayores (necesitan leer la guía de migración y probar antes).

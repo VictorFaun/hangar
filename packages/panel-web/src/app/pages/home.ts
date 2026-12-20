@@ -137,6 +137,27 @@ interface MatrixRow {
           }
         </section>
 
+        @if (sys()?.update; as u) {
+          <section class="card update" aria-label="Versión nueva de hangar">
+            <hangar-icon name="rocket" [size]="18" />
+            <div class="u-text">
+              <strong>Hay una versión nueva de hangar: {{ u.latest }}</strong>
+              <span>
+                @if (!session.can('admin')) {
+                  Activa: {{ sys()!.versions.hangar }}. Un administrador puede instalarla desde Servidor.
+                } @else if (u.blocked) {
+                  {{ u.blocked }}.
+                } @else {
+                  Activa: {{ sys()!.versions.hangar }}. Actualizar no reinicia tus apps.
+                }
+              </span>
+            </div>
+            @if (session.can('admin')) {
+              <a class="btn-link primary" routerLink="/servidor">{{ u.blocked ? 'Ver detalles' : 'Ver y actualizar' }}<hangar-icon name="chevron" [size]="14" /></a>
+            }
+          </section>
+        }
+
         @if (problems().length) {
           <section class="card attention">
             <div class="card-head"><h2>Necesita atención</h2><span class="hint">{{ problems().length }} {{ problems().length === 1 ? 'entorno' : 'entornos' }}</span></div>
@@ -334,6 +355,10 @@ interface MatrixRow {
     .attention { margin-top: 16px; border-color: color-mix(in srgb, var(--warn-dot) 45%, var(--border)); }
     .attention .card-head { background: var(--warn-bg); border-radius: var(--radius) var(--radius) 0 0; }
     .attention .card-head h2 { color: var(--warn); }
+    .update { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-color: var(--accent); background: var(--primary-soft); }
+    .update > hangar-icon { color: var(--accent); flex: none; }
+    .u-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+    .u-text span { color: var(--text-2); font-size: 13px; }
     .incident { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--border); }
     .incident:first-of-type { border-top: 0; }
     .incident > .pill::before { width: 13px; height: 12px; }
@@ -414,6 +439,7 @@ interface MatrixRow {
       .strip .versions { display: none; }
       .v { font-size: 19px; }
       .strip .h:not(.tally):not(.latest) { display: none; }
+      .update { flex-wrap: wrap; padding: 12px 14px; }
       .incident { flex-wrap: wrap; padding: 12px 14px; }
       .incident > .pill { align-self: flex-start; margin-top: 3px; }
       .i-text { flex-basis: calc(100% - 40px); }

@@ -6,7 +6,9 @@ import * as fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readAudit, type AuditEntry } from './audit';
-import { findUnit, getApp, type ConfigModel } from './config/load';
+import { findUnit, getApp, loadConfig, type ConfigModel } from './config/load';
+import { updateNotice, type UpdateNotice } from './selfupdate';
+import { outdatedWorkflows } from './workflows';
 import { listDir } from './fsx';
 import { RE, type Ref } from './naming';
 import { idOf } from './vars';
@@ -83,6 +85,10 @@ export interface SystemInfo {
   memory: { total_mb: number; used_mb: number; percent: number };
   disk?: { total_gb: number; used_gb: number; percent: number };
   versions: { hangar: string; node_tool: string; nginx?: string; os?: string };
+  /** Versión nueva de hangar según la última consulta diaria de doctor (D-109). */
+  update?: UpdateNotice;
+  /** Apps que despliegan con un workflow antiguo (D-107). */
+  workflows_outdated?: string[];
 }
 
 /** CPU, RAM, disco y versiones (plan 2.3, GET /api/system). */
@@ -103,6 +109,8 @@ export async function systemInfo(sys: Sys): Promise<SystemInfo> {
   const nginxVersion = /nginx\/(\S+)/.exec(`${nginx?.stderr ?? ''}${nginx?.stdout ?? ''}`)?.[1];
   const release = await fs.readFile(path.join(sys.paths.root, 'etc', 'os-release'), 'utf8').catch(() => '');
   const osName = /^PRETTY_NAME="?([^"\n]+)"?/m.exec(release)?.[1];
+  const update = await updateNotice(sys).catch(() => undefined);
+  const outdated = await outdatedApps(sys);
   return {
     hostname: os.hostname(),
     uptime_s: Math.round(os.uptime()),
@@ -111,7 +119,18 @@ export async function systemInfo(sys: Sys): Promise<SystemInfo> {
     memory: { total_mb: mb(total), used_mb: mb(used), percent: Math.round((used / total) * 100) },
     ...(disk ? { disk } : {}),
     versions: { hangar: VERSION, node_tool: process.versions.node, ...(nginxVersion ? { nginx: nginxVersion } : {}), ...(osName ? { os: osName } : {}) },
+    ...(update ? { update } : {}),
+    ...(outdated.length > 0 ? { workflows_outdated: outdated } : {}),
   };
+}
+
+/** Apps del registro con un workflow antiguo (las borradas no cuentan). */
+async function outdatedApps(sys: Sys): Promise<string[]> {
+  const refs = await outdatedWorkflows(sys).catch(() => []);
+  if (refs.length === 0) return [];
+  const model = await loadConfig(sys.paths).catch(() => undefined);
+  const apps = new Set(refs.map((r) => r.split(/[@/]/)[0]!));
+  return [...apps].filter((a) => !model || model.apps.has(a)).sort();
 }
 
 // ---------------------------------------------------------------------------- auditoría

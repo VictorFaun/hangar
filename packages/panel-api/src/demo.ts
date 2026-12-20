@@ -3,10 +3,11 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { defaultApiDomain, defaultDatabase, parseRef, renderNewApp } from '@hangar/core';
+import { defaultApiDomain, defaultDatabase, parseRef, renderNewApp, SERVER_SECRETS } from '@hangar/core';
 import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo } from '@hangar/core';
 
 const DAY = 86_400_000;
+const DEMO_LATEST = '1.1.0';
 
 function iso(base: Date, minutesAgo: number): string {
   return new Date(base.getTime() - minutesAgo * 60_000).toISOString();
@@ -93,6 +94,9 @@ export class DemoHangarRunner implements HangarRunner {
   private readonly changes = new Map<string, UnitChanges>();
   private readonly snapshots: BackupFile[] = [];
   private readonly log: AuditEntry[] = [];
+  /** Secretos del servidor cargados en el demo: solo los nombres, como el real. */
+  private readonly secretsSet = new Set<string>(['smtp.password']);
+  private hangarVersion = '1.0.0';
   /** Las releases se calculan desde un instante fijo: sus nombres no cambian mientras corre. */
   private readonly t0: Date;
 
@@ -197,8 +201,37 @@ export class DemoHangarRunner implements HangarRunner {
       cpus: 2,
       memory: { total_mb: 7_940, used_mb: 3_210, percent: 40 },
       disk: { total_gb: 98.3, used_gb: 41.7, percent: 42 },
-      versions: { hangar: '1.0.0', node_tool: '26.15.0', nginx: '1.24.0', os: 'Ubuntu 24.04.3 LTS' },
+      versions: { hangar: this.hangarVersion, node_tool: '26.15.0', nginx: '1.24.0', os: 'Ubuntu 24.04.3 LTS' },
+      ...(this.hangarVersion === '1.0.0' ? { update: { latest: DEMO_LATEST, checked_at: new Date(this.t0.getTime() - 3 * 3600_000).toISOString() } } : {}),
+      workflows_outdated: ['landing'],
     };
+  }
+
+  /** self-update simulado: tarda unos segundos y deja la versión nueva, como el real con el panel reiniciado. */
+  private update(args: string[], actor: PanelActor): unknown {
+    const to = args[1]!;
+    if (to !== DEMO_LATEST) throw new HangarCallError(`no existe la versión ${to} en el demo`, 3);
+    if (args.includes('--check')) {
+      return {
+        from: this.hangarVersion,
+        to,
+        changed: false,
+        check: {
+          changelog: `## ${to} – 2027-01-08\n\n- El panel avisa las versiones nuevas y las instala con un botón.\n- Los secretos del servidor se cargan desde el panel.\n- Corrige el orden de los entornos en la lista de apps.`,
+          migrations: [],
+          vhosts: [],
+        },
+      };
+    }
+    if (this.hangarVersion === to) throw new HangarCallError(`hangar ${to} ya está al día`, 4);
+    const from = this.hangarVersion;
+    const unit = 'hangar-self-update-20270108120000';
+    this.record(actor, 'self-update start', { from, to, unit });
+    setTimeout(() => {
+      this.hangarVersion = to;
+      this.record(actor, 'self-update', { from, to });
+    }, this.pace.action === 0 ? 0 : 6_000);
+    return { from, to, unit, started: true };
   }
 
   private backups(app?: string): { files: BackupFile[]; last_run: { at: string; ok: boolean; remote_ok: boolean } } {
@@ -470,6 +503,23 @@ export class DemoHangarRunner implements HangarRunner {
     const opt = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
     const many = (n: string) => args.flatMap((x, i) => (x === n ? [args[i + 1]!] : []));
     switch (cmd) {
+      case 'self-update':
+        return this.update(args, actor);
+      case 'secret': {
+        if (a1 === 'list') return Object.entries(SERVER_SECRETS).map(([name, note]) => ({ name, set: this.secretsSet.has(name), note }));
+        const name = a2!;
+        if (!Object.hasOwn(SERVER_SECRETS, name)) throw new HangarCallError(`secreto desconocido: "${name}"`, 2);
+        const had = this.secretsSet.has(name);
+        if (a1 === 'set') {
+          if (!input?.trim()) throw new HangarCallError('el valor está vacío', 2);
+          this.secretsSet.add(name);
+          this.record(actor, 'secret set', { name });
+          return { name, changed: true };
+        }
+        this.secretsSet.delete(name);
+        if (had) this.record(actor, 'secret unset', { name });
+        return { name, changed: had };
+      }
       case 'vars': {
         const ref = a2!;
         const list = this.varsOf(ref);
@@ -627,7 +677,7 @@ export class DemoHangarRunner implements HangarRunner {
   async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
     const [cmd, a1] = args;
     const reads = ['system', 'status', 'releases', 'deploys', 'show', 'audit'];
-    const isRead = reads.includes(cmd!) || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (cmd === 'vars' && a1 === 'list');
+    const isRead = reads.includes(cmd!) || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (['vars', 'secret'].includes(cmd!) && a1 === 'list');
     // Las acciones tardan un poco, para ver el estado "trabajando" en la interfaz.
     await new Promise((r) => setTimeout(r, isRead ? this.pace.read : this.pace.action));
     const data: unknown = (() => {

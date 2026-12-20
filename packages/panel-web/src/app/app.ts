@@ -43,6 +43,12 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
             <a routerLink="/backups" routerLinkActive="active" aria-keyshortcuts="g b"><hangar-icon name="db" [size]="17" />Backups</a>
             <a routerLink="/auditoria" routerLinkActive="active" aria-keyshortcuts="g u"><hangar-icon name="audit" [size]="17" />Auditoría</a>
             @if (session.can('admin')) {
+              <a routerLink="/servidor" routerLinkActive="active"
+                ><hangar-icon name="server" [size]="17" />Servidor
+                @if (sys()?.update) {
+                  <span class="new-dot" [title]="'Versión nueva de hangar: ' + sys()!.update!.latest" aria-label="hay una versión nueva"></span>
+                }
+              </a>
               <a routerLink="/accesos" routerLinkActive="active"><hangar-icon name="users" [size]="17" />Accesos</a>
             }
           </nav>
@@ -95,6 +101,12 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
             </div>
             <a class="item" routerLink="/auditoria" (click)="more.set(false)"><hangar-icon name="audit" [size]="20" />Auditoría</a>
             @if (session.can('admin')) {
+              <a class="item" routerLink="/servidor" (click)="more.set(false)"
+                ><hangar-icon name="server" [size]="20" />Servidor
+                @if (sys()?.update) {
+                  <span class="new-dot" aria-label="hay una versión nueva"></span>
+                }
+              </a>
               <a class="item" routerLink="/accesos" (click)="more.set(false)"><hangar-icon name="users" [size]="20" />Accesos</a>
             }
             <button class="item" type="button" (click)="theme.toggle()"><hangar-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" [size]="20" />{{ theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro' }}</button>
@@ -109,7 +121,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
     <hangar-dialogs />
     <hangar-toasts />
   `,
-  host: { '(document:keydown)': 'onKey($event)' },
+  host: { '(document:keydown)': 'onKey($event)', '(document:hangar-system)': 'reloadSystem()' },
   styles: `
     .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(to right, var(--rail) 231px, var(--border) 231px 232px, transparent 232px); }
     .rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px; background: var(--rail); border-right: 1px solid var(--border); }
@@ -126,6 +138,7 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
     nav a:hover { background: var(--surface-hover); text-decoration: none; }
     nav a.active { background: var(--surface); border-color: var(--border); color: var(--text); }
     nav a.active hangar-icon { color: var(--accent); }
+    .new-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
     .new { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong); color: var(--text-2); font-weight: 560; text-decoration: none; }
     .new:hover { border-style: solid; border-color: var(--primary); color: var(--text); text-decoration: none; }
     .rail-foot { margin-top: auto; display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -195,11 +208,16 @@ export class App {
       if (!(e instanceof NavigationEnd)) return;
       this.more.set(false);
       this.searchOpen.set(false);
-      this.inMore.set(/^\/(auditoria|accesos)/.test(e.urlAfterRedirects));
+      this.inMore.set(/^\/(auditoria|accesos|servidor)/.test(e.urlAfterRedirects));
     });
   }
 
   private lastG = 0;
+
+  /** Otra página cambió el servidor (por ejemplo, actualizó hangar): la ficha de la barra se recarga. */
+  reloadSystem(): void {
+    this.api.system().then((s) => this.sys.set(s), () => undefined);
+  }
 
   openSearch(): void {
     this.searchOpen.set(true);

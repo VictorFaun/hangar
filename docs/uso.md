@@ -93,7 +93,7 @@ Termina con `hangar doctor`. Si todo está en verde, el servidor está listo.
 
 ### Los secretos del servidor
 
-Van en `/etc/hangar/secrets/` (solo root), nunca en git. Créalos tú, con permisos 600:
+Van en `/etc/hangar/secrets/` (solo root), nunca en git. Los tres primeros se cargan con `sudo hangar secret set <nombre>` (te pide el valor sin mostrarlo) o desde el panel, en **Servidor**; `sudo hangar secret list` muestra cuáles están cargados. Los demás los creas tú, con permisos 600:
 
 | Archivo | Para qué |
 | --- | --- |
@@ -414,6 +414,8 @@ hangar self-update 1.1.0
 ```
 
 Una actualización cambia la herramienta, nunca las apps: no las redespliega, no las reinicia y no toca sus bases ni sus `.env`. Instala la versión nueva junto a la actual, migra la configuración si cambió de formato, regenera los vhosts (probados con `nginx -t`) y corre `doctor`. **Si algo falla o `doctor` encuentra un problema nuevo, vuelve sola a la versión anterior.**
+
+Desde el panel: cuando hay una versión nueva, Inicio lo avisa y **Servidor** muestra los cambios y el botón **Actualizar**. Pide escribir la versión y tu código TOTP, y solo instala versiones finales de la misma mayor; una candidata o un cambio de versión mayor se hacen con la CLI. hangar busca versiones nuevas una vez al día (con `github.token` si el repo es privado). El panel se reinicia al terminar y la página se actualiza sola; si algo falla, hangar vuelve a la versión anterior y el panel lo muestra.
 
 Para volver atrás a mano: `hangar self-update --rollback`. Si la actualización había migrado la configuración, el rollback la deja como estaba antes de actualizar. Eso deshace también los cambios de configuración que hiciste después, así que te los muestra y pide `--yes`.
 

@@ -12,6 +12,7 @@ import {
   HangarError,
   assertBackupName,
   assertEnvKey,
+  assertServerSecret,
   LOOPBACK_NETWORKS,
   newAppArgs,
   type PanelAccessMode,
@@ -483,6 +484,30 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   app.put<{ Params: VarParams; Body: { value: string } }>('/api/apps/:app/:env/:component/vars/:key', { ...admin, schema: { body: varBody } }, setVarH);
   app.delete<{ Params: VarParams }>('/api/apps/:app/:env/vars/:key', admin, unsetVarH);
   app.delete<{ Params: VarParams }>('/api/apps/:app/:env/:component/vars/:key', admin, unsetVarH);
+
+  // Secretos del servidor (D-108): admin, TOTP reciente y el valor solo por la entrada estándar.
+  type SecretParams = { name: string };
+  const secretBody = { type: 'object', required: ['value'], additionalProperties: false, properties: { value: str(4096) } } as const;
+  app.get('/api/secrets', admin, async (req) => opts.hangar.secrets(actor(req)));
+  app.put<{ Params: SecretParams; Body: { value: string } }>('/api/secrets/:name', { ...admin, schema: { body: secretBody } }, async (req, reply) => {
+    assertServerSecret(req.params.name);
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.secretSet(actor(req), req.params.name, req.body.value) };
+  });
+  app.delete<{ Params: SecretParams }>('/api/secrets/:name', admin, async (req, reply) => {
+    assertServerSecret(req.params.name);
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.secretUnset(actor(req), req.params.name) };
+  });
+
+  // Actualizar hangar (D-109): admin; aplicar pide TOTP reciente y la versión escrita a mano.
+  app.get<{ Querystring: { version?: string } }>('/api/update/check', admin, async (req) => opts.hangar.updateCheck(actor(req), req.query.version ?? ''));
+  const updateBody = { type: 'object', required: ['version', 'confirm'], additionalProperties: false, properties: { version: str(20), confirm: str(20) } } as const;
+  app.post<{ Body: { version: string; confirm: string } }>('/api/update', { ...admin, schema: { body: updateBody } }, async (req, reply) => {
+    if (req.body.confirm.trim() !== req.body.version) return reply.code(400).send({ error: `escribe la versión (${req.body.version}) para confirmar` });
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.updateStart(actor(req), req.body.version) };
+  });
 
   const restoreBody = { type: 'object', required: ['snapshot'], additionalProperties: false, properties: { snapshot: str(200), confirm: str(40) } } as const;
   const restoreH = async (req: FastifyRequest<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>, reply: FastifyReply) => {

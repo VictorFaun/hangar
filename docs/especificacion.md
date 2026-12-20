@@ -206,6 +206,8 @@ Todos en `/etc/hangar/secrets/` (root, 700; archivos 600), fuera de git:
 | `github.token` | Opcional: token de solo lectura si el repo `hangar` es privado (para `self-update`) |
 | `htpasswd/<vhost>` | Usuarios de `basic_auth` |
 
+`hangar secret list | set <nombre> [--stdin] | unset <nombre>` maneja solo `github.token`, `smtp.password` y `telegram.token` (D-108): `set` lee el valor de la entrada estándar (o lo pide sin mostrarlo), escribe el archivo con 600 y deja una línea en `audit.log` sin el valor; `list` dice cuáles están cargados, nunca los valores. Cambiar `github.token` hace que el próximo `doctor` vuelva a consultar la última versión. El panel usa estos mismos comandos (admin y código TOTP). Los demás secretos de la tabla siguen fuera del panel.
+
 Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el servidor: el instalador las genera, muestra la privada una sola vez para copiarla a GitHub y deja solo la pública en `authorized_keys`. `hangar ci rotate-keys` genera un par nuevo.
 
 `basic_auth` se maneja con `hangar basic-auth set|remove <ref>@<entorno> <usuario>`.
@@ -289,7 +291,7 @@ alerts:
 - Menor (`1.3.0`): funciones nuevas opcionales. Toda configuración válida en la versión anterior sigue funcionando igual.
 - Mayor (`2.0.0`): cambios que requieren intervención; incluye guía de migración en `docs/`.
 
-**Paquete de release**: `hangar-<versión>.tar.gz` más `SHA256SUMS`, publicados por `release.yml` en GitHub Releases. Origen configurable en `server.yml`:
+**Paquete de release**: `hangar-<versión>.tar.gz` más `SHA256SUMS`, publicados por `release.yml` en GitHub Releases. El paquete trae `SOURCE` (`github:<owner>/<repo>` del repo que lo publicó, D-106), que el instalador guarda como `updates.source` y que se copia a `/opt/hangar/<versión>/SOURCE`. Si `server.yml` no tiene `updates.source`, `self-update` y `doctor` usan el `SOURCE` de la versión activa:
 
 ```yaml
 updates:
@@ -308,7 +310,9 @@ updates:
 8. Cambia `current` y corre `hangar doctor`.
 9. Si algo falla: vuelve `current`, revierte el commit de configuración y recarga.
 
-`hangar self-update --rollback` vuelve a la versión anterior. `hangar version` muestra la versión activa y la última disponible. `doctor` avisa si hay una versión nueva.
+`hangar self-update --rollback` vuelve a la versión anterior. `hangar version` muestra la versión activa y la última disponible. `doctor` avisa si hay una versión nueva; consulta el origen a lo más una vez al día y guarda el resultado en `doctor.json` (`version_check`).
+
+**Desde el panel** (D-109): `hangar system --json` trae `update` (`latest`, `checked_at` y `blocked` si el panel no puede instalarla) a partir de esa consulta diaria, sin ir a la red. El panel solo instala versiones finales, más nuevas y de la misma mayor; una candidata o una mayor se instala con la CLI. `hangar self-update <versión> --check` muestra los cambios. `hangar self-update <versión> --background` revisa esas reglas, no deja dos a la vez y lanza `systemd-run --unit=hangar-self-update-<AAAAMMDDhhmmss> --collect` con `HANGAR_ORIGIN=panel` y el usuario del panel, para que `audit.log` registre quién la pidió. Vuelve enseguida, porque la actualización reinicia el panel al terminar. El resultado queda en `audit.log` (`self-update start` y `self-update`, también si la descarga falla). Desde el panel, `self-update` solo acepta `--check` o `--background`, nunca `--rollback`.
 
 `server.yml`, cada registro de app y `state.json` llevan `schema_version`. `hangar` rechaza archivos con un `schema_version` mayor al que conoce.
 

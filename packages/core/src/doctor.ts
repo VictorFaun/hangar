@@ -143,7 +143,7 @@ export async function readDoctorMemory(sys: Sys): Promise<DoctorMemory> {
   }
 }
 
-async function writeDoctorMemory(sys: Sys, m: DoctorMemory): Promise<void> {
+export async function writeDoctorMemory(sys: Sys, m: DoctorMemory): Promise<void> {
   await writeFile(sys, sys.paths.doctorStateFile, `${JSON.stringify(m, null, 2)}\n`, { mode: 0o640 });
 }
 

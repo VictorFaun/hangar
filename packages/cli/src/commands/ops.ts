@@ -6,19 +6,21 @@ import {
   cleanup,
   configPush,
   configRestore,
+  ForbiddenError,
   InvalidInputError,
   listModules,
   loadConfig,
   logs,
   parseEnvRef,
   selfRollback,
+  startBackgroundUpdate,
   selfUpdate,
   setModule,
   status,
   versionInfo,
   type ConfigModel,
 } from '@hangar/core';
-import { cliSys, type GlobalOptions } from '../context';
+import { cliSys, fromPanel, type GlobalOptions } from '../context';
 import { confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 
@@ -264,13 +266,22 @@ export function registerOpsCommands(program: Command): void {
     .argument('[versión]', 'versión a instalar, por ejemplo 1.3.0')
     .option('--check', 'muestra el changelog, las migraciones y el diff de vhosts sin aplicar')
     .option('--rollback', 'vuelve a la versión anterior')
+    .option('--background', 'la lanza aparte con systemd-run y vuelve enseguida (la usa el panel; solo versiones finales de la misma mayor)')
     .option('-y, --yes', 'no pide confirmación')
     .option('--dry-run', 'igual que --check')
     .description('Instala otra versión de hangar (sin reiniciar apps)')
     .action(
-      action(async (version: string | undefined, opts: { check?: boolean; rollback?: boolean }, cmd: Command) => {
+      action(async (version: string | undefined, opts: { check?: boolean; rollback?: boolean; background?: boolean }, cmd: Command) => {
         const g = cmd.optsWithGlobals<Opts>();
         const { sys, out } = cliSys(g);
+        if ([opts.rollback, opts.check, opts.background].filter(Boolean).length > 1) throw new InvalidInputError('--rollback, --check y --background no se combinan');
+        if (fromPanel() && !opts.check && !opts.background) throw new ForbiddenError('desde el panel, self-update solo con --check o --background');
+        if (opts.background) {
+          if (!version) throw new InvalidInputError('indica la versión');
+          const r = await startBackgroundUpdate(sys, version);
+          out.result(r, () => `Actualización a ${r.to} lanzada (${r.unit}). Síguela con journalctl -u ${r.unit} -f`);
+          return 0;
+        }
         if (opts.rollback) {
           if (version) throw new InvalidInputError('--rollback no lleva versión');
           let yes = Boolean(g.yes);

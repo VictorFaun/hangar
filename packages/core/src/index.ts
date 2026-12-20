@@ -40,6 +40,7 @@ export * from './data/db';
 export * from './nginx/basicauth';
 export * from './ci';
 export * from './workflows';
+export * from './secrets';
 export * from './alerts';
 export * from './updates';
 export * from './confmigrate';
