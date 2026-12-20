@@ -34,7 +34,7 @@ describe.skipIf(!hasTarget || !bash || !existsSync(keyFile(VM_NAME, 'protected')
       env: { PREFIX: 'dev', KNOWN_HOSTS: knownHosts, KEY_STANDARD: await key('standard'), KEY_PROTECTED: await key('protected'), PROTECTED: String(isProtected) },
     });
     expect(prep2.code, prep2.out).toBe(0);
-    const sent = await r.run(stepScript(wf, 'deploy', 'Enviar a ci-gate'), { cwd: r.dir, env: { ...common, COMMIT: '7777777', REPO: o.repo } });
+    const sent = await r.run(stepScript(wf, 'deploy', 'Enviar a ci-gate'), { cwd: r.dir, env: { ...common, COMMIT: '7777777', REPO: o.repo, WORKFLOW: '2' } });
     return { resolved: resolved.outputs, code: sent.code, out: sent.out, summary: sent.summary };
   }
 

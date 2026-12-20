@@ -217,8 +217,8 @@ export async function selfUpdate(sys: Sys, model: ConfigModel, versionArg: strin
     sys.log.info(`hangar ${to} ya es la versión activa.`);
     return { from, to, changed: false };
   }
-  const source = updateSource(model);
-  if (!source) throw new HangarError('falta updates.source en server.yml (github:<owner>/<repo> o dir:/ruta)');
+  const source = (await updateSource(sys, model));
+  if (!source) throw new HangarError('falta updates.source en server.yml (github:<owner>/<repo> o dir:/ruta), y el paquete instalado no trae su origen');
   const tmp = await updateTmpDir(sys, to);
   try {
     sys.log.step(`Descargando hangar ${to} y verificando el checksum`);
@@ -370,10 +370,10 @@ export async function versionInfo(sys: Sys, model: ConfigModel | undefined): Pro
   const installed = await installedVersions(sys);
   const previous = (await readToolState(sys)).previous;
   const base = { active, installed, ...(previous ? { previous } : {}) };
-  const sourceText = model?.server.updates?.source;
-  if (!model || !sourceText) return { ...base, update_available: false };
+  const source = model ? await updateSource(sys, model).catch(() => undefined) : undefined;
+  if (!source) return { ...base, update_available: false };
+  const sourceText = source.kind === 'github' ? `github:${source.repo}` : `dir:${source.dir}`;
   try {
-    const source = updateSource(model)!;
     const latest = await latestVersion(sys, source);
     return { ...base, source: sourceText, ...(latest ? { latest } : {}), update_available: Boolean(latest && isValidVersion(active) && compareVersions(latest, active) > 0) };
   } catch (e) {

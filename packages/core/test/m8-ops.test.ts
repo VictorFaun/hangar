@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { alertTest, sendAlert } from '../src/alerts';
 import { loadConfig } from '../src/config/load';
 import type { ServerConfig } from '../src/config/types';
-import { backupChecks, certChecks, doctorAlert, healthChecks, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, type DoctorReport } from '../src/doctor';
+import { backupChecks, certChecks, doctorAlert, healthChecks, parseDf, parseMeminfo, processChecks, resourceChecks, runDoctor, workflowCheck, type DoctorReport } from '../src/doctor';
+import { WORKFLOW_REVISION } from '../src/ci';
+import { recordWorkflow } from '../src/workflows';
 import { cleanup, logFiles, logs, status } from '../src/ops';
 import { updateState } from '../src/state';
 import type { MailMessage, Sys } from '../src/sys';
@@ -203,6 +205,18 @@ describe('doctor', () => {
     expect(texts).toHaveLength(3);
     expect(texts[0]).toContain('✗ disco / al 91 %');
     expect(texts[2]).toContain('todo en orden de nuevo');
+  });
+
+  it('avisa los workflows antiguos de apps que existen (D-107)', async () => {
+    env = await setup();
+    const model = await loadConfig(env.sys.paths);
+    expect(await workflowCheck(env.sys, { model, memory: {} })).toEqual([]);
+    await recordWorkflow(env.sys, ['api-tienda@prod', 'borrada@qa'], { revision: 1, repo: 'usuario/api-tienda' });
+    expect((await workflowCheck(env.sys, { model, memory: {} })).map((c) => [c.level, c.message])).toEqual([
+      ['warning', 'api-tienda despliega con un workflow antiguo: corre hangar ci setup api-tienda y reemplaza el archivo en su repo'],
+    ]);
+    await recordWorkflow(env.sys, ['api-tienda@prod'], { revision: WORKFLOW_REVISION, repo: 'usuario/api-tienda' });
+    expect(await workflowCheck(env.sys, { model, memory: {} })).toEqual([]);
   });
 
   it('runDoctor guarda la memoria entre ejecuciones', async () => {

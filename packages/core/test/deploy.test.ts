@@ -6,6 +6,8 @@ import { loadConfig } from '../src/config/load';
 import { GateExit } from '../src/errors';
 import { extractPackage, PackageError, receivePackage, safeEntryPath, symlinkInside } from '../src/deploy/extract';
 import { gateCode, parseGateCommand, parseScope, resolveTargets, runGate } from '../src/deploy/gate';
+import { WORKFLOW_REVISION } from '../src/ci';
+import { outdatedWorkflows, readWorkflowRecords } from '../src/workflows';
 import { activateRelease, currentRelease, listReleases, promote, rollback } from '../src/deploy/release';
 import { exists, isDir, readLink } from '../src/fsx';
 import { apply } from '../src/provision/apply';
@@ -230,7 +232,11 @@ describe('ci-gate: protocolo', () => {
     expect(() => parseScope([])).toThrow();
     expect(parseGateCommand('ping')).toEqual({ cmd: 'ping' });
     expect(parseGateCommand('deploy clinica/api a1b2c3d qa mi-org/clinica')).toMatchObject({ unit: { app: 'clinica', component: 'api' }, commit: 'a1b2c3d' });
-    for (const bad of ['deploy app XYZ qa a/b', 'deploy app a1b2c3d qa;rm a/b', 'deploy app a1b2c3d qa a/b $(id)', 'resolve ../x main', 'rm -rf /', '']) {
+    expect(parseGateCommand('deploy clinica/api a1b2c3d qa mi-org/clinica')).not.toHaveProperty('workflow');
+    // D-107: los workflows generados mandan su revisión; con entorno explícito también.
+    expect(parseGateCommand('deploy api a1b2c3d main a/b --workflow=2')).toMatchObject({ workflow: 2 });
+    expect(parseGateCommand('deploy api a1b2c3d main a/b demo --workflow=2')).toMatchObject({ env: 'demo', workflow: 2 });
+    for (const bad of ['deploy api a1b2c3d main a/b --workflow=x', 'deploy api a1b2c3d main a/b --workflow=0', 'deploy api a1b2c3d main a/b --workflow=2 --workflow=3', 'deploy api a1b2c3d main a/b --otra=1', 'deploy app XYZ qa a/b', 'deploy app a1b2c3d qa;rm a/b', 'deploy app a1b2c3d qa a/b $(id)', 'resolve ../x main', 'rm -rf /', '']) {
       expect(() => parseGateCommand(bad)).toThrow();
       try {
         parseGateCommand(bad);
@@ -280,6 +286,12 @@ describe('deploy', () => {
     const st = (await readState(env.sys)).units['api-tienda-qa']!;
     expect(st).toMatchObject({ current: '20261213-183005-a1b2c3d', last_deploy: { result: 'ok', commit: 'a1b2c3d4e5', branch: 'qa', origin: 'cli' } });
     expect(await readdir(env.sys.paths.tmpDir)).toEqual([]);
+    // Sin --workflow: workflow corto antiguo (revisión 1), que doctor marca como antiguo.
+    expect(await readWorkflowRecords(env.sys)).toMatchObject({ 'api-tienda@qa': { revision: 1, repo: 'usuario/api-tienda' } });
+    expect(await outdatedWorkflows(env.sys)).toEqual(['api-tienda@qa']);
+    // La revisión se anota antes de recibir el paquete (aquí vacío, así que el deploy no sigue).
+    await runGate(env.sys, 'standard', `deploy api-tienda a1b2c3d4e6 qa usuario/api-tienda --workflow=${WORKFLOW_REVISION}`, io().io).catch(() => undefined);
+    expect(await outdatedWorkflows(env.sys)).toEqual([]);
   });
 
   it('reutiliza node_modules si package-lock.json no cambió', async () => {

@@ -5,6 +5,12 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Los workflows de deploy son autocontenidos: `hangar ci setup` entrega el archivo completo para el
+  repo de la app, sin `uses:` al repo de hangar, que sirve solo para instalar y actualizar hangar.
+  Las apps pueden estar en cualquier cuenta u organización de GitHub. `doctor` avisa las apps que
+  despliegan con un workflow antiguo, que sigue funcionando (D-107).
+- El paquete trae su origen (`SOURCE`): el instalador ya no pregunta el repo de hangar y
+  `self-update` sabe de dónde actualizar aunque `server.yml` no lo diga (D-106).
 - Todo lo de hangar se reconoce por su nombre: las apps en `/srv/hangar/apps`, el webroot de
   Certbot en `/var/www/hangar/acme`, los usuarios `hangar-apps`, `hangar-deploy` y `hangar-panel`,
   los certificados `hangar-<vhost>` y los logs de Nginx `hangar-<vhost>.*.log` (D-101). Los

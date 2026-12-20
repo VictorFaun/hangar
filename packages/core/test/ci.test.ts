@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile as fsWrite } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import { authorizedKeyLine, ciSetup, hangarRepo, rotateKeys, secretPrefix } from '../src/ci';
+import { authorizedKeyLine, ciSetup, rotateKeys, secretPrefix, WORKFLOW_REVISION } from '../src/ci';
+import { VERSION } from '../src/version';
 import { loadConfig } from '../src/config/load';
 import { exists } from '../src/fsx';
 import { parseRef } from '../src/naming';
@@ -63,11 +64,9 @@ async function setup(server = SERVER()): Promise<TestEnv> {
 }
 
 describe('ci setup', () => {
-  it('prefijo de secrets sin guiones y repo de hangar desde updates.source', async () => {
+  it('prefijo de secrets sin guiones', () => {
     expect(secretPrefix('vps-1')).toBe('VPS_1');
     expect(secretPrefix('hostinger1')).toBe('HOSTINGER1');
-    env = await setup();
-    expect(hangarRepo(await loadConfig(env.sys.paths))).toBe('the-difference/hangar');
   });
 
   it('API sola: secrets con valores conocidos, environments y workflow', async () => {
@@ -85,11 +84,20 @@ describe('ci setup', () => {
     expect(r.command).toBe('scripts/setup-github-repo.sh mi-org/api-tienda vps_1');
     expect(r.units).toHaveLength(1);
     const yaml = r.units[0]!.yaml;
-    expect(yaml).toContain('uses: the-difference/hangar/.github/workflows/deploy-api.yml@v1');
-    expect(yaml).toContain('server: vps_1');
-    expect(yaml).toContain('branches: [main]');
-    expect(yaml).toContain('node: 22');
-    expect(yaml).not.toContain('component:');
+    // Autocontenido (D-107): no menciona el repo de hangar ni usa workflows de otro repo.
+    expect(yaml).not.toMatch(/uses: [^\n]*hangar/);
+    expect(yaml).not.toContain('the-difference/hangar');
+    expect(yaml).toContain(`# Generado por hangar ${VERSION} con \`hangar ci setup api-tienda\` (workflow revisión ${WORKFLOW_REVISION}).`);
+    expect(yaml).toContain('branches: ["main"]');
+    expect(yaml).toContain('HANGAR_NODE: "22"');
+    expect(yaml).toContain(`HANGAR_WORKFLOW: "${WORKFLOW_REVISION}"`);
+    expect(yaml).toContain('HOST: ${{ secrets.VPS_1_HOST }}');
+    expect(yaml).toContain('PREFIX: vps_1');
+    expect(yaml).toContain('APP: api-tienda');
+    expect(yaml).toContain('COMPONENT: ""');
+    expect(yaml).toContain('group: hangar-vps_1-api-tienda-${{ needs.resolve.outputs.environments }}');
+    expect(yaml).toContain('--workflow=$WORKFLOW');
+    expect(yaml).not.toContain('<%');
     expect(r.warnings).toEqual([]);
   });
 
@@ -105,11 +113,22 @@ describe('ci setup', () => {
     expect(web.manualEnvs).toEqual(['demo']);
     expect(web.protectedEnvs).toEqual(['prod']);
     expect(web.yaml).toContain("paths: ['web/**']");
-    expect(web.yaml).toContain('component: web');
-    expect(web.yaml).toContain('working_directory: web');
-    expect(web.yaml).toContain('output: www');
+    expect(web.yaml).toContain('COMPONENT: "web"');
+    expect(web.yaml).toContain('HANGAR_WORKING_DIRECTORY: "web"');
+    expect(web.yaml).toContain('HANGAR_OUTPUT: www');
+    expect(web.yaml).toContain('group: hangar-vps_1-clinica-web-${{ needs.resolve.outputs.environments }}');
     const one = await ciSetup(env.sys, await loadConfig(env.sys.paths), parseRef('clinica/api'));
     expect(one.units.map((u) => u.ref)).toEqual(['clinica/api']);
+  });
+
+  it('los workflows generados pasan actionlint (web, API y componente de proyecto)', async () => {
+    env = await setup();
+    const { createLinter } = (await import('actionlint')) as { createLinter: () => Promise<(text: string, file: string) => { line: number; message: string }[]> };
+    const lint = await createLinter();
+    const model = await loadConfig(env.sys.paths);
+    const units = [...(await ciSetup(env.sys, model, parseRef('api-tienda'))).units, ...(await ciSetup(env.sys, model, parseRef('clinica'))).units];
+    expect(units.map((u) => u.workflow).sort()).toEqual(['deploy-api.yml', 'deploy-api.yml', 'deploy-static.yml']);
+    for (const u of units) expect(lint(u.yaml, u.file).map((e) => `${u.ref}:${e.line}: ${e.message}`)).toEqual([]);
   });
 
   it('puerto SSH propio en known_hosts y aviso sin IP pública', async () => {

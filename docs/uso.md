@@ -250,30 +250,19 @@ Muestra exactamente qué crear y el workflow para el repo:
 
 `scripts/setup-github-repo.sh mi-org/api-tienda hostinger1` crea los environments con la CLI `gh`.
 
-El workflow del repo es corto, porque el trabajo lo hacen los workflows reutilizables de Hangar:
+El workflow es un archivo completo: cópialo tal cual en `.github/workflows/deploy.yml` del repo de la app. No depende del repo de hangar, así que funciona aunque tu app esté en otra cuenta u organización. Lo que se suele ajustar está al principio, en el bloque `env:`:
 
 ```yaml
-# .github/workflows/deploy.yml
-name: Deploy
-on:
-  push:
-    branches: [main, qa, develop]
-  workflow_dispatch:
-    inputs:
-      environment:
-        description: Entorno destino (por ejemplo demo)
-        type: string
-jobs:
-  deploy:
-    uses: mi-org/hangar/.github/workflows/deploy-api.yml@v1   # deploy-static.yml para webs
-    with:
-      server: hostinger1
-      app: api-tienda
-      environment: ${{ inputs.environment }}
-    secrets: inherit
+env:
+  HANGAR_WORKFLOW: "2"                         # revisión; no la cambies
+  HANGAR_WORKING_DIRECTORY: "."                # carpeta del proyecto dentro del repo
+  HANGAR_NODE: "24"
+  HANGAR_TEST_COMMAND: "npm test --if-present" # solo APIs
 ```
 
-Para webs, `deploy-static.yml` acepta además `build: false` (si el repo trae la carpeta compilada), `build_command` y `output` (Angular moderno usa `dist/<proyecto>/browser`). En proyectos se agrega `component: web` o `component: api`.
+En webs, en lugar de `HANGAR_TEST_COMMAND` están `HANGAR_BUILD` (`"false"` si el repo trae la carpeta compilada), `HANGAR_BUILD_COMMAND` y `HANGAR_OUTPUT` (Angular moderno usa `dist/<proyecto>/browser`).
+
+Cuando una versión de hangar cambia el workflow, `hangar doctor` avisa qué apps usan uno antiguo. Los antiguos siguen funcionando: corre `hangar ci setup <app>` y reemplaza el archivo cuando puedas.
 
 ## Desplegar
 

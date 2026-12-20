@@ -698,7 +698,9 @@ Un push compila y prueba en GitHub y envía al VPS solo el resultado. El servido
 
 El VPS no compila ni descarga nada de GitHub: solo recibe el paquete, lo activa y comprueba que responda.
 
-**Workflows reutilizables**
+**Workflows de deploy**
+
+> Cambio durante la construcción (D-107): cada repo de app lleva el workflow completo, que entrega `hangar ci setup`, y el repo `hangar` sirve solo para instalar y actualizar hangar. Los ejemplos de esta sección con `uses: …/hangar/…@v1` muestran el diseño anterior; el detalle vigente está en la especificación, sección 6.
 
 Los dos workflows reutilizables, `deploy-static.yml` y `deploy-api.yml`, viven en el repo `hangar` y se versionan con sus tags (`v1`). Cada proyecto solo agrega un workflow corto que los llama. Los repos del sistema se describen en 1.9.
 
@@ -906,7 +908,7 @@ Todo el sistema se empaqueta como una herramienta versionada, `hangar`, separada
 
 | Repo | Contenido | Cuántos | Visibilidad |
 | --- | --- | --- | --- |
-| `hangar` | `hangar`, `ci-gate`, plantillas, `install.sh`, panel y los workflows reutilizables. Versionado con tags (`v1.0.0`, `v1.1.0`…) | Uno | Privado con acceso de Actions para tus repos, o público: no contiene secretos |
+| `hangar` | `hangar`, `ci-gate`, plantillas, `install.sh`, panel y las plantillas de los workflows. Versionado con tags (`v1.0.0`, `v1.1.0`…). Solo sirve para instalar y actualizar hangar | Uno | Público (no contiene secretos), o privado con un token de lectura en el servidor |
 | `infra-<servidor>` | `server.yml` y `apps/*.yml` de un servidor. Lo sube el propio VPS cada día | Uno por VPS | Privado |
 | Cada proyecto | Su código y un workflow corto | Como hoy | Como hoy |
 
@@ -979,7 +981,7 @@ Por dentro, `self-update` descarga y verifica el paquete, respalda la configurac
 | Menor `1.2 → 1.3` | Opción nueva de Nginx, el panel, un comando nuevo | Todo lo que funcionaba sigue igual; lo nuevo es opcional |
 | Mayor `1.x → 2.0` | Cambio de formato que no se migra solo | Se lee la guía de migración antes de actualizar |
 
-Los workflows de los proyectos usan `@v1`, un tag que se mueve a la última versión 1.x: reciben las correcciones sin editar nada.
+Los workflows de los proyectos son archivos completos en cada repo (D-107): una versión de hangar que los mejora no los cambia sola, y `hangar doctor` avisa cuáles conviene regenerar con `hangar ci setup`.
 
 **Módulos.** Las piezas opcionales, como el panel de la Etapa 2, vienen dentro de la herramienta pero apagadas. Se activan con `hangar module enable <módulo>`, que corre solo la parte del instalador de ese módulo. Una versión con un módulo nuevo funciona igual que la anterior mientras el módulo no se active.
 

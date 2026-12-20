@@ -3,7 +3,7 @@
 Hangar (by The Difference) despliega webs (Angular, Ionic) y APIs (Node + MySQL) en un VPS propio con Nginx, Certbot y PM2.
 
 - **Entornos por app:** prod, qa, demo, dev o los que necesites, cada uno con su dominio, su base y su `.env`.
-- **CI/CD desde GitHub Actions** con workflows reutilizables: un push a la rama despliega en su entorno, y prod pide aprobación.
+- **CI/CD desde GitHub Actions** con un workflow completo en el repo de cada app: un push a la rama despliega en su entorno, y prod pide aprobación.
 - **Deploys seguros:** cada release se prueba con un healthcheck y, si falla, vuelve sola a la anterior. Las migraciones de base se hacen con un backup previo.
 - **Proyectos** con varios componentes (web + API) que se despliegan y promueven juntos.
 - **Operación:** backups diarios con copia externa cifrada, alertas por Telegram o email, `status`, `logs` y `doctor`.
@@ -65,7 +65,7 @@ npm run package             # dist/releases/hangar-<versión>.tar.gz y SHA256SUM
 npm run test:integration    # pruebas contra una VM de Multipass o un VPS (docs/pruebas-vps.md)
 ```
 
-Estructura: `packages/core` tiene toda la lógica; `packages/cli` (`hangar`) y `packages/ci-gate` solo leen la entrada y llaman a `core`. El instalador está en `installer/`, las plantillas en `templates/`, los workflows reutilizables en `.github/workflows/` y los proyectos de ejemplo en `examples/`.
+Estructura: `packages/core` tiene toda la lógica; `packages/cli` (`hangar`) y `packages/ci-gate` solo leen la entrada y llaman a `core`. El instalador está en `installer/`, las plantillas en `templates/`, las plantillas de los workflows de deploy en `templates/ci/` y los proyectos de ejemplo en `examples/`.
 
 Nunca corras `install.sh`, `hangar` ni `ci-gate` en tu PC: solo en la VM o el servidor de prueba (`npm run vm -- exec …`).
 

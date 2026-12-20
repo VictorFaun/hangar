@@ -12,9 +12,15 @@ import { ForbiddenError, InvalidInputError } from './errors';
 import { ensureDir, readText, writeFile } from './fsx';
 import { APPS_USER, DEPLOY_USER, type Ref } from './naming';
 import { mutateOk, record, type Sys } from './sys';
+import { render } from './templates';
+import { VERSION } from './version';
 
-export const HANGAR_REPO_PLACEHOLDER = 'mi-org/hangar';
-export const WORKFLOW_TAG = 'v1';
+/**
+ * Revisión del formato de los workflows que genera `hangar ci setup` (D-107). Sube solo cuando
+ * cambian las plantillas de templates/ci; un deploy con una revisión menor hace que doctor y el
+ * panel avisen que el workflow de esa app es antiguo. 1 = los workflows cortos con `@v1`.
+ */
+export const WORKFLOW_REVISION = 2;
 
 /**
  * Prefijo de los secrets: el nombre del servidor en mayúsculas, con `-` cambiado por `_`
@@ -22,13 +28,6 @@ export const WORKFLOW_TAG = 'v1';
  */
 export function secretPrefix(serverName: string): string {
   return serverName.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
-}
-
-/** Repo `owner/name` de hangar según `updates.source` (`github:owner/name`). */
-export function hangarRepo(model: ConfigModel): string {
-  const src = model.server.updates?.source ?? '';
-  const m = /^github:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(src);
-  return m ? m[1]! : HANGAR_REPO_PLACEHOLDER;
 }
 
 export interface CiSecret {
@@ -67,34 +66,27 @@ function unique<T>(list: T[]): T[] {
   return [...new Set(list)];
 }
 
-function workflowYaml(opts: { hangar: string; prefix: string; app: string; unit: ResolvedEnv; branches: string[]; shared: boolean; name: string }): string {
+/**
+ * Workflow completo para el repo de la app (D-107): sale de templates/ci/<tipo> (o de una copia en
+ * /etc/hangar/templates/ci/) con los valores de esta unidad. No usa nada del repo de hangar.
+ */
+async function workflowYaml(sys: Sys, opts: { prefix: string; app: string; unit: ResolvedEnv; ref: string; branches: string[]; shared: boolean; name: string }): Promise<string> {
   const u = opts.unit;
   const kind = u.type === 'api' ? 'deploy-api.yml' : 'deploy-static.yml';
-  const lines = [
-    `name: ${opts.name}`,
-    'on:',
-    '  push:',
-    `    branches: [${opts.branches.join(', ')}]`,
-    ...(opts.shared && u.component ? [`    paths: ['${u.component}/**']`] : []),
-    '  workflow_dispatch:',
-    '    inputs:',
-    '      environment:',
-    '        description: Entorno destino (vacío = el de la rama)',
-    '        type: string',
-    'jobs:',
-    '  deploy:',
-    `    uses: ${opts.hangar}/.github/workflows/${kind}@${WORKFLOW_TAG}`,
-    '    with:',
-    `      server: ${opts.prefix.toLowerCase()}`,
-    `      app: ${opts.app}`,
-    ...(u.component ? [`      component: ${u.component}`] : []),
-    ...(opts.shared && u.component ? [`      working_directory: ${u.component}`] : []),
-    '      environment: ${{ inputs.environment }}',
-    ...(u.type === 'static' ? ['      build: true                # false si el repo trae la carpeta ya compilada', '      build_command: npm run build', '      output: www                # Angular moderno: dist/<proyecto>/browser'] : []),
-    `      node: ${u.node}`,
-    '    secrets: inherit',
-  ];
-  return lines.join('\n') + '\n';
+  return render(sys, `ci/${kind}`, {
+    version: VERSION,
+    revision: WORKFLOW_REVISION,
+    ref: opts.ref,
+    name: opts.name,
+    server: opts.prefix.toLowerCase(),
+    prefix: opts.prefix,
+    app: opts.app,
+    component: u.component ?? '',
+    branches: opts.branches.map((b) => JSON.stringify(b)),
+    paths: opts.shared && u.component ? u.component : '',
+    workingDirectory: opts.shared && u.component ? u.component : '.',
+    node: u.node,
+  });
 }
 
 /** Dirección pública para el secret `<SERVIDOR>_HOST`. */
@@ -114,8 +106,6 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
   const warnings: string[] = [];
   const serverName = model.server.server.name;
   const prefix = secretPrefix(serverName);
-  const hangar = hangarRepo(model);
-  if (hangar === HANGAR_REPO_PLACEHOLDER) warnings.push(`updates.source no apunta a GitHub: cambia ${HANGAR_REPO_PLACEHOLDER} por el repo de hangar en el workflow`);
 
   const repos = unique(all.map((u) => u.repo).filter((r): r is string => Boolean(r)));
   if (repos.length === 0) warnings.push(`${app.name} no tiene repo en el registro: ci-gate rechazará los deploys hasta que lo agregues`);
@@ -124,22 +114,24 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
 
   const components = unique(all.map((u) => u.component));
   const shared = app.isProject && components.length > 1 && unique(app.units.map((u) => u.repo)).length === 1;
-  const units: CiUnitSetup[] = components.map((component) => {
+  const units: CiUnitSetup[] = [];
+  for (const component of components) {
     const envs = all.filter((u) => u.component === component);
     const first = envs[0]!;
     const branches = unique(envs.filter((u) => u.deploy !== 'manual' && u.branch).map((u) => u.branch!));
     const name = component ? `Deploy ${component}` : 'Deploy';
-    return {
-      ref: component ? `${app.name}/${component}` : app.name,
+    const ref = component ? `${app.name}/${component}` : app.name;
+    units.push({
+      ref,
       ...(component ? { component } : {}),
       workflow: first.type === 'api' ? 'deploy-api.yml' : 'deploy-static.yml',
       file: `.github/workflows/${component ? `deploy-${component}` : 'deploy'}.yml`,
       branches,
       manualEnvs: envs.filter((u) => u.deploy === 'manual').map((u) => u.env),
       protectedEnvs: envs.filter((u) => u.protected).map((u) => u.env),
-      yaml: workflowYaml({ hangar, prefix, app: app.name, unit: first, branches: branches.length > 0 ? branches : ['main'], shared, name }),
-    };
-  });
+      yaml: await workflowYaml(sys, { prefix, app: app.name, unit: first, ref, branches: branches.length > 0 ? branches : ['main'], shared, name }),
+    });
+  }
 
   const host = serverHost(sys, model);
   const hostKey = (await readText(sys.paths.sshHostKey))?.trim().split(/\s+/).slice(0, 2).join(' ');

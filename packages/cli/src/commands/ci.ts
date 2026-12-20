@@ -21,7 +21,7 @@ export function registerCiCommands(program: Command): void {
           for (const s of r.secrets) lines.push(`   - ${s.name}${s.scope === 'production' ? ' [environment production]' : ''}: ${s.note}${s.value ? `\n       valor: ${s.value}` : ''}`);
           lines.push('', '   Para crearlos con la CLI gh, desde el repo de hangar:', `   ${r.command}`);
           for (const u of r.units) {
-            lines.push('', `3. Workflow ${u.file} (${u.ref}):`, '', ...u.yaml.trimEnd().split('\n').map((l) => `   ${l}`));
+            lines.push('', `3. Workflow ${u.file} (${u.ref}): copia el archivo completo en el repo de la app`, '', ...u.yaml.trimEnd().split('\n').map((l) => `   ${l}`));
             if (u.manualEnvs.length > 0) lines.push('', `   Entornos manuales (Run workflow con el entorno): ${u.manualEnvs.join(', ')}`);
             if (u.protectedEnvs.length > 0) lines.push(`   Entornos protegidos (piden aprobación): ${u.protectedEnvs.join(', ')}`);
           }

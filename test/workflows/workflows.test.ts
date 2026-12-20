@@ -1,12 +1,13 @@
 /**
- * Workflows reutilizables (especificación 6): estructura, inputs y los pasos de Bash ejecutados
- * localmente con un `ssh` falso. El envío real contra la VM está en test/integration/m7.
+ * Workflows de deploy (especificación 6, D-107): se arman desde templates/ci para el repo de cada
+ * app. Estructura, valores por defecto y los pasos de Bash ejecutados localmente con un `ssh`
+ * falso. El envío real contra la VM está en test/integration/m7.
  */
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execa } from 'execa';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bash, FAKE_JQ, hasCommand, loadWorkflow, ROOT, runner, stepScript, type Workflow } from './steps';
+import { bash, FAKE_JQ, hasCommand, loadWorkflow, ROOT, runner, stepScript, workflowText, type Workflow } from './steps';
 
 let api: Workflow;
 let web: Workflow;
@@ -22,11 +23,22 @@ describe('estructura', () => {
     expect(web.jobs.deploy).toEqual(api.jobs.deploy);
   });
 
-  it('inputs y valores por defecto de la especificación', () => {
-    const defaults = (wf: Workflow) => Object.fromEntries(Object.entries(wf.on.workflow_call!.inputs).map(([k, v]) => [k, v.required ? 'obligatorio' : v.default]));
-    const common = { server: 'obligatorio', app: 'obligatorio', component: '', environment: '', working_directory: '.', node: '24' };
-    expect(defaults(api)).toEqual({ ...common, test_command: 'npm test --if-present' });
-    expect(defaults(web)).toEqual({ ...common, build: true, build_command: 'npm run build', output: 'www' });
+  it('valores por defecto de la especificación, en env: para ajustarlos en el repo de la app', () => {
+    const common = { HANGAR_WORKFLOW: '2', HANGAR_WORKING_DIRECTORY: '.', HANGAR_NODE: '24' };
+    expect(api.env).toEqual({ ...common, HANGAR_TEST_COMMAND: 'npm test --if-present' });
+    expect(web.env).toEqual({ ...common, HANGAR_BUILD: 'true', HANGAR_BUILD_COMMAND: 'npm run build', HANGAR_OUTPUT: 'www' });
+    for (const wf of [api, web]) {
+      expect(Object.keys(wf.on)).toEqual(['push', 'workflow_dispatch']);
+      expect(wf.on.push).toEqual({ branches: ['main', 'qa'] });
+    }
+  });
+
+  it('autocontenidos: no usan workflows ni acciones del repo de hangar', async () => {
+    for (const file of ['deploy-api.yml', 'deploy-static.yml']) {
+      const text = await workflowText(file);
+      expect(text).not.toMatch(/uses: (?!actions\/)/);
+      expect(text).not.toMatch(/hangar\/\.github/);
+    }
   });
 
   it('solo el job deploy, dentro del environment que dice resolve, ve la llave protegida', () => {
@@ -34,7 +46,7 @@ describe('estructura', () => {
       expect(wf.jobs.deploy!.environment).toBe('${{ needs.resolve.outputs.github_environment }}');
       expect(wf.jobs.deploy!.needs).toEqual(['build', 'resolve']);
       for (const job of ['build', 'resolve']) expect(JSON.stringify(wf.jobs[job])).not.toContain('PROTECTED');
-      expect(JSON.stringify(wf.jobs.resolve)).toContain("format('{0}_DEPLOY_KEY', inputs.server)");
+      expect(JSON.stringify(wf.jobs.resolve)).toContain('secrets.HOSTINGER1_DEPLOY_KEY');
     }
   });
 
@@ -171,6 +183,10 @@ describe.skipIf(!bash || !hasCommand('tar'))('pasos de Bash', () => {
     expect((await readFile(path.join(r.temp, 'ssh-args'), 'utf8')).trim().endsWith('deploy@vps deploy demo-api abc1234 qa mi-org/demo-api')).toBe(true);
     expect(ok.summary).toContain('### Hangar: demo-api');
     expect(ok.summary).toContain('"code": 5');
+    // Con la revisión del workflow (D-107), ci-gate la recibe al final del pedido.
+    const withRev = await r.run(send, { cwd: r.dir, env: { ...env, WORKFLOW: '2' } });
+    expect(withRev.code, withRev.out).toBe(0);
+    expect((await readFile(path.join(r.temp, 'ssh-args'), 'utf8')).trim().endsWith('hangar-deploy@vps deploy demo-api abc1234 qa mi-org/demo-api --workflow=2')).toBe(true);
 
     const failed = await r.run(send, { cwd: r.dir, env: { ...env, FAKE_CODE: '5', TARGET_ENV: 'demo' } });
     expect(failed.code).toBe(5);

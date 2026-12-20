@@ -1,6 +1,6 @@
 # Publica una versión de hangar (especificación 13): al crear un tag vX.Y.Z arma
-# hangar-X.Y.Z.tar.gz y SHA256SUMS, los sube a GitHub Releases y mueve el tag vX
-# (los proyectos usan @v1 y reciben las correcciones sin editar nada).
+# hangar-X.Y.Z.tar.gz y SHA256SUMS y los sube a GitHub Releases. El paquete anota este repo como
+# su origen (archivo SOURCE, D-106). Los deploys de las apps no usan este repo (D-107).
 name: Release
 
 on:
@@ -41,7 +41,6 @@ jobs:
           fi
           {
             echo "version=$version"
-            echo "major=v${version%%.*}"
             if [[ $version == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
           } >> "$GITHUB_OUTPUT"
       - name: Lint y pruebas
@@ -65,17 +64,3 @@ jobs:
           if [[ $PRERELEASE == true ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "dist/releases/hangar-$VERSION.tar.gz" dist/releases/SHA256SUMS \
             --title "hangar $VERSION" --notes "${notes:-Versión $VERSION}" "${flags[@]}"
-      - name: Mover el tag de la versión mayor
-        if: ${{ steps.version.outputs.prerelease == 'false' }}
-        env:
-          MAJOR: ${{ steps.version.outputs.major }}
-        run: |
-          set -euo pipefail
-          # Solo si es la versión estable más alta de esa mayor (un parche viejo no hace retroceder vX).
-          latest=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
-          if [[ $latest != "$GITHUB_REF_NAME" ]]; then
-            echo "$MAJOR se queda en $latest (más nueva que $GITHUB_REF_NAME)"
-            exit 0
-          fi
-          git tag -f "$MAJOR" "$GITHUB_SHA"
-          git push -f origin "refs/tags/$MAJOR"

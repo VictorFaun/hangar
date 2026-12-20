@@ -3,6 +3,7 @@
  * SSH_ORIGINAL_COMMAND, valida todo y, para un deploy, recibe el paquete por stdin.
  * Corre como `apps`.
  */
+import { recordWorkflow } from '../workflows';
 import { rm } from 'node:fs/promises';
 import { audit } from '../audit';
 import { getApp, loadConfig, type ConfigModel } from '../config/load';
@@ -36,7 +37,7 @@ export interface UnitRef {
 export type GateRequest =
   | { cmd: 'ping' }
   | { cmd: 'resolve'; unit: UnitRef; branch: string; env?: string }
-  | { cmd: 'deploy'; unit: UnitRef; commit: string; branch: string; repo: string; env?: string };
+  | { cmd: 'deploy'; unit: UnitRef; commit: string; branch: string; repo: string; env?: string; workflow?: number };
 
 export function parseScope(argv: string[]): Scope {
   const flags = argv.filter((a) => a.startsWith('--scope='));
@@ -59,7 +60,16 @@ function check(re: RegExp, value: string | undefined, what: string): string {
 
 /** Parsea SSH_ORIGINAL_COMMAND. Se separa por espacios: nunca pasa por un shell. */
 export function parseGateCommand(text: string | undefined): GateRequest {
-  const parts = (text ?? '').trim().split(/\s+/).filter(Boolean);
+  const all = (text ?? '').trim().split(/\s+/).filter(Boolean);
+  // --workflow=<revisión>: la manda el workflow generado por ci setup (D-107); los antiguos no.
+  const flags = all.filter((p) => p.startsWith('--'));
+  const parts = all.filter((p) => !p.startsWith('--'));
+  let workflow: number | undefined;
+  for (const f of flags) {
+    const m = /^--workflow=([1-9][0-9]{0,3})$/.exec(f);
+    if (!m || workflow !== undefined) throw new GateError(`opción inválida: "${f.slice(0, 64)}"`, GateExit.INVALID);
+    workflow = Number(m[1]);
+  }
   const [cmd, ...a] = parts;
   switch (cmd) {
     case 'ping':
@@ -80,10 +90,11 @@ export function parseGateCommand(text: string | undefined): GateRequest {
         branch: check(RE.branch, a[2], 'rama'),
         repo: check(RE.repo, a[3], 'repo'),
         ...(env ? { env } : {}),
+        ...(workflow !== undefined ? { workflow } : {}),
       };
     }
   }
-  throw new GateError('pedido inválido: usa ping, resolve <unidad> <rama> [entorno] o deploy <unidad> <commit> <rama> <repo> [entorno]', GateExit.INVALID);
+  throw new GateError('pedido inválido: usa ping, resolve <unidad> <rama> [entorno] o deploy <unidad> <commit> <rama> <repo> [entorno] [--workflow=<revisión>]', GateExit.INVALID);
 }
 
 /** Entornos destino de un pedido (especificación 5, «Reglas»). */
@@ -155,6 +166,8 @@ export async function runGate(sys: Sys, scope: Scope, commandText: string | unde
   const forbidden = targets.filter((u) => u.protected && scope !== 'protected');
   if (forbidden.length > 0) throw new GateError(`${forbidden.map((u) => u.ref).join(', ')} es protegido: necesita la llave protegida (environment production)`, GateExit.FORBIDDEN);
 
+  // Sin --workflow es un workflow corto con @v1 (revisión 1): doctor y el panel avisan que es antiguo.
+  await recordWorkflow(sys, targets.map((u) => u.ref), { revision: req.workflow ?? 1, repo: req.repo }).catch(() => undefined);
   const pkg = await receivePackage(sys, io.stdin);
   const results: DeployResult[] = [];
   let code: number = GateExit.OK;

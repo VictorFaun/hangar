@@ -215,6 +215,8 @@ export interface Paths {
   legacyDir: string;
   tmpDir: string;
   doctorStateFile: string;
+  /** Revisión del workflow con que llegó el último deploy de cada unidad (D-107). */
+  workflowsFile: string;
   backupStatusFile: string;
   toolStateFile: string;
   infraKnownHosts: string;
@@ -318,6 +320,7 @@ export function createPaths(root = '/'): Paths {
     legacyDir: join('var/lib/hangar/legacy'),
     tmpDir: join('var/lib/hangar/tmp'),
     doctorStateFile: join('var/lib/hangar/doctor.json'),
+    workflowsFile: join('var/lib/hangar/workflows.json'),
     backupStatusFile: join('var/lib/hangar/backups.json'),
     toolStateFile: join('var/lib/hangar/tool.json'),
     infraKnownHosts: join('var/lib/hangar/known_hosts'),

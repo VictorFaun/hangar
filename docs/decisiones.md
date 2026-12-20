@@ -847,3 +847,22 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - el firewall deja abiertos los puertos TCP y UDP que escuchan fuera de loopback, salvo MySQL, DHCP y mDNS;
   - el dry-run muestra el `01-hangar.conf` que escribiría, usa el `server.yml` que se va a instalar y termina con "Fin del dry-run: no se cambió nada.".
 - Alternativas descartadas: cerrar igual el acceso de root con contraseña (es más seguro, pero corta el acceso de hoy sin que el usuario lo haya pedido, contra D-099); preguntar en medio de la instalación (rompe `--config`, que no hace preguntas).
+
+## D-106 – El paquete trae su origen (`SOURCE`)
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: el instalador preguntaba el repo de hangar (D-104) solo para guardarlo en `updates.source`. Es un dato que el usuario no tiene por qué saber, y si copia hangar a otro repo tendría que escribirlo a mano.
+- Decisión: `npm run package` escribe `SOURCE` (`github:<owner>/<repo>`) junto a `VERSION`, tomado de `GITHUB_REPOSITORY` en `release.yml` (o de `HANGAR_PACKAGE_SOURCE`). El instalador lo usa como `updates.source` y solo pregunta si el paquete no lo trae. `self-update` y `doctor` usan `updates.source` si está y, si no, el `SOURCE` de la versión activa. Una copia del repo publica paquetes que apuntan a la copia, sin editar nada.
+- Alternativas descartadas: dejar la pregunta (D-104); escribir el repo en el código (se rompe al copiar el repo).
+
+## D-107 – Workflows de deploy autocontenidos
+- Fecha: 2026-12-19
+- Hito: M9
+- Contexto: los repos de las apps llamaban a los workflows reutilizables del repo de hangar (`uses: …/hangar/.github/workflows/deploy-*.yml@v1`). Con hangar privado, GitHub solo lo permite a repos del mismo dueño, y el usuario quiere que el repo de hangar sea público y sirva solo para instalar y actualizar hangar. Las apps pueden estar en otras cuentas.
+- Decisión:
+  - `hangar ci setup` entrega un workflow completo, armado desde `templates/ci/deploy-api.yml` o `deploy-static.yml`, con el servidor, la app, las ramas y los secrets escritos. Los ajustes quedan en `env:` al principio del archivo;
+  - los workflows reutilizables salen de `.github/workflows/` y `release.yml` deja de mover `v1`;
+  - el workflow manda `--workflow=<revisión>` a `ci-gate`, que lo guarda en `/var/lib/hangar/workflows.json` (archivo nuevo, para no cambiar el formato de `state.json`). Sin el parámetro se anota la revisión 1. `doctor` avisa las apps con una revisión menor que la actual;
+  - los workflows cortos ya instalados siguen funcionando mientras exista la etiqueta `v1` en GitHub (ver la nota final).
+- Alternativas descartadas: una acción publicada (`uses: hangar/action@v1`), porque sigue dependiendo del repo de hangar; mantener los reutilizables (no sirve con repos de otras cuentas si hangar es privado).
+- Nota: la etiqueta `v1` del repo se puede borrar cuando ningún repo use el workflow corto. `doctor` muestra cuáles faltan.

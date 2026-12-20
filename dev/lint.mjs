@@ -80,7 +80,8 @@ if (!hasShellcheck) {
   } else console.log(`✓ ShellCheck (${shellFiles.length} archivos)`);
 } else console.log('✓ ShellCheck (sin archivos)');
 
-// actionlint (WASM, funciona en cualquier sistema)
+// actionlint (WASM, funciona en cualquier sistema). Los workflows de deploy de las apps (templates/ci)
+// se revisan ya armados en packages/core/test/ci.test.ts, porque son plantillas.
 console.log('\n== actionlint');
 const { createLinter } = await import('actionlint');
 const lint = await createLinter();

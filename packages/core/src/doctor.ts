@@ -12,6 +12,7 @@ import { readBackupStatus } from './backups';
 import { certExpiry, certMode, certPaths } from './certs';
 import type { ResolvedEnv, ServerConfig } from './config/types';
 import { checkDomains, dnsCheckEnabled } from './dns';
+import { outdatedWorkflows } from './workflows';
 import { nginxTest } from './nginx/apply';
 import { pm2List } from './pm2';
 import { readState, type UnitState } from './state';
@@ -309,13 +310,14 @@ export const dnsChecks: DoctorCheck = async (sys, ctx) => {
 
 /** Avisa si hay una versión nueva. Consulta el origen como máximo una vez al día. */
 export const versionCheck: DoctorCheck = async (sys, ctx) => {
-  if (!ctx.model?.server.updates?.source) return [];
+  if (!ctx.model) return [];
+  const source = await updateSource(sys, ctx.model).catch(() => undefined);
+  if (!source) return [];
   const cached = ctx.memory.version_check;
   let latest = cached?.latest;
   if (!cached || sys.now().getTime() - new Date(cached.at).getTime() > 86_400_000) {
     try {
-      const source = updateSource(ctx.model);
-      latest = source ? await latestVersion(sys, source) : undefined;
+      latest = await latestVersion(sys, source);
       ctx.memory.version_check = { at: sys.now().toISOString(), ...(latest ? { latest } : {}) };
     } catch {
       return [warn('version', 'no se pudo consultar la última versión de hangar')];
@@ -370,7 +372,17 @@ export async function doctorAlert(sys: Sys, server: ServerConfig, report: Doctor
 }
 
 /** Revisiones registradas. */
-export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, healthChecks, backupChecks, dnsChecks, versionCheck];
+/** Apps cuyo último deploy llegó con un workflow antiguo (D-107). */
+export const workflowCheck: DoctorCheck = async (sys, ctx) => {
+  if (!ctx.model) return [];
+  const known = new Set([...ctx.model.apps.values()].flatMap((a) => a.units.map((u) => u.ref)));
+  const old = (await outdatedWorkflows(sys)).filter((ref) => known.has(ref));
+  if (old.length === 0) return [];
+  const apps = [...new Set(old.map((ref) => ref.split(/[@/]/)[0]!))];
+  return apps.map((app) => warn('workflows', `${app} despliega con un workflow antiguo: corre hangar ci setup ${app} y reemplaza el archivo en su repo`));
+};
+
+export const DOCTOR_CHECKS: DoctorCheck[] = [installChecks, certChecks, resourceChecks, processChecks, healthChecks, backupChecks, dnsChecks, versionCheck, workflowCheck];
 
 export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS): Promise<DoctorReport> {
   let model: ConfigModel | undefined;

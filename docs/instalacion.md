@@ -6,7 +6,7 @@ Guía corta para instalar hangar en un servidor, tenga o no otras apps corriendo
 
 - Un VPS con **Ubuntu 22.04 o 24.04** y un usuario con `sudo` (o root) al que entres con **llave SSH**.
 - Un **subdominio** que apunte a la IP del VPS (registro `A`), para la app de prueba.
-- Acceso al repo de hangar en GitHub y un repo con la app que quieres desplegar.
+- Un repo en GitHub con la app que quieres desplegar, en cualquier cuenta u organización.
 
 Hangar convive con lo que ya hay en el servidor: no toca tus sitios de Nginx, tus bases de MySQL, tu Node ni tu PM2. Si un nombre ya está en uso, se detiene y te pide otro.
 
@@ -58,7 +58,6 @@ Te pregunta:
 | Usuario administrador | **El usuario con el que ya entras**. Si escribes uno nuevo, se crea con tus llaves |
 | Email | Tu correo: lo usa Let's Encrypt para los certificados |
 | Zona horaria | Enter para `America/Santiago` |
-| Repo de hangar en GitHub | `owner/nombre` del repo de hangar, por ejemplo `VictorFaun/hangar` |
 
 Mientras instala, **copia y guarda en un lugar seguro** lo que el instalador muestra una sola vez:
 
@@ -83,8 +82,6 @@ Puedes correr el instalador las veces que quieras: si todo está bien, dice "Sin
   sudo install -m 600 /dev/null /etc/hangar/secrets/github.token
   sudo nano /etc/hangar/secrets/github.token      # pega el token
   ```
-
-- En GitHub, en el repo de hangar: **Settings → Actions → General → Access**, elige "Accessible from repositories owned by the user". Sin esto, los repos de tus apps no pueden usar los workflows de hangar.
 
 ## 5. Crear la app
 
@@ -114,7 +111,7 @@ sudo hangar ci setup prueba
 
 Muestra dos cosas:
 
-1. El **workflow**: cópialo en el repo de la app, en `.github/workflows/`.
+1. El **workflow**: copia el archivo completo en el repo de la app, en `.github/workflows/deploy.yml`. No depende del repo de hangar.
 2. Los **secrets** que van en GitHub (repo de la app → Settings → Secrets and variables → Actions): la IP, el puerto, `KNOWN_HOSTS` y la llave de deploy del paso 4.
 
 Haz un push a la rama `main`: GitHub Actions compila y despliega. Puedes seguirlo con:

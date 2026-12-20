@@ -126,7 +126,7 @@ scripts/setup-github-repo.sh mi-org/demo-api prueba \
   --key-file deploy-standard --protected-key-file deploy-protected
 ```
 
-`known_hosts` se obtiene con `ssh-keyscan -t ed25519 <ip> > known_hosts` (compara la huella con la que muestra el instalador). Agrega a cada repo el workflow que muestra `ci setup`, con `uses: mi-org/hangar/.github/workflows/…@v1.0.0-rc.1` mientras pruebas (el tag `v1` aparece recién al publicar la 1.0.0). En `demo-web`, `output: dist/demo-web/browser`; en `demo-web-prebuilt`, `build: false` y `output: www`.
+`known_hosts` se obtiene con `ssh-keyscan -t ed25519 <ip> > known_hosts` (compara la huella con la que muestra el instalador). Agrega a cada repo el workflow completo que muestra `ci setup`. En `demo-web`, `HANGAR_OUTPUT: "dist/demo-web/browser"`; en `demo-web-prebuilt`, `HANGAR_BUILD: "false"` y `HANGAR_OUTPUT: "www"`.
 
 ## 5. Checklist de deploy, base de datos y configuración
 
@@ -175,10 +175,9 @@ scripts/setup-github-repo.sh mi-org/demo-api prueba \
 Con toda la checklist en verde:
 
 1. En `CHANGELOG.md`, cambia `## 1.0.0 – sin publicar` por `## 1.0.0 – <fecha>`.
-2. `git tag v1.0.0 && git push origin v1.0.0`. `release.yml` publica la versión y crea el tag `v1`.
+2. `git tag v1.0.0 && git push origin v1.0.0`. `release.yml` publica la versión.
 3. Haz la prueba de `self-update` del paso 6 en el VPS de prueba.
-4. Cambia los workflows de los repos de ejemplo a `@v1` y haz un push para confirmar que siguen funcionando.
-5. Marca las tareas de M9 en `docs/guia-construccion.md`.
-6. Borra los VPS de prueba.
+4. Marca las tareas de M9 en `docs/guia-construccion.md`.
+5. Borra los VPS de prueba.
 
 Para instalar en tu servidor real sigue "Publicar una versión e instalar en el VPS" en `docs/guia-construccion.md`: snapshot desde el panel del proveedor, `install.sh` y migrar las apps una por una (`apply --takeover`).

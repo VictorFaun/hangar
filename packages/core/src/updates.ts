@@ -28,8 +28,15 @@ export function parseSource(text: string | undefined): UpdateSource | undefined 
   throw new InvalidInputError(`updates.source inválido: "${text}" (usa github:<owner>/<repo> o dir:/ruta)`);
 }
 
-export function updateSource(model: ConfigModel): UpdateSource | undefined {
-  return parseSource(model.server.updates?.source);
+/**
+ * Origen de las actualizaciones: updates.source de server.yml y, si no está, el que trae el
+ * paquete instalado en su archivo SOURCE (lo escribe release.yml, D-106).
+ */
+export async function updateSource(sys: Sys, model: ConfigModel): Promise<UpdateSource | undefined> {
+  const configured = model.server.updates?.source;
+  if (configured) return parseSource(configured);
+  const line = (await readText(path.join(sys.packageDir, 'SOURCE')))?.split('\n')[0]?.trim();
+  return line && /^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(line) ? parseSource(line) : undefined;
 }
 
 export function normalizeVersion(v: string): string {

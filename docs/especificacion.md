@@ -153,39 +153,44 @@ Códigos de salida:
 | 6 | Migración fallida; la versión activa sigue |
 | 7 | Entorno bloqueado por otro deploy más de 10 minutos |
 
-## 6. Workflows reutilizables y GitHub
+## 6. Workflows de deploy y GitHub
 
-**Estructura de `deploy-api.yml` y `deploy-static.yml`** (tres jobs):
+Cada repo de app tiene un workflow **completo**, que `hangar ci setup <unidad>` arma desde `templates/ci/deploy-api.yml` o `templates/ci/deploy-static.yml` (o desde una copia en `/etc/hangar/templates/ci/`). No usa nada del repo de hangar: ese repo sirve solo para instalar y actualizar hangar (D-107).
+
+**Estructura** (tres jobs):
 
 1. `build`: checkout, instalación, pruebas (API) o build (web), empaquetado y subida como artefacto de GitHub.
 2. `resolve`: con la llave `standard`, llama a `ci-gate resolve` y expone sus salidas, entre ellas `github_environment`.
 3. `deploy`: corre con `environment: ${{ needs.resolve.outputs.github_environment }}`. Descarga el artefacto y lo envía con la llave protegida si el destino es protegido, o con la `standard` si no.
 
-**Inputs**
+**Disparadores**: `push` a las ramas de los entornos automáticos (con `paths: [<componente>/**]` en un repo compartido) y `workflow_dispatch` con el input `environment` (destino manual).
 
-| Input | Workflow | Por defecto | Uso |
+**Ajustes** (bloque `env:` al principio del archivo; se editan en el repo de la app):
+
+| Variable | Workflow | Por defecto | Uso |
 | --- | --- | --- | --- |
-| `server` | ambos | obligatorio | Prefijo de los secrets |
-| `app` | ambos | obligatorio | App o proyecto |
-| `component` | ambos | — | Componente, en proyectos |
-| `environment` | ambos | — | Destino manual |
-| `working_directory` | ambos | `.` | Carpeta del proyecto dentro del repo |
-| `node` | ambos | `24` | Node para build y pruebas |
-| `test_command` | api | `npm test --if-present` | Pruebas antes de desplegar |
-| `build` | static | `true` | `false` si el repo trae la carpeta compilada |
-| `build_command` | static | `npm run build` | — |
-| `output` | static | `www` | Carpeta compilada (Angular moderno suele ser `dist/<proyecto>/browser`) |
+| `HANGAR_WORKFLOW` | ambos | revisión actual | Revisión del workflow; no se edita |
+| `HANGAR_WORKING_DIRECTORY` | ambos | `.` (o el componente en un repo compartido) | Carpeta del proyecto dentro del repo |
+| `HANGAR_NODE` | ambos | `node` del registro | Node para build y pruebas |
+| `HANGAR_TEST_COMMAND` | api | `npm test --if-present` | Pruebas antes de desplegar |
+| `HANGAR_BUILD` | static | `true` | `false` si el repo trae la carpeta compilada |
+| `HANGAR_BUILD_COMMAND` | static | `npm run build` | — |
+| `HANGAR_OUTPUT` | static | `www` | Carpeta compilada (Angular moderno suele ser `dist/<proyecto>/browser`) |
+
+El servidor, la app y el componente quedan escritos en el archivo.
+
+**Revisión del workflow**: el paso que envía a `ci-gate` agrega `--workflow=<revisión>` al pedido `deploy`. `ci-gate` guarda por entorno la revisión y el repo en `/var/lib/hangar/workflows.json` (sin `--workflow`, revisión 1: el workflow corto que llamaba a los reutilizables). `hangar doctor` avisa las apps cuya revisión es menor que la actual, para regenerar el archivo con `ci setup`.
 
 **Secrets** (por servidor; pueden ser de organización o de repo):
 
 - `<SERVIDOR>_HOST`, `<SERVIDOR>_PORT`, `<SERVIDOR>_KNOWN_HOSTS`, `<SERVIDOR>_DEPLOY_KEY`.
 - `<SERVIDOR>_DEPLOY_KEY_PROTECTED`: **secreto del environment `production` de cada repo de proyecto**. GitHub no permite secretos de environment a nivel de organización, así que va en cada repo.
 
-`<SERVIDOR>` es `server` en mayúsculas. Las expresiones de GitHub Actions no tienen función para pasar a mayúsculas: el workflow arma el nombre con `format('{0}_HOST', inputs.server)` y se apoya en que los nombres de secrets no distinguen mayúsculas. Si al probarlo no funciona, se agrega el input `secret_prefix` y se documenta en `docs/decisiones.md`.
+`<SERVIDOR>` es el nombre del servidor en mayúsculas, con `_` en lugar de `-`, y va escrito en el workflow.
 
 **Environments de cada repo de proyecto**: `production` (con revisores obligatorios y el secreto protegido) y `auto` (sin reglas). `scripts/setup-github-repo.sh <owner/repo> <servidor>` los crea con la CLI `gh`, y `hangar ci setup <unidad>` muestra exactamente qué ejecutar.
 
-**Tags**: los proyectos usan `@v1`. `release.yml` mueve el tag `v1` a cada versión `1.x.y` publicada.
+**Tags**: los workflows no dependen de tags del repo de hangar. `release.yml` publica la versión y su paquete; ya no mueve `v1`.
 
 ## 7. Secretos del servidor
 

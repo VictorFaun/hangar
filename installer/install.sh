@@ -103,6 +103,14 @@ package_js() {
 }
 
 # Ejecuta el hangar de este paquete con el runtime propio.
+# Origen del paquete (github:owner/repo) según su archivo SOURCE; vacío si no lo trae.
+package_source() {
+  local line=""
+  [[ -f $PKG_ROOT/SOURCE ]] && line=$(head -n 1 "$PKG_ROOT/SOURCE")
+  [[ $line =~ ^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s' "$line"
+  return 0
+}
+
 pkg_hangar() {
   local js
   js=$(package_js)
@@ -135,7 +143,12 @@ interactive_config() {
     email=$(ask "Email para Let's Encrypt y alertas")
   done
   tz=$(ask "Zona horaria" "America/Santiago")
-  repo=$(ask "Repo de hangar en GitHub, para actualizaciones y CI (owner/nombre, vacío si no)")
+  # El origen de las actualizaciones viene en el paquete (SOURCE, D-106); solo se pregunta si falta.
+  repo=$(package_source)
+  repo=${repo#github:}
+  if [[ -z $repo ]]; then
+    repo=$(ask "Repo de hangar en GitHub, para actualizar hangar (owner/nombre, vacío si no)")
+  fi
   [[ -z $repo || $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repo inválido: $repo (usa owner/nombre)"
   cat >"$file" <<YAML
 schema_version: 1

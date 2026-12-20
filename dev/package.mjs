@@ -37,6 +37,13 @@ if (!(await stat(path.join(root, 'dist', 'panel', 'web', 'index.html')).catch(()
 }
 await cp(path.join(root, 'dist', 'panel'), path.join(stage, 'panel'), { recursive: true });
 await writeFile(path.join(stage, 'VERSION'), `${version}\n`);
+// De dónde viene el paquete (D-106): lo usa el instalador como updates.source, sin preguntarlo.
+// En GitHub Actions es el repo que publica la versión; un paquete armado a mano no lo trae.
+const source = process.env.HANGAR_PACKAGE_SOURCE ?? (process.env.GITHUB_REPOSITORY ? `github:${process.env.GITHUB_REPOSITORY}` : '');
+if (source) {
+  if (!/^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(source)) throw new Error(`origen inválido: ${source}`);
+  await writeFile(path.join(stage, 'SOURCE'), `${source}\n`);
+}
 
 // Solo para la prueba de integración de M8: un paquete cuya plantilla de Nginx no pasa nginx -t,
 // para comprobar que self-update vuelve sola a la versión anterior.

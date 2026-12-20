@@ -1,5 +1,5 @@
 /**
- * Ejecuta localmente los pasos `run:` de los workflows reutilizables, con el mismo shell que
+ * Ejecuta localmente los pasos `run:` de los workflows de deploy (templates/ci), con el mismo shell que
  * GitHub (`bash --noprofile --norc -eo pipefail`). Lo usan las pruebas de workflows y la de M7.
  */
 import { existsSync } from 'node:fs';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execa, execaSync } from 'execa';
 import { parse } from 'yaml';
+import { renderString } from '../../packages/core/src/templates';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -31,12 +32,35 @@ export interface Job {
 }
 
 export interface Workflow {
-  on: { workflow_call?: { inputs: Record<string, { type: string; default?: unknown; required?: boolean }> } };
+  on: Record<string, unknown>;
+  env?: Record<string, string>;
   jobs: Record<string, Job>;
 }
 
-export async function loadWorkflow(file: string): Promise<Workflow> {
-  return parse(await readFile(path.join(ROOT, '.github', 'workflows', file), 'utf8')) as Workflow;
+/** Valores de ejemplo para armar los workflows de templates/ci como lo hace `hangar ci setup`. */
+export const SAMPLE = {
+  version: '1.0.0',
+  revision: 2,
+  ref: 'demo',
+  name: 'Deploy',
+  server: 'hostinger1',
+  prefix: 'HOSTINGER1',
+  app: 'demo',
+  component: '',
+  branches: ['"main"', '"qa"'],
+  paths: '',
+  workingDirectory: '.',
+  node: '24',
+};
+
+/** Texto del workflow armado desde templates/ci (deploy-api.yml, deploy-static.yml) o uno de .github/workflows. */
+export async function workflowText(file: string, data: Partial<typeof SAMPLE> = {}): Promise<string> {
+  if (file.startsWith('deploy-')) return renderString(await readFile(path.join(ROOT, 'templates', 'ci', file), 'utf8'), { ...SAMPLE, ...data });
+  return readFile(path.join(ROOT, '.github', 'workflows', file), 'utf8');
+}
+
+export async function loadWorkflow(file: string, data: Partial<typeof SAMPLE> = {}): Promise<Workflow> {
+  return parse(await workflowText(file, data)) as Workflow;
 }
 
 export function stepScript(wf: Workflow, job: string, name: string): string {

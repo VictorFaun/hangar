@@ -1,66 +1,89 @@
-# Workflow reutilizable de Hangar para APIs Node (plan 1.6, especificación 6).
-# Lo llama el workflow corto de cada proyecto con `uses: <org>/hangar/.github/workflows/deploy-api.yml@v1`.
-name: Hangar deploy API
+# Generado por hangar <%= it.version %> con `hangar ci setup <%= it.ref %>` (workflow revisión <%= it.revision %>).
+# Compila en GitHub y envía el paquete al servidor <%= it.server %> por SSH, a ci-gate.
+# No usa nada del repo de hangar: todo lo que corre está en este archivo.
+# Puedes ajustar los valores de env:. Si hangar avisa que este workflow es antiguo, vuelve a
+# correr `hangar ci setup <%= it.ref %>` en el servidor y reemplaza este archivo.
+name: <%= it.name %>
 
 on:
-  workflow_call:
+  push:
+    branches: [<%= it.branches.join(', ') %>]
+<% if (it.paths) { %>    paths: ['<%= it.paths %>/**']
+<% } %>  workflow_dispatch:
     inputs:
-      server:
-        description: Prefijo de los secrets (nombre del servidor)
-        type: string
-        required: true
-      app:
-        description: App o proyecto
-        type: string
-        required: true
-      component:
-        description: Componente, en proyectos
-        type: string
-        default: ""
       environment:
-        description: Entorno destino manual (vacío = el que corresponde a la rama)
+        description: Entorno destino (vacío = el que corresponde a la rama)
         type: string
         default: ""
-      working_directory:
-        description: Carpeta del proyecto dentro del repo
-        type: string
-        default: "."
-      node:
-        description: Versión de Node para instalar y probar
-        type: string
-        default: "24"
-      test_command:
-        description: Pruebas antes de desplegar
-        type: string
-        default: npm test --if-present
 
 permissions:
   contents: read
+
+env:
+  HANGAR_WORKFLOW: "<%= it.revision %>"
+  HANGAR_WORKING_DIRECTORY: "<%= it.workingDirectory %>"
+  HANGAR_NODE: "<%= it.node %>"
+  HANGAR_BUILD: "true"                  # "false" si el repo trae la carpeta ya compilada
+  HANGAR_BUILD_COMMAND: npm run build
+  HANGAR_OUTPUT: www                    # Angular moderno: dist/<proyecto>/browser
 
 jobs:
   build:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ${{ inputs.working_directory }}
+        working-directory: ${{ env.HANGAR_WORKING_DIRECTORY }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
         with:
-          node-version: ${{ inputs.node }}
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        if: ${{ env.HANGAR_BUILD == 'true' }}
+        with:
+          node-version: ${{ env.HANGAR_NODE }}
           cache: npm
-          cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
+          cache-dependency-path: ${{ env.HANGAR_WORKING_DIRECTORY }}/package-lock.json
       - name: Instalar dependencias
+        if: ${{ env.HANGAR_BUILD == 'true' }}
         run: npm ci
-      - name: Pruebas
+      - name: Build
+        if: ${{ env.HANGAR_BUILD == 'true' }}
         env:
-          TEST_COMMAND: ${{ inputs.test_command }}
-        run: bash -c "$TEST_COMMAND"
-      - name: Empaquetar (sin node_modules, .git ni .env)
+          BUILD_COMMAND: ${{ env.HANGAR_BUILD_COMMAND }}
+        run: bash -c "$BUILD_COMMAND"
+      - name: Revisar build olvidado
+        if: ${{ env.HANGAR_BUILD != 'true' }}
+        env:
+          OUTPUT: ${{ env.HANGAR_OUTPUT }}
+        run: |
+          set -uo pipefail
+          if ! git rev-parse --verify -q HEAD~1 >/dev/null; then exit 0; fi
+          src_changed=0
+          out_changed=0
+          git diff --quiet HEAD~1 HEAD -- src || src_changed=1
+          git diff --quiet HEAD~1 HEAD -- "$OUTPUT" || out_changed=1
+          if [[ $src_changed == 1 && $out_changed == 0 ]]; then
+            echo "::warning::El último commit cambió src/ pero no $OUTPUT/: ¿olvidaste compilar antes del push? Se despliega la carpeta tal como está en el repo."
+          fi
+      - name: Verificar la carpeta compilada
+        env:
+          OUTPUT: ${{ env.HANGAR_OUTPUT }}
         run: |
           set -euo pipefail
-          tar --exclude=node_modules --exclude=.git --exclude=.env --exclude='.env.*' \
-            -czf "$RUNNER_TEMP/hangar-package.tar.gz" .
+          if [[ ! -d $OUTPUT ]]; then
+            echo "::error::No existe la carpeta $OUTPUT. Revisa HANGAR_OUTPUT en env: (Angular moderno: dist/<proyecto>/browser)."
+            exit 1
+          fi
+          if [[ ! -f $OUTPUT/index.html ]]; then
+            echo "::error::$OUTPUT no tiene index.html."
+            exit 1
+          fi
+      - name: Empaquetar
+        env:
+          OUTPUT: ${{ env.HANGAR_OUTPUT }}
+        run: |
+          set -euo pipefail
+          tar -C "$OUTPUT" -czf "$RUNNER_TEMP/hangar-package.tar.gz" .
           size=$(du -h "$RUNNER_TEMP/hangar-package.tar.gz" | cut -f1)
           echo "Paquete: $size"
       - uses: actions/upload-artifact@v4
@@ -79,10 +102,10 @@ jobs:
     steps:
       - name: Preparar SSH
         env:
-          PREFIX: ${{ inputs.server }}
-          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
-          KNOWN_HOSTS: ${{ secrets[format('{0}_KNOWN_HOSTS', inputs.server)] }}
-          KEY: ${{ secrets[format('{0}_DEPLOY_KEY', inputs.server)] }}
+          PREFIX: <%= it.server %>
+          HOST: ${{ secrets.<%= it.prefix %>_HOST }}
+          KNOWN_HOSTS: ${{ secrets.<%= it.prefix %>_KNOWN_HOSTS }}
+          KEY: ${{ secrets.<%= it.prefix %>_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           for name in HOST KNOWN_HOSTS KEY; do
@@ -98,10 +121,10 @@ jobs:
       - name: Resolver destinos con ci-gate
         id: resolve
         env:
-          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
-          PORT: ${{ secrets[format('{0}_PORT', inputs.server)] }}
-          APP: ${{ inputs.app }}
-          COMPONENT: ${{ inputs.component }}
+          HOST: ${{ secrets.<%= it.prefix %>_HOST }}
+          PORT: ${{ secrets.<%= it.prefix %>_PORT }}
+          APP: <%= it.app %>
+          COMPONENT: "<%= it.component %>"
           TARGET_ENV: ${{ inputs.environment }}
           BRANCH: ${{ github.ref_name }}
         run: |
@@ -132,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ needs.resolve.outputs.github_environment }}
     concurrency:
-      group: hangar-${{ inputs.server }}-${{ inputs.app }}-${{ inputs.component }}-${{ needs.resolve.outputs.environments }}
+      group: hangar-<%= it.server %>-<%= it.app %><% if (it.component) { %>-<%= it.component %><% } %>-${{ needs.resolve.outputs.environments }}
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v4
@@ -141,10 +164,10 @@ jobs:
           path: ${{ runner.temp }}
       - name: Preparar SSH
         env:
-          PREFIX: ${{ inputs.server }}
-          KNOWN_HOSTS: ${{ secrets[format('{0}_KNOWN_HOSTS', inputs.server)] }}
-          KEY_STANDARD: ${{ secrets[format('{0}_DEPLOY_KEY', inputs.server)] }}
-          KEY_PROTECTED: ${{ secrets[format('{0}_DEPLOY_KEY_PROTECTED', inputs.server)] }}
+          PREFIX: <%= it.server %>
+          KNOWN_HOSTS: ${{ secrets.<%= it.prefix %>_KNOWN_HOSTS }}
+          KEY_STANDARD: ${{ secrets.<%= it.prefix %>_DEPLOY_KEY }}
+          KEY_PROTECTED: ${{ secrets.<%= it.prefix %>_DEPLOY_KEY_PROTECTED }}
           PROTECTED: ${{ needs.resolve.outputs.protected }}
         run: |
           set -euo pipefail
@@ -161,19 +184,20 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/hangar_known_hosts
       - name: Enviar a ci-gate
         env:
-          HOST: ${{ secrets[format('{0}_HOST', inputs.server)] }}
-          PORT: ${{ secrets[format('{0}_PORT', inputs.server)] }}
-          APP: ${{ inputs.app }}
-          COMPONENT: ${{ inputs.component }}
+          HOST: ${{ secrets.<%= it.prefix %>_HOST }}
+          PORT: ${{ secrets.<%= it.prefix %>_PORT }}
+          APP: <%= it.app %>
+          COMPONENT: "<%= it.component %>"
           TARGET_ENV: ${{ inputs.environment }}
           BRANCH: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
           REPO: ${{ github.repository }}
+          WORKFLOW: ${{ env.HANGAR_WORKFLOW }}
         run: |
           # GitHub corre los pasos con bash -e: se desactiva para mostrar el error de ci-gate.
           set +e -uo pipefail
           unit="$APP${COMPONENT:+/$COMPONENT}"
-          request="deploy $unit $COMMIT $BRANCH $REPO${TARGET_ENV:+ $TARGET_ENV}"
+          request="deploy $unit $COMMIT $BRANCH $REPO${TARGET_ENV:+ $TARGET_ENV}${WORKFLOW:+ --workflow=$WORKFLOW}"
           echo "ci-gate: $request"
           ssh -i ~/.ssh/hangar_key -p "${PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/hangar_known_hosts" "hangar-deploy@$HOST" "$request" \

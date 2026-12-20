@@ -89,9 +89,10 @@ hangar/
   migrations/              cambios de formato de configuración entre versiones de hangar
   scripts/
     setup-github-repo.sh   crea environments y secrets en un repo de proyecto con la CLI gh
+  templates/ci/
+    deploy-static.yml      workflow completo para el repo de una web (hangar ci setup, D-107)
+    deploy-api.yml         workflow completo para el repo de una API
   .github/workflows/
-    deploy-static.yml      reutilizable, lo llaman tus proyectos
-    deploy-api.yml         reutilizable
     ci.yml                 pruebas del propio hangar
     release.yml            arma el .tar.gz al crear un tag
   dev/
@@ -272,7 +273,7 @@ Cada hito deja algo que funciona y se puede probar. No se pasa al siguiente sin 
 - [x] Tres jobs (`build`, `resolve`, `deploy`) e inputs de la especificación, sección 6
 - [x] Uso de la llave protegida solo dentro del *environment* `production` de GitHub
 - [x] `scripts/setup-github-repo.sh` y `hangar ci setup`, `hangar ci rotate-keys`
-- [x] `release.yml`: paquete `.tar.gz`, `SHA256SUMS` y movimiento del tag `v1`
+- [x] `release.yml`: paquete `.tar.gz` y `SHA256SUMS` (el tag `v1` se dejó de mover en D-107)
 - [x] `actionlint` en `ci.yml`
 
 **Listo cuando:** `actionlint` pasa, y los pasos de empaquetado y envío de cada workflow, ejecutados localmente contra la VM con el mismo comando `ssh`, despliegan los ejemplos. La ejecución real en GitHub se valida en M9.
