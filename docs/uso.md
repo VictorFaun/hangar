@@ -492,6 +492,8 @@ Todas estas acciones piden tu código TOTP, que vale 5 minutos. Quitar un entorn
 
 **En el celular** (pantallas de hasta 760 px) el panel cambia a una barra de navegación abajo (Inicio, Apps, Backups y Más), las tablas se ven como tarjetas y las confirmaciones suben desde abajo. Puedes ver todo y hacer las acciones de operación: reiniciar, pausar, volver a una release, promover, migrar y sacar un backup. Crear apps o entornos, editar el registro, cambiar variables y restaurar o copiar bases se hace desde un computador: en el celular esas opciones muestran un aviso. Es una decisión de uso: los permisos los sigue revisando el servidor, igual que en el computador.
 
+En **Usuarios** (solo admin) ves quién entra al panel, con su rol, si ya estrenó su 2FA y su último ingreso. Desde ahí agregas usuarios: eliges el nombre, el rol y la contraseña (o la generas), confirmas con tu código y el panel muestra **una sola vez** el QR de su 2FA para que lo escanee. También cambias el rol, das una contraseña o un 2FA nuevos (si perdió el celular) y quitas usuarios. Tu propio rol y tu 2FA no se cambian desde el panel, y siempre queda al menos un admin: para eso está `sudo hangar panel user` en el servidor.
+
 En **Accesos** (solo admin) ves los ingresos y también cada intento rechazado: peticiones desde fuera de la red permitida, sesiones vencidas, acciones sin permiso o con datos inválidos y códigos incorrectos. El filtro **Rechazos** muestra solo esos intentos.
 
 ### Por dónde se entra

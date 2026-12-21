@@ -375,6 +375,53 @@ describe('panel-api', () => {
       expect((await send(app, ana, 'POST', '/api/security/ssh_max_tries', { value: 'on' })).statusCode).toBe(200);
     });
 
+    it('usuarios: solo el admin los ve y los cambia, con TOTP; nunca a sí mismo ni al último admin (D-114)', async () => {
+      const { app } = await setup();
+      const luis = await login(app, 'luis');
+      expect((await get(app, luis, '/api/users')).statusCode).toBe(403);
+      expect((await send(app, luis, 'POST', '/api/users', { username: 'eva', role: 'admin', password: 'otra clave larga' })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const list = (await get(app, ana, '/api/users')).json() as { username: string; me: boolean; role: string }[];
+      expect(list.map((u) => u.username)).toEqual(['ana', 'luis', 'pedro']);
+      expect(list.find((u) => u.me)!.username).toBe('ana');
+      expect(JSON.stringify(list)).not.toMatch(/secret|hash/);
+
+      const body = { username: 'eva', role: 'operador', password: 'una clave larga' };
+      expect((await send(app, ana, 'POST', '/api/users', body)).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/users', { ...body, password: 'corta' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/users', { ...body, username: 'Eva Root' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/users', { ...body, role: 'root' })).statusCode).toBe(400);
+      const created = await send(app, ana, 'POST', '/api/users', body);
+      expect(created.statusCode).toBe(200);
+      const t = created.json() as { username: string; secret: string; uri: string; qr: string };
+      expect(t.uri).toContain('otpauth://totp/');
+      expect(t.qr).toMatch(/^data:image\/png;base64,/);
+      expect((await send(app, ana, 'POST', '/api/users', body)).statusCode).toBe(403);
+      secrets['eva'] = t.secret;
+      const eva = await login(app, 'eva');
+      expect((await get(app, eva, '/api/auth/me')).json()).toMatchObject({ role: 'operador' });
+
+      expect((await send(app, ana, 'PUT', '/api/users/eva/role', { role: 'lector' })).statusCode).toBe(200);
+      expect((await get(app, eva, '/api/auth/me')).json()).toMatchObject({ role: 'lector' });
+      expect((await send(app, ana, 'PUT', '/api/users/ana/role', { role: 'lector' })).statusCode).toBe(403);
+      expect((await send(app, ana, 'DELETE', '/api/users/ana')).statusCode).toBe(403);
+      expect((await send(app, ana, 'POST', '/api/users/ana/totp')).statusCode).toBe(403);
+      expect((await send(app, ana, 'PUT', '/api/users/nadie/role', { role: 'lector' })).statusCode).toBe(404);
+
+      const reset = await send(app, ana, 'POST', '/api/users/eva/totp');
+      expect(reset.statusCode).toBe(200);
+      expect((reset.json() as { secret: string }).secret).not.toBe(t.secret);
+      expect((await get(app, eva, '/api/auth/me')).statusCode).toBe(401);
+      expect((await send(app, ana, 'PUT', '/api/users/luis/password', { password: 'clave nueva de luis' })).statusCode).toBe(200);
+      expect((await get(app, luis, '/api/auth/me')).statusCode).toBe(401);
+      expect((await send(app, ana, 'DELETE', '/api/users/eva')).statusCode).toBe(200);
+      expect((await get(app, ana, '/api/users')).json()).toHaveLength(3);
+      const events = (await get(app, ana, '/api/access')).json() as { event: string; detail?: string }[];
+      expect(events.map((e) => e.event)).toEqual(expect.arrayContaining(['usuario-creado', 'usuario-rol', 'usuario-2fa', 'usuario-contrasena', 'usuario-quitado']));
+      expect(JSON.stringify(events)).not.toContain('clave');
+    });
+
     it('restaurar en un entorno protegido pide el nombre y el código', async () => {
       const { app, runner } = await setup();
       const ana = await login(app, 'ana');

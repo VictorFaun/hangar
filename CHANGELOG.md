@@ -5,6 +5,9 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Página **Usuarios** en el panel (admin): la lista de usuarios y agregar, cambiar el rol, dar una
+  contraseña o un 2FA nuevos y quitar, con tu código TOTP. El QR del usuario nuevo se muestra una
+  sola vez. Tu propio usuario y el último admin se cambian desde el servidor (D-114).
 - Las medidas de seguridad son opcionales: entrar por SSH solo con llave, root sin contraseña,
   límite de intentos de SSH, firewall, fail2ban y actualizaciones automáticas. Se ven y se cambian
   en la página **Seguridad** del panel o con `hangar security`, que explica qué hace cada una,

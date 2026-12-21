@@ -33,6 +33,7 @@ export const routes: Routes = [
       { path: 'seguridad', loadComponent: () => import('./pages/security').then((m) => m.SecurityPage) },
       { path: 'auditoria', loadComponent: () => import('./pages/audit').then((m) => m.AuditPage) },
       { path: 'servidor', canActivate: [admin], loadComponent: () => import('./pages/server').then((m) => m.ServerPage) },
+      { path: 'usuarios', canActivate: [admin], loadComponent: () => import('./pages/users').then((m) => m.UsersPage) },
       { path: 'accesos', canActivate: [admin], loadComponent: () => import('./pages/access').then((m) => m.AccessPage) },
     ],
   },

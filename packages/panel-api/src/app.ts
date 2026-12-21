@@ -7,9 +7,17 @@ import { BlockList, isIP } from 'node:net';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import QRCode from 'qrcode';
 import {
   HangarCallError,
   HangarError,
+  addPanelUser,
+  listPanelUsers,
+  removePanelUser,
+  resetPanelUserTotp,
+  setPanelUserPassword,
+  setPanelUserRole,
+  type NewTotp,
   assertBackupName,
   assertEnvKey,
   assertServerSecret,
@@ -677,6 +685,40 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
 
   /** Accesos al panel (logins, fallos, bloqueos): solo admin. */
   app.get<{ Querystring: { limit?: string } }>('/api/access', { config: { role: 'admin' } }, async (req) => opts.store.events(Number(req.query.limit ?? 200) || 200));
+
+  // Usuarios del panel (D-114): solo admin; cada cambio pide TOTP reciente. El QR del 2FA de un
+  // usuario nuevo (o de un 2FA nuevo) se entrega una sola vez a quien lo creó.
+  type UserParams = { username: string };
+  const withQr = async (t: NewTotp) => ({ ...t, qr: await QRCode.toDataURL(t.uri, { errorCorrectionLevel: 'M', margin: 1, width: 240 }) });
+  const password = { type: 'string', minLength: 1, maxLength: 256 } as const;
+  const role = { type: 'string', enum: ['lector', 'operador', 'admin'] } as const;
+  app.get('/api/users', admin, async (req) => listPanelUsers(opts.store, actor(req), now()));
+  const newUserBody = { type: 'object', required: ['username', 'role', 'password'], additionalProperties: false, properties: { username: str(32), role, password } } as const;
+  app.post<{ Body: { username: string; role: string; password: string } }>('/api/users', { ...admin, schema: { body: newUserBody } }, async (req, reply) => {
+    if (needsReauth(req, reply)) return reply;
+    return withQr(await addPanelUser(opts.store, actor(req), req.body.username.trim(), req.body.role, req.body.password, now()));
+  });
+  const roleBody = { type: 'object', required: ['role'], additionalProperties: false, properties: { role } } as const;
+  app.put<{ Params: UserParams; Body: { role: string } }>('/api/users/:username/role', { ...admin, schema: { body: roleBody } }, async (req, reply) => {
+    if (needsReauth(req, reply)) return reply;
+    setPanelUserRole(opts.store, actor(req), req.params.username, req.body.role, now());
+    return { ok: true };
+  });
+  const passwordBody = { type: 'object', required: ['password'], additionalProperties: false, properties: { password } } as const;
+  app.put<{ Params: UserParams; Body: { password: string } }>('/api/users/:username/password', { ...admin, schema: { body: passwordBody } }, async (req, reply) => {
+    if (needsReauth(req, reply)) return reply;
+    await setPanelUserPassword(opts.store, actor(req), req.params.username, req.body.password, now());
+    return { ok: true };
+  });
+  app.post<{ Params: UserParams }>('/api/users/:username/totp', admin, async (req, reply) => {
+    if (needsReauth(req, reply)) return reply;
+    return withQr(resetPanelUserTotp(opts.store, actor(req), req.params.username, now()));
+  });
+  app.delete<{ Params: UserParams }>('/api/users/:username', admin, async (req, reply) => {
+    if (needsReauth(req, reply)) return reply;
+    removePanelUser(opts.store, actor(req), req.params.username, now());
+    return { ok: true };
+  });
 
   app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'ruta inexistente' }));
 

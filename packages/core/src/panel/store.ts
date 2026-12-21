@@ -178,6 +178,14 @@ export class PanelStore {
     return { secret, uri: otpauthUri(issuer, username, secret) };
   }
 
+  /** Cambia el rol. Las sesiones abiertas toman el rol nuevo en la siguiente petición. */
+  setRole(username: string, role: PanelRole): void {
+    if (!ROLES.includes(role)) throw new InvalidInputError(`rol inválido: "${role}" (lector, operador o admin)`);
+    const r = this.row(username);
+    if (!r) throw new NotFoundError(`no existe el usuario ${username}`);
+    this.db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, r.id);
+  }
+
   async setPassword(username: string, password: string): Promise<void> {
     const r = this.row(username);
     if (!r) throw new NotFoundError(`no existe el usuario ${username}`);
@@ -226,7 +234,7 @@ export class PanelStore {
     }
     const pending = token();
     this.db.prepare('INSERT INTO sessions (id_hash, user_id, kind, csrf, ip, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)').run(sha256(pending), r.id, 'pending', token(), ip, now.toISOString(), now.toISOString());
-    // El secreto TOTP nunca se entrega por la web: solo lo muestra hangar panel user add en la terminal.
+    // El login nunca entrega el secreto TOTP: lo ve solo quien crea el usuario (terminal o un admin del panel, D-114).
     return { pending };
   }
 

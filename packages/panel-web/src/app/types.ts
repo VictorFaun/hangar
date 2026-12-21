@@ -141,6 +141,28 @@ export interface AuditEntry {
   ip?: string;
 }
 
+/** Usuario del panel (D-114). */
+export interface PanelUserRow {
+  username: string;
+  role: Role;
+  created_at: string;
+  last_login?: string;
+  locked_until?: string;
+  /** Todavía no entra por primera vez con su código. */
+  totp_pending: boolean;
+  me: boolean;
+  locked: boolean;
+}
+
+/** 2FA de un usuario nuevo: se muestra una sola vez. */
+export interface NewTotp {
+  username: string;
+  secret: string;
+  uri: string;
+  /** QR como data URL (PNG). */
+  qr: string;
+}
+
 export interface PanelEvent {
   ts: string;
   username: string;

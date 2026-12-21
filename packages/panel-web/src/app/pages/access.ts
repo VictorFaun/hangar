@@ -14,6 +14,11 @@ const EVENT_TEXT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'idle']> = {
   'sin-sesion': ['sin sesión', 'warn'],
   'sesion-vencida': ['sesión vencida', 'warn'],
   'fuera-de-red': ['fuera de la red permitida', 'bad'],
+  'usuario-creado': ['creó un usuario', 'idle'],
+  'usuario-rol': ['cambió un rol', 'idle'],
+  'usuario-contrasena': ['cambió una contraseña', 'idle'],
+  'usuario-2fa': ['dio un 2FA nuevo', 'idle'],
+  'usuario-quitado': ['quitó un usuario', 'idle'],
 };
 
 /** Eventos que son un intento rechazado (P5). */

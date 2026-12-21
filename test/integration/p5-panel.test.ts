@@ -93,12 +93,17 @@ r.reauth = await call('POST', '/api/auth/reauth', { jar: admin.jar, csrf: admin.
 r.set = await call('PUT', VAR, { jar: admin.jar, csrf: admin.csrf, body: { value: 'hola' } });
 r.vars = await call('GET', '/api/apps/demo-api/qa/vars', { jar: admin.jar });
 r.unset = await call('DELETE', VAR, { jar: admin.jar, csrf: admin.csrf });
+r.users = await call('GET', '/api/users', { jar: admin.jar });
+r.userAdd = await call('POST', '/api/users', { jar: admin.jar, csrf: admin.csrf, body: { username: 'temporal1', role: 'lector', password: 'clave-de-prueba-temporal' } });
+r.userRemove = await call('DELETE', '/api/users/temporal1', { jar: admin.jar, csrf: admin.csrf });
+r.userSelf = await call('DELETE', '/api/users/admin1', { jar: admin.jar, csrf: admin.csrf });
 
 const lector = await login('lector1');
 r.lectorLogin = lector.status;
 r.lectorApps = await call('GET', '/api/apps', { jar: lector.jar });
 r.lectorRestart = await call('POST', '/api/apps/demo-api/qa/restart', { jar: lector.jar, csrf: lector.csrf });
 r.lectorAccess = await call('GET', '/api/access', { jar: lector.jar });
+r.lectorUsers = await call('GET', '/api/users', { jar: lector.jar });
 
 r.access = await call('GET', '/api/access?limit=50', { jar: admin.jar });
 r.logout = await call('POST', '/api/auth/logout', { jar: admin.jar, csrf: admin.csrf });
@@ -277,11 +282,19 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect(r.vars!.status, r.vars!.body).toBe(200);
     expect(r.vars!.body).toContain('PRUEBA_PANEL');
     expect(r.unset!.status, r.unset!.body).toBe(200);
+    // Usuarios desde el panel (D-114): el QR del 2FA sale del paquete instalado.
+    expect(r.users!.status, r.users!.body).toBe(200);
+    expect(r.users!.body).toContain('lector1');
+    expect(r.userAdd!.status, r.userAdd!.body).toBe(200);
+    expect(r.userAdd!.body).toContain('data:image/png;base64,');
+    expect(r.userRemove!.status, r.userRemove!.body).toBe(200);
+    expect(r.userSelf!.status).toBe(403);
 
     expect(r.lectorLogin).toEqual([200, 200]);
     expect(r.lectorApps!.status).toBe(200);
     expect(r.lectorRestart!.status).toBe(403);
     expect(r.lectorAccess!.status).toBe(403);
+    expect(r.lectorUsers!.status).toBe(403);
 
     // Accesos → Rechazos: el intento de fuera de Tailscale y el del lector.
     expect(r.access!.status).toBe(200);

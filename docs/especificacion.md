@@ -324,6 +324,15 @@ security:                  # sin la sección, hangar no toca ninguna
 - `doctor`: una medida activada (`true`) que no funciona es un error; las recomendadas sin activar son un aviso (`seguridad: se recomienda activar …`); las apagadas a propósito (`false`) no son un aviso. `report` trae una sección `== Seguridad ==`.
 - Panel: página **Seguridad**, que ven todos los roles. Cambiar una medida es de admin y pide TOTP reciente; si hay avisos, además el nombre del servidor escrito. Sudoers del panel: `security list --json`, `security set * * --check --json` y `security set * * --yes --json`.
 
+### Usuarios del panel desde la web (D-114)
+
+- Página **Usuarios**, solo admin: cada usuario con su rol, si ya estrenó su 2FA, último ingreso y si está bloqueado.
+- API (admin; todo lo que cambia pide TOTP reciente): `GET /api/users`, `POST /api/users` (`username`, `role`, `password`), `PUT /api/users/:usuario/role`, `PUT /api/users/:usuario/password`, `POST /api/users/:usuario/totp` y `DELETE /api/users/:usuario`.
+- Crear un usuario o darle un 2FA nuevo devuelve una sola vez `secret`, `uri` y `qr` (PNG como data URL) a quien lo pidió. El login nunca entrega el secreto.
+- Reglas: nadie cambia su propio rol ni su 2FA ni se quita a sí mismo desde la web; siempre queda al menos un admin. Para eso, y para recuperar el acceso, está `sudo hangar panel user …` en el servidor. Las mismas validaciones de usuario, rol y contraseña (mínimo 12) que en la CLI.
+- Cambiar la contraseña o el 2FA cierra las sesiones de ese usuario y le quita el bloqueo. Cambiar el rol vale desde su siguiente petición.
+- Cada cambio queda en los eventos de acceso (página **Accesos**): `usuario-creado`, `usuario-rol`, `usuario-contrasena`, `usuario-2fa` y `usuario-quitado`, con quién lo hizo y su IP, sin contraseñas.
+
 ## 13. Versiones y actualizaciones
 
 **Versionado semántico**

@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { Dialogs } from './ui/dialogs';
-import type { AppGroup, AuditEntry, BackupList, CiSetup, EnvDetail, ServerReport, Me, MeasureSetting, SecurityChange, SecurityStatus, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
+import type { AppGroup, AuditEntry, BackupList, CiSetup, EnvDetail, Me, MeasureSetting, MigrateStatus, NewAppInput, PanelEvent, PanelUserRow, RegistryPreview, Role, SecurityChange, SecurityStatus, ServerReport, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
 
 const RANK: Record<Role, number> = { lector: 0, operador: 1, admin: 2 };
 
@@ -97,6 +97,7 @@ export class Api {
   backups = (app?: string) => this.get<BackupList>('/api/backups', { app });
   audit = (f: { app?: string; user?: string; command?: string; origin?: string; limit?: number }) => this.get<AuditEntry[]>('/api/audit', f);
   access = () => this.get<PanelEvent[]>('/api/access');
+  users = () => this.get<PanelUserRow[]>('/api/users');
   report = () => this.get<ServerReport>('/api/report');
   security = () => this.get<SecurityStatus>('/api/security');
   /** Lo que haría activar o apagar una medida, sin cambiar nada (admin). */

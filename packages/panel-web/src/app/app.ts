@@ -51,7 +51,8 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
                   <span class="new-dot" [title]="'Versión nueva de hangar: ' + sys()!.update!.latest" aria-label="hay una versión nueva"></span>
                 }
               </a>
-              <a routerLink="/accesos" routerLinkActive="active"><hangar-icon name="users" [size]="17" />Accesos</a>
+              <a routerLink="/usuarios" routerLinkActive="active"><hangar-icon name="users" [size]="17" />Usuarios</a>
+              <a routerLink="/accesos" routerLinkActive="active"><hangar-icon name="lock" [size]="17" />Accesos</a>
             }
           </nav>
           @if (session.can('admin')) {
@@ -111,7 +112,8 @@ const ROLE_TEXT = { lector: 'Lector', operador: 'Operador', admin: 'Administrado
                   <span class="new-dot" aria-label="hay una versión nueva"></span>
                 }
               </a>
-              <a class="item" routerLink="/accesos" (click)="more.set(false)"><hangar-icon name="users" [size]="20" />Accesos</a>
+              <a class="item" routerLink="/usuarios" (click)="more.set(false)"><hangar-icon name="users" [size]="20" />Usuarios</a>
+              <a class="item" routerLink="/accesos" (click)="more.set(false)"><hangar-icon name="lock" [size]="20" />Accesos</a>
             }
             <button class="item" type="button" (click)="theme.toggle()"><hangar-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" [size]="20" />{{ theme.theme() === 'dark' ? 'Tema claro' : 'Tema oscuro' }}</button>
             <button class="item" type="button" (click)="logout()"><hangar-icon name="logout" [size]="20" />Cerrar sesión</button>
@@ -212,7 +214,7 @@ export class App {
       if (!(e instanceof NavigationEnd)) return;
       this.more.set(false);
       this.searchOpen.set(false);
-      this.inMore.set(/^\/(auditoria|accesos|servidor|estado|seguridad)/.test(e.urlAfterRedirects));
+      this.inMore.set(/^\/(auditoria|accesos|usuarios|servidor|estado|seguridad)/.test(e.urlAfterRedirects));
     });
   }
 

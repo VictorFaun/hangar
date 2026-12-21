@@ -926,3 +926,15 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - `doctor`: una medida activada que no funciona es error; las recomendadas sin activar, un solo aviso (`seguridad: se recomienda activar …`); las apagadas a propósito, nada. Por eso, tras instalar, `doctor` termina con "Todo funciona, con avisos que revisar." hasta que se activen o se apaguen a propósito;
   - el panel muestra en cada medida la etiqueta "Recomendada" y el comando para copiar, y quita "Volver a lo recomendado".
 - Alternativas descartadas: apagar activamente lo que el sistema trae (bajaría la seguridad de un servidor sin que nadie lo pida); mantener `auto` como tercer valor (con todo apagado por defecto, sería igual a no elegir); dejar fuera de `doctor` las recomendaciones (el usuario pidió que se recomienden, y `doctor` es lo que se corre para revisar el servidor).
+
+## D-114 – Usuarios del panel desde la web
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: el usuario pidió ver en el panel la lista de usuarios y poder agregar nuevos. Hasta ahora solo se hacía con `sudo hangar panel user` en el servidor, y la regla era que el secreto TOTP nunca pasaba por la web.
+- Decisión:
+  - página **Usuarios**, solo admin, con la lista (rol, 2FA estrenado o no, último ingreso, bloqueo) y las acciones agregar, cambiar rol, contraseña nueva, 2FA nuevo y quitar. Todo lo que cambia pide TOTP reciente; quitar pide además escribir el nombre;
+  - el secreto TOTP de un usuario nuevo (o de un 2FA nuevo) se entrega por la web una sola vez, como QR y como texto, solo al admin que lo creó, igual que la terminal se lo muestra a root. El login sigue sin entregarlo nunca: quien solo sabe la contraseña no puede inscribir su propio 2FA;
+  - nadie cambia su propio rol ni su 2FA ni se quita a sí mismo desde la web, y siempre queda al menos un admin. Así, una sesión robada no puede cambiar el 2FA de su víctima ni dejar el panel sin admin; la recuperación sigue en `sudo hangar panel user`;
+  - la lógica vive en `core/src/panel/users.ts`. panel-api la usa con la base del panel, que ya es suya, sin sudo ni comandos nuevos en sudoers. Los cambios quedan en los eventos de acceso (página Accesos), no en `audit.log`, porque panel-api no escribe ahí;
+  - la contraseña la escribe o la genera el admin (20 caracteres, en el navegador) y se valida igual que en la CLI.
+- Alternativas descartadas: que cada usuario inscriba su 2FA en el primer ingreso (con solo la contraseña alguien podría inscribir el suyo); pasar por `sudo hangar panel user add` (agrega reglas de sudoers con contraseñas y argumentos libres, y panel-api ya maneja la base); dejar que un admin cambie su propio 2FA desde la web (una sesión robada bastaría para quedarse con la cuenta).

@@ -58,5 +58,6 @@ export * from './insights';
 export * from './security';
 export * from './panel/crypto';
 export * from './panel/store';
+export * from './panel/users';
 export * from './panel/client';
 export * from './panel/access';

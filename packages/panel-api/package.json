@@ -6,6 +6,7 @@
   "main": "src/main.ts",
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
-    "fastify": "^5.12.10"
+    "fastify": "^5.12.10",
+    "qrcode": "^1.5.4"
   }
 }
