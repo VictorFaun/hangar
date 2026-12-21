@@ -8,7 +8,8 @@
 # llegan por la entrada estándar (--stdin), nunca en los argumentos; hangar rechaza --no-sanitize
 # cuando lo llama el panel. Los secretos del servidor se limitan a la lista de hangar secret (D-108).
 # self-update solo con --check o --background (versiones finales de la misma mayor, D-109).
-# De ci, solo setup (lectura) y keys de una app (D-110): las privadas vuelven una vez a panel-api.
+# De ci, solo setup (lectura), keys de una app (D-110; las privadas vuelven una vez a panel-api) y
+# config con JSON por la entrada estándar (D-116).
 # security set (D-112): hangar valida la medida y el valor, y nunca deja al admin sin entrar por SSH.
 # Quedan fuera module, config, ci rotate-keys y panel user.
 Cmnd_Alias HANGAR_PANEL_READ = \
@@ -38,6 +39,7 @@ Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar vars list * --json, \
   /opt/hangar/current/bin/hangar ci setup * --json, \
   /opt/hangar/current/bin/hangar ci keys * --yes --json, \
+  /opt/hangar/current/bin/hangar ci config * --stdin --json, \
   /opt/hangar/current/bin/hangar security set * * --check --json, \
   /opt/hangar/current/bin/hangar security set * * --yes --json, \
   /opt/hangar/current/bin/hangar secret list --json, \

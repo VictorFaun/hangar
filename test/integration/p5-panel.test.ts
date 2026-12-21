@@ -223,6 +223,21 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect(audit).not.toContain('PRIVATE KEY');
   }, 120_000);
 
+  it('asistente del workflow por sudo: ci config --stdin guarda ci: y ci setup lo usa (D-116)', async () => {
+    const save = await vm.sh(`echo '{"ci":{"test_command":"npm run test:ci"}}' | sudo -u hangar-panel sudo -n ${HANGAR} ci config demo-api --stdin --json`);
+    expect(save.code, save.err).toBe(0);
+    expect((JSON.parse(save.out) as { effective: { test_command: string } }).effective.test_command).toBe('npm run test:ci');
+    const setup = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ci setup demo-api --json`);
+    expect(setup.out).toContain('HANGAR_TEST_COMMAND: \\"npm run test:ci\\"');
+    const bad = await vm.sh(`echo '{"ci":{"test_command":"echo \${{ secrets.X }}"}}' | sudo -u hangar-panel sudo -n ${HANGAR} ci config demo-api --stdin --json`);
+    expect(bad.code).toBe(2);
+    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ci config demo-api --test-command x --json`)).code).not.toBe(0);
+    const reset = await vm.sh(`echo '{"ci":{"test_command":null}}' | sudo -u hangar-panel sudo -n ${HANGAR} ci config demo-api --stdin --json`);
+    expect(reset.code, reset.err).toBe(0);
+    expect((await vm.sh('sudo cat /etc/hangar/apps/demo-api.yml')).out).not.toContain('ci:');
+    expect((await vm.sh('sudo tail -n 5 /var/lib/hangar/audit.log')).out).toContain('"command":"ci config"');
+  }, 120_000);
+
   it('seguridad por sudo: list, set --check y set --yes; nada más (D-112, D-113)', async () => {
     const list = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security list --json`);
     expect(list.code, list.err).toBe(0);

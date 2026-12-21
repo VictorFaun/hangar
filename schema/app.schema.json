@@ -132,6 +132,19 @@
     },
     "type": { "enum": ["api", "static"] },
     "node": { "type": ["string", "integer"], "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$" },
+    "repoPath": { "type": "string", "maxLength": 200, "pattern": "^(\\.|(?!.*\\.\\.)[A-Za-z0-9_@-][A-Za-z0-9._@/-]*)$" },
+    "ciCommand": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^(?!.*\\$\\{\\{)[^\\r\\n]+$" },
+    "ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": { "type": "boolean" },
+        "build_command": { "$ref": "#/definitions/ciCommand" },
+        "output": { "$ref": "#/definitions/repoPath" },
+        "working_directory": { "$ref": "#/definitions/repoPath" },
+        "test_command": { "$ref": "#/definitions/ciCommand" }
+      }
+    },
     "healthcheck": { "type": "string", "pattern": "^/[A-Za-z0-9._~/?=&%-]*$" },
     "publicConfigPath": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\.json$" },
 
@@ -176,6 +189,7 @@
         "type": { "$ref": "#/definitions/type" },
         "repo": { "$ref": "#/definitions/repo" },
         "node": { "$ref": "#/definitions/node" },
+        "ci": { "$ref": "#/definitions/ci" },
         "healthcheck": { "$ref": "#/definitions/healthcheck" },
         "spa": { "type": "boolean" },
         "public_config_path": { "$ref": "#/definitions/publicConfigPath" },
@@ -205,12 +219,13 @@
       "allOf": [{ "$ref": "#/definitions/envSettings" }],
       "required": ["type"],
       "propertyNames": {
-        "enum": ["type", "repo", "node", "healthcheck", "spa", "public_config_path", "data", "path", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+        "enum": ["type", "repo", "node", "ci", "healthcheck", "spa", "public_config_path", "data", "path", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
       },
       "properties": {
         "type": { "$ref": "#/definitions/type" },
         "repo": { "$ref": "#/definitions/repo" },
         "node": { "$ref": "#/definitions/node" },
+        "ci": { "$ref": "#/definitions/ci" },
         "healthcheck": { "$ref": "#/definitions/healthcheck" },
         "spa": { "type": "boolean" },
         "public_config_path": { "$ref": "#/definitions/publicConfigPath" },

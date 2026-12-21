@@ -1,6 +1,7 @@
 import { chmod, mkdir, readdir, readFile, stat, writeFile as fsWrite } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appKeys, ciSetup, rotateKeys, secretPrefix, WORKFLOW_REVISION } from '../src/ci';
+import { ciConfig } from '../src/ciconfig';
 import { authorizedKeyLine, listDeployKeys, parseKeyLine, removeAppKeys } from '../src/deploykeys';
 import { VERSION } from '../src/version';
 import { loadConfig } from '../src/config/load';
@@ -116,7 +117,7 @@ describe('ci setup', () => {
     expect(web.yaml).toContain("paths: ['web/**']");
     expect(web.yaml).toContain('COMPONENT: "web"');
     expect(web.yaml).toContain('HANGAR_WORKING_DIRECTORY: "web"');
-    expect(web.yaml).toContain('HANGAR_OUTPUT: www');
+    expect(web.yaml).toContain('HANGAR_OUTPUT: "www"');
     expect(web.yaml).toContain('group: hangar-vps_1-clinica-web-${{ needs.resolve.outputs.environments }}');
     const one = await ciSetup(env.sys, await loadConfig(env.sys.paths), parseRef('clinica/api'));
     expect(one.units.map((u) => u.ref)).toEqual(['clinica/api']);
@@ -288,5 +289,101 @@ describe('ci keys (llaves de una app, D-110)', () => {
     const r = await ciSetup(env.sys, m, parseRef('clinica'));
     expect(r.last_deploy).toEqual({ ref: 'clinica/web@prod', revision: 1, repo: 'mi-org/clinica', at: '2026-12-02T10:00:00.000Z' });
     expect(r.keys).toEqual({ app: [], server: [] });
+  });
+});
+
+describe('ci config (asistente del workflow, D-116)', () => {
+  const read = (t: TestEnv, app: string) => readFile(t.sys.paths.appFile(app), 'utf8');
+
+  it('sin cambios muestra los valores por defecto y la rama de cada entorno', async () => {
+    env = await setup();
+    const r = await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('clinica/web'));
+    expect(r.changed).toBe(false);
+    expect(r.ci).toEqual({});
+    expect(r.effective).toEqual({ build: true, build_command: 'npm run build', output: 'www', working_directory: 'web', test_command: 'npm test --if-present' });
+    expect(r.envs).toEqual([
+      { env: 'prod', branch: 'main', deploy: 'auto', protected: true },
+      { env: 'qa', branch: 'qa', deploy: 'auto', protected: false },
+      { env: 'demo', deploy: 'manual', protected: false },
+    ]);
+  });
+
+  it('web de un proyecto: guarda ci:, Node y ramas en el registro, conserva comentarios y el workflow los usa', async () => {
+    env = await setup();
+    await env.put('etc/hangar/apps/clinica.yml', `# Proyecto de la clínica\n${CLINICA}`);
+    const r = await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('clinica/web'), {
+      ci: { build: true, build_command: 'npm run build -- --mode prod', output: 'dist', working_directory: 'frontend' },
+      node: '22',
+      branches: { qa: 'release/qa' },
+    });
+    expect(r.changed).toBe(true);
+    expect(r.ci).toEqual({ build: true, build_command: 'npm run build -- --mode prod', output: 'dist', working_directory: 'frontend' });
+    expect(r.node).toBe('22');
+    const text = await read(env, 'clinica');
+    expect(text).toContain('# Proyecto de la clínica');
+    expect(text).toMatch(/web:\n {4}type: static\n {4}repo: mi-org\/clinica\n {4}ci:\n {6}build: true/);
+    // La rama va en el bloque del componente en ese entorno: la API sigue en qa.
+    const model = await loadConfig(env.sys.paths);
+    const units = (app: string, c: string) => model.apps.get(app)!.units.filter((u) => u.component === c);
+    expect(units('clinica', 'web').find((u) => u.env === 'qa')!.branch).toBe('release/qa');
+    expect(units('clinica', 'api').find((u) => u.env === 'qa')!.branch).toBe('qa');
+    const setupR = await ciSetup(env.sys, model, parseRef('clinica/web'));
+    const yaml = setupR.units[0]!.yaml;
+    expect(yaml).toContain('HANGAR_OUTPUT: "dist"');
+    expect(yaml).toContain('HANGAR_BUILD_COMMAND: "npm run build -- --mode prod"');
+    expect(yaml).toContain('HANGAR_WORKING_DIRECTORY: "frontend"');
+    expect(yaml).toContain('HANGAR_NODE: "22"');
+    expect(yaml).toContain('branches: ["main", "release/qa"]');
+    expect(setupR.units[0]!.ci.output).toBe('dist');
+    expect(env.logs.join('\n')).not.toContain('warn');
+  });
+
+  it('volver al valor por defecto quita la clave y la sección vacía', async () => {
+    env = await setup();
+    await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('api-tienda'), { ci: { test_command: 'npm run test:ci' } });
+    expect(await read(env, 'api-tienda')).toContain('test_command: npm run test:ci');
+    const r = await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('api-tienda'), { ci: { test_command: null } });
+    expect(r.effective.test_command).toBe('npm test --if-present');
+    expect(await read(env, 'api-tienda')).not.toContain('ci:');
+  });
+
+  it('app simple: la rama va en su entorno; quitarla la deja solo manual', async () => {
+    env = await setup();
+    const r = await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('api-tienda'), { branches: { prod: 'master' } });
+    expect(r.envs).toEqual([{ env: 'prod', branch: 'master', deploy: 'auto', protected: true }]);
+    const r2 = await ciConfig(env.sys, await loadConfig(env.sys.paths), parseRef('api-tienda'), { branches: { prod: '' } });
+    expect(r2.envs[0]!.branch).toBeUndefined();
+  });
+
+  it('rechaza valores inválidos sin escribir nada', async () => {
+    env = await setup();
+    const m = await loadConfig(env.sys.paths);
+    const before = await read(env, 'clinica');
+    const bad: [string, Parameters<typeof ciConfig>[3]][] = [
+      ['clinica/web', { ci: { output: '../etc' } }],
+      ['clinica/web', { ci: { output: '/var/www' } }],
+      ['clinica/web', { ci: { build_command: 'echo ${{ secrets.X }}' } }],
+      ['clinica/web', { ci: { build_command: 'a\nb' } }],
+      ['clinica/web', { ci: { test_command: 'npm test' } }],
+      ['clinica/api', { ci: { output: 'dist' } }],
+      ['clinica/api', { node: '22' }],
+      ['clinica/web', { ci: { build: 'si' as unknown as boolean } }],
+      ['clinica/web', { node: '22; rm' }],
+      ['clinica/web', { branches: { prod: '-x' } }],
+      ['clinica/web', { branches: { nada: 'main' } }],
+      ['clinica', { ci: { output: 'dist' } }],
+      ['clinica/web@prod', { ci: { output: 'dist' } }],
+    ];
+    for (const [ref, input] of bad) await expect(ciConfig(env.sys, m, parseRef(ref), input), `${ref} ${JSON.stringify(input)}`).rejects.toThrow();
+    expect(await read(env, 'clinica')).toBe(before);
+  });
+
+  it('--dry-run valida sin escribir', async () => {
+    env = await setup();
+    const dry = { ...env.sys, dryRun: true, changes: [] };
+    const before = await read(env, 'api-tienda');
+    const r = await ciConfig(dry, await loadConfig(env.sys.paths), parseRef('api-tienda'), { ci: { working_directory: 'server' } });
+    expect(r.effective.working_directory).toBe('server');
+    expect(await read(env, 'api-tienda')).toBe(before);
   });
 });

@@ -39,6 +39,7 @@ export * from './data/migrations';
 export * from './data/db';
 export * from './nginx/basicauth';
 export * from './ci';
+export * from './ciconfig';
 export * from './deploykeys';
 export * from './report';
 export * from './workflows';

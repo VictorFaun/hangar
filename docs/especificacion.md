@@ -172,7 +172,7 @@ Cada repo de app tiene un workflow **completo**, que `hangar ci setup <unidad>` 
 
 **Disparadores**: `push` a las ramas de los entornos automáticos (con `paths: [<componente>/**]` en un repo compartido) y `workflow_dispatch` con el input `environment` (destino manual).
 
-**Ajustes** (bloque `env:` al principio del archivo; se editan en el repo de la app):
+**Ajustes** (bloque `env:` al principio del archivo). Salen de la sección `ci:` del registro de la unidad (D-116), que se cambia con `hangar ci config` o con el asistente de Conectar repo en el panel; así regenerar el archivo no los pierde. Editarlos en el repo también funciona, hasta la próxima vez que se regenere:
 
 | Variable | Workflow | Por defecto | Uso |
 | --- | --- | --- | --- |
@@ -185,6 +185,20 @@ Cada repo de app tiene un workflow **completo**, que `hangar ci setup <unidad>` 
 | `HANGAR_OUTPUT` | static | `www` | Carpeta compilada (Angular moderno suele ser `dist/<proyecto>/browser`) |
 
 El servidor, la app y el componente quedan escritos en el archivo.
+
+**Sección `ci:` del registro** (D-116, opcional, en la app o en cada componente de un proyecto):
+
+| Campo | Tipo | Variable |
+| --- | --- | --- |
+| `build` | web | `HANGAR_BUILD` |
+| `build_command` | web | `HANGAR_BUILD_COMMAND` |
+| `output` | web | `HANGAR_OUTPUT` |
+| `working_directory` | ambos | `HANGAR_WORKING_DIRECTORY` |
+| `test_command` | api | `HANGAR_TEST_COMMAND` |
+
+Las carpetas son relativas al repo, sin `..` (`^(\.|(?!.*\.\.)[A-Za-z0-9_@-][A-Za-z0-9._@/-]{0,199})$`); los comandos son de una línea, de hasta 500 caracteres y sin `${{`, para que GitHub no los lea como expresiones. Los valores van en el workflow entre comillas dobles de JSON.
+
+`hangar ci config <app>|<proyecto>/<componente> [--build true|false] [--build-command <c>] [--output <carpeta>] [--working-directory <carpeta>] [--test-command <c>] [--node <versión>] [--branch <entorno>=<rama>]… [--reset <campo>]… [--stdin] [--dry-run] [--json]`: sin opciones muestra los valores y la rama de cada entorno. `--branch` escribe la rama en la capa más específica de la unidad (el entorno de la app, o el bloque del componente en ese entorno); con la rama vacía la quita. `--node` solo en webs: en una API la versión de Node es también la del servidor y se cambia con `hangar edit`. Con `--stdin` lee `{"ci":{…},"node":"…","branches":{…}}`; es lo que usa el panel (`null` vuelve un campo al valor por defecto). No necesita `apply`. Desde el panel: admin, y código TOTP si cambia una rama.
 
 **Revisión del workflow**: el paso que envía a `ci-gate` agrega `--workflow=<revisión>` al pedido `deploy`. `ci-gate` guarda por entorno la revisión y el repo en `/var/lib/hangar/workflows.json` (sin `--workflow`, revisión 1: el workflow corto que llamaba a los reutilizables). `hangar doctor` avisa las apps cuya revisión es menor que la actual, para regenerar el archivo con `ci setup`.
 

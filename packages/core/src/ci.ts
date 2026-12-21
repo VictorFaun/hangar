@@ -47,6 +47,12 @@ export interface CiUnitSetup {
   branches: string[];
   manualEnvs: string[];
   protectedEnvs: string[];
+  /** Para el asistente de Conectar repo (D-116): tipo, Node, sección ci: y su valor efectivo, y la rama de cada entorno. */
+  type: ResolvedEnv['type'];
+  node: string;
+  ci: ResolvedEnv['ci'];
+  build: CiBuild;
+  envs: { env: string; branch?: string; deploy: 'auto' | 'manual'; protected: boolean }[];
   yaml: string;
 }
 
@@ -70,6 +76,32 @@ function unique<T>(list: T[]): T[] {
   return [...new Set(list)];
 }
 
+/** Cómo compila GitHub Actions una unidad: la sección ci: del registro con sus valores por defecto (D-116). */
+export interface CiBuild {
+  /** Solo webs: false si el repo trae la carpeta ya compilada. */
+  build: boolean;
+  build_command: string;
+  /** Solo webs: carpeta compilada, relativa a working_directory. */
+  output: string;
+  /** Carpeta del repo donde está el package.json. */
+  working_directory: string;
+  /** Solo APIs. */
+  test_command: string;
+}
+
+export const CI_DEFAULTS = { build: true, build_command: 'npm run build', output: 'www', test_command: 'npm test --if-present' } as const;
+
+export function ciBuild(u: ResolvedEnv, shared = false): CiBuild {
+  const c = u.ci ?? {};
+  return {
+    build: c.build ?? CI_DEFAULTS.build,
+    build_command: c.build_command ?? CI_DEFAULTS.build_command,
+    output: c.output ?? CI_DEFAULTS.output,
+    working_directory: c.working_directory ?? (shared && u.component ? u.component : '.'),
+    test_command: c.test_command ?? CI_DEFAULTS.test_command,
+  };
+}
+
 /**
  * Workflow completo para el repo de la app (D-107): sale de templates/ci/<tipo> (o de una copia en
  * /etc/hangar/templates/ci/) con los valores de esta unidad. No usa nada del repo de hangar.
@@ -77,6 +109,9 @@ function unique<T>(list: T[]): T[] {
 async function workflowYaml(sys: Sys, opts: { prefix: string; app: string; unit: ResolvedEnv; ref: string; branches: string[]; shared: boolean; name: string }): Promise<string> {
   const u = opts.unit;
   const kind = u.type === 'api' ? 'deploy-api.yml' : 'deploy-static.yml';
+  const b = ciBuild(u, opts.shared);
+  // Los valores van entre comillas dobles de JSON, que YAML lee igual (D-116).
+  const q = (v: string) => JSON.stringify(v);
   return render(sys, `ci/${kind}`, {
     version: VERSION,
     revision: WORKFLOW_REVISION,
@@ -88,8 +123,12 @@ async function workflowYaml(sys: Sys, opts: { prefix: string; app: string; unit:
     component: u.component ?? '',
     branches: opts.branches.map((b) => JSON.stringify(b)),
     paths: opts.shared && u.component ? u.component : '',
-    workingDirectory: opts.shared && u.component ? u.component : '.',
+    workingDirectory: q(b.working_directory),
     node: u.node,
+    build: q(String(b.build)),
+    buildCommand: q(b.build_command),
+    output: q(b.output),
+    testCommand: q(b.test_command),
   });
 }
 
@@ -133,6 +172,11 @@ export async function ciSetup(sys: Sys, model: ConfigModel, ref: Ref): Promise<C
       branches,
       manualEnvs: envs.filter((u) => u.deploy === 'manual').map((u) => u.env),
       protectedEnvs: envs.filter((u) => u.protected).map((u) => u.env),
+      type: first.type,
+      node: first.node,
+      ci: first.ci,
+      build: ciBuild(first, shared),
+      envs: envs.map((u) => ({ env: u.env, ...(u.branch ? { branch: u.branch } : {}), deploy: u.deploy, protected: u.protected })),
       yaml: await workflowYaml(sys, { prefix, app: app.name, unit: first, ref, branches: branches.length > 0 ? branches : ['main'], shared, name }),
     });
   }

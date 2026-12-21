@@ -9,6 +9,7 @@ import {
   type ApiMount,
   type NginxSettings,
   type RawApp,
+  type RawCi,
   type RawEnvSettings,
   type RawProject,
   type RawRegistry,
@@ -224,7 +225,7 @@ export function resolveRegistry(input: RegistryInput, server?: ServerConfig): { 
   return { ...(app ? { app } : {}), issues: ctx.issues };
 }
 
-const UNIT_FIELDS = ['type', 'repo', 'node', 'healthcheck', 'spa', 'public_config_path', 'migrations', 'data'] as const;
+const UNIT_FIELDS = ['type', 'repo', 'node', 'ci', 'healthcheck', 'spa', 'public_config_path', 'migrations', 'data'] as const;
 
 function resolveSingleApp(raw: RawApp, input: RegistryInput, server: ServerConfig | undefined, ctx: Ctx): ResolvedApp {
   const units: ResolvedEnv[] = [];
@@ -459,6 +460,7 @@ function finishUnit(
     type,
     ...(u.repo ? { repo: String(u.repo) } : {}),
     node: String(u.node ?? DEFAULTS.node),
+    ci: { ...((u.ci as RawCi | undefined) ?? {}) },
     healthcheck: String(u.healthcheck ?? DEFAULTS.healthcheck),
     spa: u.spa !== false,
     public_config_path: String(u.public_config_path ?? DEFAULTS.public_config_path),

@@ -42,6 +42,32 @@ export interface SystemInfo {
 }
 
 /** Lo que hay que crear en GitHub para conectar el repo de una app (hangar ci setup, D-110). */
+/** Sección ci: del registro (D-116). */
+export interface CiValues {
+  build?: boolean;
+  build_command?: string;
+  output?: string;
+  working_directory?: string;
+  test_command?: string;
+}
+
+export interface CiUnit {
+  ref: string;
+  component?: string;
+  file: string;
+  branches: string[];
+  manualEnvs: string[];
+  protectedEnvs: string[];
+  type: 'api' | 'static';
+  node: string;
+  /** Lo que dice el registro (vacío: nunca se respondió el asistente). */
+  ci: CiValues;
+  /** Lo que usa el workflow. */
+  build: Required<CiValues>;
+  envs: { env: string; branch?: string; deploy: 'auto' | 'manual'; protected: boolean }[];
+  yaml: string;
+}
+
 export interface CiSetup {
   app: string;
   repo?: string;
@@ -49,7 +75,7 @@ export interface CiSetup {
   prefix: string;
   secrets: { name: string; scope: 'repo' | 'production'; value?: string; note: string }[];
   environments: { name: string; note: string }[];
-  units: { ref: string; component?: string; file: string; branches: string[]; manualEnvs: string[]; protectedEnvs: string[]; yaml: string }[];
+  units: CiUnit[];
   warnings: string[];
   keys: { app: string[]; server: string[] };
   last_deploy?: { ref: string; revision: number; repo: string; at: string };

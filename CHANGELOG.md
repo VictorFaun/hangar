@@ -5,6 +5,11 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- El workflow de Conectar repo se arma con un asistente: pregunta la rama de cada entorno y cómo
+  se compila la app (Vite, Angular, Ionic, Create React App u otro; carpeta resultante, comando de
+  build, carpeta del package.json y versión de Node; en APIs, el comando de pruebas). Las respuestas
+  quedan en la sección `ci:` del registro, así que regenerar el archivo no las pierde. Por comando:
+  `hangar ci config` (D-116).
 - Corrige el error "uv_interface_addresses returned Unknown system error 97" al crear una app o
   conectar un repo desde el panel, cuando `server.public_ip` no está en `server.yml` (D-115).
 - Página **Usuarios** en el panel (admin): la lista de usuarios y agregar, cambiar el rol, dar una

@@ -2,11 +2,12 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { RouterLink } from '@angular/router';
 import { Api, errorText } from '../api';
 import { ago, when } from '../format';
-import type { AppKeys, CiSetup } from '../types';
+import type { AppKeys, CiSetup, CiUnit } from '../types';
 import { copyText, downloadText } from '../ui/clipboard';
 import { Dialogs } from '../ui/dialogs';
 import { Icon } from '../ui/icon';
 import { Toasts } from '../ui/toasts';
+import { WorkflowWizard } from './workflow-wizard';
 
 /** Revisión de los workflows que genera esta versión de hangar (WORKFLOW_REVISION en core). */
 const WORKFLOW_REVISION = 2;
@@ -17,7 +18,7 @@ const WORKFLOW_REVISION = 2;
  */
 @Component({
   selector: 'hangar-connect',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, WorkflowWizard],
   template: `
     <header class="topbar">
       <div class="titles">
@@ -26,7 +27,7 @@ const WORKFLOW_REVISION = 2;
         </div>
         <h1>Conectar el repo de {{ app() }}</h1>
         <div class="sub">
-          Con esto, cada push a GitHub compila la app y la despliega aquí. Son cuatro pasos: las llaves salen de aquí y lo demás se pega en GitHub.
+          Con esto, cada push a GitHub compila la app y la despliega aquí. Son cuatro pasos: las llaves salen de aquí, lo demás se pega en GitHub y el workflow se arma con tus respuestas.
         </div>
       </div>
     </header>
@@ -181,36 +182,59 @@ const WORKFLOW_REVISION = 2;
           </table>
         </section>
 
-        <!-- 4. Workflow -->
+        <!-- 4. Workflow: primero el asistente (D-116), después el archivo armado con sus respuestas. -->
         @for (u of c.units; track u.ref; let i = $index) {
           <section class="card step">
             <div class="card-head">
               <div class="step-title"><span class="num">4</span><h2>Workflow{{ c.units.length > 1 ? ' de ' + u.component : '' }}</h2></div>
-              <div class="head-actions">
-                <button class="sm ghost" (click)="download(u.file, u.yaml)"><hangar-icon name="save" [size]="14" />Descargar</button>
-                <button class="sm" (click)="copy('y-' + i, u.yaml)"><hangar-icon [name]="copied() === 'y-' + i ? 'check' : 'copy'" [size]="14" />{{ copied() === 'y-' + i ? 'Copiado' : 'Copiar archivo' }}</button>
+              @if (!wizardOpen(u)) {
+                <div class="head-actions">
+                  <button class="sm ghost" (click)="editing.set(u.ref)"><hangar-icon name="edit" [size]="14" />Cambiar respuestas</button>
+                  <button class="sm ghost" (click)="download(u.file, u.yaml)"><hangar-icon name="save" [size]="14" />Descargar</button>
+                  <button class="sm" (click)="copy('y-' + i, u.yaml)"><hangar-icon [name]="copied() === 'y-' + i ? 'check' : 'copy'" [size]="14" />{{ copied() === 'y-' + i ? 'Copiado' : 'Copiar archivo' }}</button>
+                </div>
+              }
+            </div>
+            @if (wizardOpen(u)) {
+              <div class="pad tight">
+                <p class="lead">Responde unas preguntas sobre el repo y hangar arma el archivo <span class="mono strong">{{ u.file }}</span> con ellas. Las respuestas quedan en el registro de {{ app() }}.</p>
               </div>
-            </div>
-            <div class="pad tight">
-              <p class="lead">
-                Guárdalo en el repo como
-                <span class="mono strong">{{ u.file }}</span>
-                <button class="ghost icon-btn" (click)="copy('f-' + i, u.file)" aria-label="Copiar la ruta" title="Copiar la ruta"><hangar-icon [name]="copied() === 'f-' + i ? 'check' : 'copy'" [size]="13" /></button>
-                y súbelo. Es el archivo completo: no depende del repo de hangar.
-              </p>
-            </div>
-            <pre class="code yaml">{{ u.yaml }}</pre>
-            <div class="foot">
-              @if (u.branches.length) {
-                <span>Despliega con push a <span class="mono">{{ u.branches.join(', ') }}</span>.</span>
-              }
-              @if (u.manualEnvs.length) {
-                <span>Manuales (Actions → Run workflow): <span class="mono">{{ u.manualEnvs.join(', ') }}</span>.</span>
-              }
-              @if (u.protectedEnvs.length) {
-                <span>Piden tu aprobación en GitHub: <span class="mono">{{ u.protectedEnvs.join(', ') }}</span>.</span>
-              }
-            </div>
+              <hangar-workflow-wizard [app]="app()" [unit]="u" [cancellable]="configured(u)" (saved)="wizardDone()" (closed)="editing.set('')" />
+            } @else {
+              <div class="pad tight">
+                <div class="answers">
+                  @if (u.type === 'api') {
+                    <span>Pruebas: <span class="mono">{{ u.build.test_command }}</span></span>
+                  } @else if (u.build.build) {
+                    <span>Compila en GitHub con <span class="mono">{{ u.build.build_command }}</span> (Node {{ u.node }})</span>
+                    <span>Carpeta: <span class="mono">{{ u.build.output }}</span></span>
+                  } @else {
+                    <span>Sin compilar: despliega <span class="mono">{{ u.build.output }}</span> tal como está en el repo</span>
+                  }
+                  @if (u.build.working_directory !== '.') {
+                    <span>package.json en <span class="mono">{{ u.build.working_directory }}</span></span>
+                  }
+                </div>
+                <p class="lead">
+                  Guárdalo en el repo como
+                  <span class="mono strong">{{ u.file }}</span>
+                  <button class="ghost icon-btn" (click)="copy('f-' + i, u.file)" aria-label="Copiar la ruta" title="Copiar la ruta"><hangar-icon [name]="copied() === 'f-' + i ? 'check' : 'copy'" [size]="13" /></button>
+                  y súbelo. Es el archivo completo: no depende del repo de hangar.
+                </p>
+              </div>
+              <pre class="code yaml">{{ u.yaml }}</pre>
+              <div class="foot">
+                @if (u.branches.length) {
+                  <span>Despliega con push a <span class="mono">{{ u.branches.join(', ') }}</span>.</span>
+                }
+                @if (u.manualEnvs.length) {
+                  <span>Manuales (Actions → Run workflow): <span class="mono">{{ u.manualEnvs.join(', ') }}</span>.</span>
+                }
+                @if (u.protectedEnvs.length) {
+                  <span>Piden tu aprobación en GitHub: <span class="mono">{{ u.protectedEnvs.join(', ') }}</span>.</span>
+                }
+              </div>
+            }
           </section>
         }
 
@@ -263,6 +287,7 @@ const WORKFLOW_REVISION = 2;
     .foot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
     .end { margin: 0 2px; color: var(--muted); font-size: 13px; }
     .icon-btn { padding: 4px; height: auto; }
+    .answers { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--text-2); }
     @media (max-width: 720px) {
       /* En el celular cada secret es un bloque: nombre y botón arriba, valor abajo. */
       .grid thead { display: none; }
@@ -296,6 +321,23 @@ export class ConnectPage {
     if (!d) return 'waiting';
     return d.revision < WORKFLOW_REVISION ? 'old' : 'ok';
   });
+  /** Unidad con el asistente abierto a pedido ("Cambiar respuestas"). */
+  protected readonly editing = signal('');
+
+  /** El asistente ya se respondió para esta unidad (hay sección ci: en el registro). */
+  protected configured(u: CiUnit): boolean {
+    return Object.keys(u.ci ?? {}).length > 0;
+  }
+
+  protected wizardOpen(u: CiUnit): boolean {
+    return this.editing() === u.ref || !this.configured(u);
+  }
+
+  protected async wizardDone(): Promise<void> {
+    this.editing.set('');
+    await this.load();
+  }
+
   protected readonly protectedEnvs = computed(() => (this.info()?.units ?? []).flatMap((u) => u.protectedEnvs));
 
   constructor() {

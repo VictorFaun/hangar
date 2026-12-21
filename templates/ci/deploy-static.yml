@@ -1,8 +1,9 @@
 # Generado por hangar <%= it.version %> con `hangar ci setup <%= it.ref %>` (workflow revisión <%= it.revision %>).
 # Compila en GitHub y envía el paquete al servidor <%= it.server %> por SSH, a ci-gate.
 # No usa nada del repo de hangar: todo lo que corre está en este archivo.
-# Puedes ajustar los valores de env:. Si hangar avisa que este workflow es antiguo, vuelve a
-# correr `hangar ci setup <%= it.ref %>` en el servidor y reemplaza este archivo.
+# Los valores de env: salen de la sección ci: del registro: cámbialos con `hangar ci config <%= it.ref %>`
+# o en el panel (Conectar repo) para que no se pierdan. Si hangar avisa que este workflow es antiguo,
+# vuelve a correr `hangar ci setup <%= it.ref %>` en el servidor y reemplaza este archivo.
 name: <%= it.name %>
 
 on:
@@ -21,11 +22,11 @@ permissions:
 
 env:
   HANGAR_WORKFLOW: "<%= it.revision %>"
-  HANGAR_WORKING_DIRECTORY: "<%= it.workingDirectory %>"
+  HANGAR_WORKING_DIRECTORY: <%= it.workingDirectory %>
   HANGAR_NODE: "<%= it.node %>"
-  HANGAR_BUILD: "true"                  # "false" si el repo trae la carpeta ya compilada
-  HANGAR_BUILD_COMMAND: npm run build
-  HANGAR_OUTPUT: www                    # Angular moderno: dist/<proyecto>/browser
+  HANGAR_BUILD: <%= it.build %>    # "false": el repo trae la carpeta ya compilada
+  HANGAR_BUILD_COMMAND: <%= it.buildCommand %>
+  HANGAR_OUTPUT: <%= it.output %>    # carpeta compilada (Vite: dist; Angular moderno: dist/<proyecto>/browser)
 
 jobs:
   build:

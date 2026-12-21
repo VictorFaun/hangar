@@ -13,6 +13,7 @@ import type { ReleaseRow } from '../deploy/release';
 import { assertServerSecret, cleanSecretValue, type SecretInfo } from '../secrets';
 import { assertMeasure, assertValue, type SecurityChange, type SecurityStatus } from '../security';
 import type { AppKeys, CiSetup } from '../ci';
+import type { CiConfigInput, CiConfigResult } from '../ciconfig';
 import type { ServerReport } from '../report';
 
 /** Quién hace la petición, para la auditoría de hangar. */
@@ -385,6 +386,13 @@ export class PanelHangar {
   /** Lo que hay que crear en GitHub para conectar el repo de una app (D-110). */
   ciSetup(a: PanelActor, app: string): Promise<CiSetup> {
     return this.runner.json(['ci', 'setup', name(app, 'app')], a);
+  }
+
+  /** Cómo compila GitHub la unidad y la rama de cada entorno (D-116): va en JSON por la entrada estándar; hangar lo valida. */
+  ciConfig(a: PanelActor, app: string, component: string | undefined, input: CiConfigInput): Promise<CiConfigResult> {
+    if (component !== undefined && !RE.component.test(component)) throw new InvalidInputError(`componente inválido: "${component}"`);
+    const unit = component ? `${name(app, 'app')}/${component}` : name(app, 'app');
+    return this.runner.json(['ci', 'config', unit, '--stdin'], a, JSON.stringify(input));
   }
 
   /** Llaves de deploy propias de la app: las privadas vuelven una sola vez (D-110). */

@@ -49,8 +49,12 @@ export const SAMPLE = {
   component: '',
   branches: ['"main"', '"qa"'],
   paths: '',
-  workingDirectory: '.',
+  workingDirectory: '"."',
   node: '24',
+  build: '"true"',
+  buildCommand: '"npm run build"',
+  output: '"www"',
+  testCommand: '"npm test --if-present"',
 };
 
 /** Texto del workflow armado desde templates/ci (deploy-api.yml, deploy-static.yml) o uno de .github/workflows. */

@@ -19,6 +19,7 @@ import {
   setPanelUserRole,
   type NewTotp,
   assertBackupName,
+  type CiConfigInput,
   assertEnvKey,
   assertServerSecret,
   LOOPBACK_NETWORKS,
@@ -603,6 +604,35 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
     if (setup.keys.app.length > 0 && req.body?.confirm !== a) return reply.code(400).send({ error: `${a} ya tiene llaves: escribe el nombre de la app (${a}) para reemplazarlas` });
     if (needsReauth(req, reply)) return reply;
     return { ok: true, result: await opts.hangar.ciKeys(actor(req), a) };
+  });
+
+  // Asistente del workflow (D-116): cómo compila GitHub y la rama de cada entorno. hangar valida cada valor.
+  const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
+  const ciBody = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      component: str(16),
+      node: str(12),
+      ci: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          build: nullable({ type: 'boolean' }),
+          build_command: nullable(str(500)),
+          output: nullable(str(200)),
+          working_directory: nullable(str(200)),
+          test_command: nullable(str(500)),
+        },
+      },
+      branches: { type: 'object', maxProperties: 30, additionalProperties: str(100) },
+    },
+  } as const;
+  app.put<{ Params: { app: string }; Body: CiConfigInput & { component?: string } }>('/api/apps/:app/ci', { ...admin, schema: { body: ciBody } }, async (req, reply) => {
+    const { component, ...input } = req.body;
+    // Cambiar la rama de un entorno cambia qué código llega a él: pide el código TOTP.
+    if (Object.keys(input.branches ?? {}).length > 0 && needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.ciConfig(actor(req), req.params.app, component || undefined, input) };
   });
 
   app.get<{ Params: { app: string } }>('/api/registry/:app', admin, async (req) => opts.hangar.registryText(actor(req), req.params.app));

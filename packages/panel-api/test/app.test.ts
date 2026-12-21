@@ -315,6 +315,32 @@ describe('panel-api', () => {
       expect((await get(app, ana, '/api/apps/Mala/connect')).statusCode).toBe(400);
     });
 
+    it('asistente del workflow: solo admin, JSON por stdin; cambiar ramas pide TOTP (D-116)', async () => {
+      const { app, runner } = await setup();
+      const op = await login(app, 'pedro');
+      expect((await send(app, op, 'PUT', '/api/apps/landing/ci', { ci: { output: 'dist' } })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const r = await send(app, ana, 'PUT', '/api/apps/landing/ci', { ci: { build: true, build_command: 'npm run build', output: 'dist', working_directory: '.' }, node: '22' });
+      expect(r.statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['ci', 'config', 'landing', '--stdin']);
+      expect(JSON.parse(runner.calls.at(-1)!.input!)).toEqual({ ci: { build: true, build_command: 'npm run build', output: 'dist', working_directory: '.' }, node: '22' });
+      const info = (await get(app, ana, '/api/apps/landing/connect')).json() as { units: { yaml: string; ci: { output?: string }; node: string }[] };
+      expect(info.units[0]!.ci.output).toBe('dist');
+      expect(info.units[0]!.yaml).toContain('HANGAR_OUTPUT: "dist"');
+      expect(info.units[0]!.yaml).toContain('HANGAR_NODE: "22"');
+      // Volver al valor por defecto con null; campos desconocidos y valores raros no pasan.
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { ci: { output: null } })).statusCode).toBe(200);
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { ci: { output: '../x' } })).statusCode).toBe(400);
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { ci: { otra: 'x' } })).statusCode).toBe(400);
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { repo: 'x/y' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { component: 'Web!', ci: {} })).statusCode).toBe(400);
+      expect((await send(app, ana, 'PUT', '/api/apps/landing/ci', { branches: { prod: 'release' } })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      const b = await send(app, ana, 'PUT', '/api/apps/landing/ci', { branches: { prod: 'release' } });
+      expect(b.statusCode).toBe(200);
+      expect((b.json() as { result: { envs: { env: string; branch?: string }[] } }).result.envs.find((e) => e.env === 'prod')!.branch).toBe('release');
+    });
+
     it('informe del servidor: lo ve cualquier rol y trae el texto para copiar (D-111)', async () => {
       const { app, runner } = await setup();
       const luis = await login(app, 'luis');

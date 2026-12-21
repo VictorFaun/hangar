@@ -237,13 +237,22 @@ Para convertir apps que ya existen en un proyecto, sin perder releases ni datos:
 
 ## Conectar el repo de GitHub
 
-Lo más simple es el panel: en la app, **Conectar repo**. Muestra los cuatro pasos con todo listo para copiar: genera las llaves de la app, dice qué environments y secrets crear en GitHub, entrega el workflow y, después del primer push, confirma que llegó el deploy. Al crear una app desde el panel, termina en esa página.
+Lo más simple es el panel: en la app, **Conectar repo**. Muestra los cuatro pasos con todo listo para copiar: genera las llaves de la app, dice qué environments y secrets crear en GitHub, arma el workflow con tus respuestas y, después del primer push, confirma que llegó el deploy. El paso del workflow pregunta primero la rama de cada entorno y cómo se compila (Vite, Angular, Ionic, Create React App u otro; la carpeta resultante, el comando de build, la carpeta del package.json y la versión de Node; en una API, el comando de pruebas) y guarda las respuestas en el registro de la app. Al crear una app desde el panel, termina en esa página.
 
 Desde la terminal es lo mismo en dos comandos:
 
 ```bash
 sudo hangar ci keys api-tienda     # llaves de deploy propias de la app (se muestran una sola vez)
 sudo hangar ci setup api-tienda    # qué crear en GitHub y el workflow
+```
+
+Las respuestas del asistente se dan también por comando, antes de `ci setup`:
+
+```bash
+sudo hangar ci config web-tienda                                   # muestra los valores y la rama de cada entorno
+sudo hangar ci config web-tienda --output dist --branch qa=develop # web con Vite; qa despliega desde develop
+sudo hangar ci config api-tienda --test-command "npm run test:ci"
+sudo hangar ci config web-tienda --reset output                    # vuelve al valor por defecto (www)
 ```
 
 Cada app tiene su propio par de llaves (`standard` y `protected`). Solo sirven para desplegar esa app: si una se filtra, no da acceso a las demás, y cambiarla (`hangar ci keys api-tienda --yes`) no toca los otros repos. Las llaves del servidor que mostró el instalador siguen funcionando para cualquier app; `hangar ci rotate-keys` las cambia.
@@ -256,7 +265,7 @@ Lo que va en GitHub:
 
 `scripts/setup-github-repo.sh mi-org/api-tienda hostinger1` crea los environments con la CLI `gh`.
 
-El workflow es un archivo completo: cópialo tal cual en `.github/workflows/deploy.yml` del repo de la app. No depende del repo de hangar, así que funciona aunque tu app esté en otra cuenta u organización. Lo que se suele ajustar está al principio, en el bloque `env:`:
+El workflow es un archivo completo: cópialo tal cual en `.github/workflows/deploy.yml` del repo de la app. No depende del repo de hangar, así que funciona aunque tu app esté en otra cuenta u organización. Lo que se ajusta está al principio, en el bloque `env:`, y sale de las respuestas guardadas con `hangar ci config` (si lo cambias a mano en el repo, se pierde al regenerar el archivo):
 
 ```yaml
 env:

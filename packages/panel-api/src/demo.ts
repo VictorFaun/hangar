@@ -3,9 +3,9 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { defaultApiDomain, defaultDatabase, formatDoctor, formatReport, MEASURE_TEXT, MEASURES, parseRef, renderNewApp, SERVER_SECRETS, WORKFLOW_REVISION } from '@hangar/core';
+import { CI_COMMAND_RE, CI_DEFAULTS, CI_PATH_RE, defaultApiDomain, defaultDatabase, formatDoctor, formatReport, MEASURE_TEXT, MEASURES, parseRef, renderNewApp, SERVER_SECRETS, WORKFLOW_REVISION } from '@hangar/core';
 import type { MeasureId, MeasureSetting, SecurityChange, SecurityStatus } from '@hangar/core';
-import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo, type AppKeys, type CiSetup, type CheckResult, type ServerReport } from '@hangar/core';
+import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo, type AppKeys, type CiSetup, type CiConfigInput, type CiConfigResult, type RawCi, type CheckResult, type ServerReport } from '@hangar/core';
 
 const DAY = 86_400_000;
 const DEMO_LATEST = '1.1.0';
@@ -215,6 +215,58 @@ export class DemoHangarRunner implements HangarRunner {
     return [...new Set(this.units.map((u) => u.ref.split(/[@/]/)[0]!))].sort();
   }
 
+  /** Sección ci: y Node de cada unidad de la demo (D-116), por `<app>[/<componente>]`. */
+  private ciCfg = new Map<string, { ci: RawCi; node?: string }>();
+
+  private ciUnit(app: string, comp: string) {
+    const ref = comp ? `${app}/${comp}` : app;
+    const mine = this.appUnits(app).filter((u) => (comp ? u.ref.startsWith(`${ref}@`) : true));
+    const cfg = this.ciCfg.get(ref) ?? { ci: {} };
+    const c = cfg.ci;
+    const build = {
+      build: c.build ?? CI_DEFAULTS.build,
+      build_command: c.build_command ?? CI_DEFAULTS.build_command,
+      output: c.output ?? CI_DEFAULTS.output,
+      working_directory: c.working_directory ?? (comp || '.'),
+      test_command: c.test_command ?? CI_DEFAULTS.test_command,
+    };
+    const envs = mine.map((u) => ({ env: u.ref.split('@')[1]!, ...(u.branch ? { branch: u.branch } : {}), deploy: u.branch ? ('auto' as const) : ('manual' as const), protected: u.ref.endsWith('@prod') }));
+    return { ref, mine, type: mine[0]!.type, node: cfg.node ?? '24', ci: { ...c }, build, envs };
+  }
+
+  /** ci config simulado: valida como el real y guarda en memoria. */
+  private ciConfig(refText: string, input: CiConfigInput, actor: PanelActor): CiConfigResult {
+    const [app, comp = ''] = refText.split('/') as [string, string?];
+    if (this.appUnits(app).length === 0) throw new HangarCallError(`no existe "${app}"`, 3);
+    const before = this.ciUnit(app, comp);
+    const allowed = before.type === 'api' ? ['working_directory', 'test_command'] : ['build', 'build_command', 'output', 'working_directory'];
+    const ci: RawCi = { ...before.ci };
+    for (const [k, v] of Object.entries(input.ci ?? {})) {
+      if (!allowed.includes(k)) throw new HangarCallError(`ci.${k} no aplica a ${before.type === 'api' ? 'una API' : 'una web'}`, 2);
+      if (v === null || v === '') {
+        delete ci[k as keyof RawCi];
+        continue;
+      }
+      if (k === 'build' ? typeof v !== 'boolean' : k === 'output' || k === 'working_directory' ? !CI_PATH_RE.test(String(v)) : !CI_COMMAND_RE.test(String(v))) {
+        throw new HangarCallError(`ci.${k} inválido`, 2);
+      }
+      (ci as Record<string, unknown>)[k] = v;
+    }
+    const node = input.node === undefined ? this.ciCfg.get(before.ref)?.node : input.node || undefined;
+    if (node !== undefined && !/^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$/.test(node)) throw new HangarCallError(`versión de Node inválida: "${node}"`, 2);
+    for (const [env, branch] of Object.entries(input.branches ?? {})) {
+      const u = before.mine.find((x) => x.ref.endsWith(`@${env}`));
+      if (!u) throw new HangarCallError(`${before.ref} no tiene el entorno "${env}"`, 2);
+      if (branch && !/^(?!-)[A-Za-z0-9._/-]{1,100}$/.test(branch)) throw new HangarCallError(`rama inválida para ${env}: "${branch}"`, 2);
+      if (branch) u.branch = branch;
+      else delete u.branch;
+    }
+    this.ciCfg.set(before.ref, { ci, ...(node ? { node } : {}) });
+    this.record(actor, 'ci config', { ref: before.ref, ci: Object.keys(input.ci ?? {}), branches: input.branches ?? {} });
+    const after = this.ciUnit(app, comp);
+    return { ref: after.ref, type: after.type, ci: after.ci, effective: after.build, defaults: CI_DEFAULTS, node: after.node, envs: after.envs, changed: true };
+  }
+
   /** ci setup simulado: el mismo formato que el real, con un workflow abreviado. */
   private ciSetup(app: string): CiSetup {
     const units = this.appUnits(app);
@@ -222,7 +274,7 @@ export class DemoHangarRunner implements HangarRunner {
     const comps = [...new Set(units.map((u) => (u.ref.includes('/') ? u.ref.split('/')[1]!.split('@')[0]! : '')))];
     const repo = `mi-org/${app}`;
     const done = units.filter((u) => !u.fresh).sort((a, b) => a.ago - b.ago)[0];
-    const yaml = (comp: string, api: boolean, branches: string[]) =>
+    const yaml = (comp: string, api: boolean, branches: string[], u: ReturnType<DemoHangarRunner['ciUnit']>) =>
       [
         `# Generado por hangar ${this.hangarVersion} (workflow ${WORKFLOW_REVISION}) para ${comp ? `${app}/${comp}` : app}.`,
         '# Copia el archivo completo: no depende del repo de hangar.',
@@ -236,9 +288,11 @@ export class DemoHangarRunner implements HangarRunner {
         '      environment: { description: "Entorno (vacío: el de la rama)", required: false }',
         'env:',
         `  HANGAR_WORKFLOW: "${WORKFLOW_REVISION}"`,
-        `  HANGAR_WORKING_DIRECTORY: ${comp || '.'}`,
-        '  HANGAR_NODE: "24"',
-        ...(api ? ['  HANGAR_TEST_COMMAND: npm test --if-present'] : ['  HANGAR_BUILD: "true"', '  HANGAR_BUILD_COMMAND: npm run build', '  HANGAR_OUTPUT: dist']),
+        `  HANGAR_WORKING_DIRECTORY: ${JSON.stringify(u.build.working_directory)}`,
+        `  HANGAR_NODE: "${u.node}"`,
+        ...(api
+          ? [`  HANGAR_TEST_COMMAND: ${JSON.stringify(u.build.test_command)}`]
+          : [`  HANGAR_BUILD: "${u.build.build}"`, `  HANGAR_BUILD_COMMAND: ${JSON.stringify(u.build.build_command)}`, `  HANGAR_OUTPUT: ${JSON.stringify(u.build.output)}`]),
         'jobs:',
         '  resolve:',
         '    runs-on: ubuntu-latest',
@@ -267,7 +321,8 @@ export class DemoHangarRunner implements HangarRunner {
       ],
       command: `scripts/setup-github-repo.sh ${repo} hostinger1`,
       units: comps.map((comp) => {
-        const mine = units.filter((u) => (comp ? u.ref.startsWith(`${app}/${comp}@`) : true));
+        const cu = this.ciUnit(app, comp);
+        const mine = cu.mine;
         const branches = [...new Set(mine.flatMap((u) => (u.branch ? [u.branch] : [])))];
         const api = mine[0]!.type === 'api';
         return {
@@ -278,7 +333,12 @@ export class DemoHangarRunner implements HangarRunner {
           branches,
           manualEnvs: mine.filter((u) => !u.branch).map((u) => u.ref.split('@')[1]!),
           protectedEnvs: mine.filter((u) => u.ref.endsWith('@prod')).map(() => 'prod'),
-          yaml: yaml(comp, api, branches.length > 0 ? branches : ['main']),
+          type: cu.type,
+          node: cu.node,
+          ci: cu.ci,
+          build: cu.build,
+          envs: cu.envs,
+          yaml: yaml(comp, api, branches.length > 0 ? branches : ['main'], cu),
         };
       }),
       warnings: [],
@@ -756,6 +816,7 @@ export class DemoHangarRunner implements HangarRunner {
       case 'self-update':
         return this.update(args, actor);
       case 'ci':
+        if (a1 === 'config') return this.ciConfig(a2!, JSON.parse(input ?? '{}') as CiConfigInput, actor);
         return a1 === 'setup' ? this.ciSetup(a2!) : this.ciKeys(a2!, actor);
       case 'secret': {
         if (a1 === 'list') return Object.entries(SERVER_SECRETS).map(([name, note]) => ({ name, set: this.secretsSet.has(name), note }));

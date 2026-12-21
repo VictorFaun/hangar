@@ -66,10 +66,20 @@ export interface RawEnvSettings {
   migrations?: RawMigrations;
 }
 
+/** Cómo compila GitHub Actions la unidad (D-116). Lo usa `hangar ci setup` al generar el workflow. */
+export interface RawCi {
+  build?: boolean;
+  build_command?: string;
+  output?: string;
+  working_directory?: string;
+  test_command?: string;
+}
+
 export interface RawUnitFields {
   type?: UnitType;
   repo?: string;
   node?: string | number;
+  ci?: RawCi;
   healthcheck?: string;
   spa?: boolean;
   public_config_path?: string;
@@ -212,6 +222,8 @@ export interface ResolvedEnv {
   type: UnitType;
   repo?: string;
   node: string;
+  /** Sección ci: del registro (D-116); vacía si no se configuró. */
+  ci: RawCi;
   healthcheck: string;
   spa: boolean;
   public_config_path: string;
