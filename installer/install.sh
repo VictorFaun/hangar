@@ -251,6 +251,28 @@ ensure_security() {
   if grep -q 'Seguridad: actualizada' <<<"$out"; then mark_changed; fi
 }
 
+# Al actualizar, el panel (si está activo) se renueva con la versión nueva: regla de sudoers con los
+# comandos nuevos, servicio y reinicio de panel-api, que si no seguiría con el código anterior (D-122).
+# Las apps no se tocan. Si falla, la actualización sigue: queda el aviso para correrlo a mano.
+refresh_panel() {
+  [[ $MODE == upgrade && -f /etc/systemd/system/hangar-panel.service ]] || return 0
+  step "Panel"
+  if [[ $ACTIVATE != 1 ]]; then
+    log "--no-activate: al activar la versión, corre sudo hangar module enable panel"
+    return 0
+  fi
+  if [[ $DRY_RUN == 1 ]]; then
+    log "[dry-run] renovaría la regla de sudoers y el servicio del panel (hangar module enable panel)"
+    return 0
+  fi
+  if /usr/local/bin/hangar module enable panel >/dev/null; then
+    log "regla de sudoers y servicio renovados; panel-api reiniciado"
+    mark_changed
+  else
+    warn "no se pudo renovar el panel: corre sudo hangar module enable panel"
+  fi
+}
+
 final_doctor() {
   [[ $DRY_RUN == 1 ]] && return 0
   [[ $ACTIVATE == 1 ]] || return 0
@@ -289,6 +311,7 @@ main() {
   if [[ $MODE != upgrade ]]; then
     ensure_security
   fi
+  refresh_panel
   commit_etc "hangar: $([[ $MODE == upgrade ]] && printf actualización || printf instalación) $VERSION"
 
   if [[ $DRY_RUN == 1 ]]; then

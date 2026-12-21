@@ -23,7 +23,8 @@ Este documento fija los detalles exactos que el plan (`docs/plan.md`) describe a
 | `…/shared/.env.migrate` | hangar-apps, 600 | Credenciales del usuario de migraciones. Nunca se enlaza en la release |
 | `…/shared/ecosystem.config.cjs` | hangar-apps, 600 | Generado por hangar para PM2 (incluye variables) |
 | `…/shared/logs/` | hangar-apps | Logs de PM2 |
-| `/var/backups/hangar/<unidad>/<entorno>/` | root, 700 | `daily/`, `weekly/`, `snapshots/`, `env/` |
+| `…/shared/<carpeta>/` | hangar-apps, 750 | Carpetas de `shared_dirs` (archivos que sube la app). Cada release las enlaza en `<release>/<carpeta>` (D-117) |
+| `/var/backups/hangar/<unidad>/<entorno>/` | root, 700 | `daily/`, `weekly/`, `snapshots/`, `env/`. Con `shared_dirs`, `daily/` y `weekly/` guardan también `<fecha>.files.tar.gz` |
 | `/var/www/hangar/acme/` | root, 755 | Webroot de Certbot, común a todos los dominios |
 | `/var/www/hangar/maintenance.html` | root, 644 | Página que se muestra al pausar |
 | `/etc/nginx/sites-available/hangar-<vhost>.conf` | root | Vhost generado, enlazado en `sites-enabled` |
@@ -82,6 +83,14 @@ Los mapas (`vars`, `nginx`, `public_config`, `backups`) se fusionan clave por cl
 - `domains.<componente>` en el entorno reemplaza el valor generado.
 
 **`routing: same-domain`**: los componentes de tipo `api` no reciben dominio propio (salvo que se fije en `domains`). Se sirven bajo el dominio del componente `web` en la ruta `api_path` (por defecto `/api`). Si hay más de un componente `api`, cada uno necesita su propio `path` en su bloque de componente; si no, es un error de validación.
+
+**`api_paths`** (D-118), en un proyecto same-domain con una sola API: lista de rutas (`[/api/v1, /uploads, /socket.io]`) que van a la API **sin quitarles el prefijo**: la API recibe `/api/v1/x` tal cual. No se combina con `api_path` ni con `path` en la API. Cada ruta lleva `location = <ruta>` y `location ^~ <ruta>/`; las `nginx.locations` de la API son rutas del dominio y tienen que caer dentro de alguna de `api_paths`. `${api.url}` es `https://<dominio web>`.
+
+**`shared_dirs`** (D-117), solo en APIs (app o componente): carpetas relativas a la release que se conservan entre deploys (`[uploads, storage/private]`). Viven en `shared/<carpeta>`; `apply` las crea y cada release las enlaza antes de instalar dependencias y migrar. Si el paquete trae esa carpeta, se reemplaza por el enlace (con aviso si tenía archivos). No pueden ser `logs`, `node_modules`, `.env`, `.env.migrate` ni `.hangar-node`, ni una dentro de otra. Los backups diarios (si `backups.daily`) guardan un `tar.gz` con ellas. `db clone`, `env add --copy-data` y `db restore` no copian ni devuelven archivos, y lo avisan (`files_note` en `--json`).
+
+**`redirect_except`** (D-119), campo de entorno (en un proyecto, mapa por componente como `aliases`): rutas que los alias que redirigen siguen sirviendo igual que el dominio principal, para clientes que todavía usan el dominio viejo (una app móvil, un service worker). El server de los alias copia las locations del principal que corresponden a esas rutas (o la que las contiene) y redirige lo demás con 301. Sin alias que redirigen, avisa y no hace nada.
+
+**Valores por defecto de una web estática** (D-120): `Cache-Control: no-cache` en `/index.html`, el archivo de `public_config`, `/sw.js`, `/ngsw-worker.js`, `/ngsw.json` y `/manifest.webmanifest`; `.mjs` como `application/javascript` y `.webmanifest` como `application/manifest+json`; los archivos ocultos (`/.git`, `/.env`…) responden 404, salvo `/.well-known/`.
 
 **Referencias**, válidas solo dentro de `public_config` y `vars`:
 

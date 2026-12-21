@@ -49,6 +49,8 @@ export interface RawBackups {
 export interface RawEnvSettings {
   aliases?: string[];
   redirect_aliases?: boolean;
+  /** Rutas que los alias siguen sirviendo en vez de redirigir (D-119). */
+  redirect_except?: string[];
   branch?: string;
   deploy?: 'auto' | 'manual';
   protected?: boolean;
@@ -80,6 +82,8 @@ export interface RawUnitFields {
   repo?: string;
   node?: string | number;
   ci?: RawCi;
+  /** Carpetas de la API que se conservan entre releases (D-117), relativas a la release. */
+  shared_dirs?: string[];
   healthcheck?: string;
   spa?: boolean;
   public_config_path?: string;
@@ -116,6 +120,8 @@ export interface RawProject {
   base_domain?: string;
   routing?: 'subdomains' | 'same-domain';
   api_path?: string;
+  /** same-domain con una API (D-118): rutas que van a la API tal cual, sin quitarles el prefijo. */
+  api_paths?: string[];
   components: Record<string, RawComponent>;
   defaults?: RawEnvSettings;
   environments: Record<string, RawProjectEnv | null>;
@@ -224,6 +230,8 @@ export interface ResolvedEnv {
   node: string;
   /** Sección ci: del registro (D-116); vacía si no se configuró. */
   ci: RawCi;
+  /** Carpetas que se conservan entre releases (D-117): viven en shared/ y cada release las enlaza. */
+  shared_dirs: string[];
   healthcheck: string;
   spa: boolean;
   public_config_path: string;
@@ -232,6 +240,7 @@ export interface ResolvedEnv {
   domain?: string;
   aliases: string[];
   redirect_aliases: boolean;
+  redirect_except: string[];
   /** URL pública (https://dominio o https://web/ruta). */
   url?: string;
 
@@ -253,7 +262,7 @@ export interface ResolvedEnv {
   data: RawData;
 
   /** Si es una API montada bajo la web (same-domain): ruta y vhost de la web. */
-  mountedAt?: { path: string; webVhost: string; webComponent: string };
+  mountedAt?: { path: string; webVhost: string; webComponent: string; /** `api_paths` (D-118): rutas que van a la API sin quitarles el prefijo. */ keep?: string[] };
   /** Si es la web de un proyecto same-domain: APIs que sirve bajo sus rutas. */
   apiMounts: ApiMount[];
 }

@@ -600,7 +600,7 @@ export class DemoHangarRunner implements HangarRunner {
       branch: u.branch ?? null,
       deploy: u.branch ? 'auto' : 'manual',
       protected: ref.endsWith('@prod'),
-      ...(u.type === 'api' ? { node: 24, port: u.port, instances: ref.endsWith('@prod') ? 2 : 1, memory_limit: '300M', healthcheck: '/health', database: ref.replace(/[@/-]/g, '_') } : { spa: true }),
+      ...(u.type === 'api' ? { node: 24, port: u.port, instances: ref.endsWith('@prod') ? 2 : 1, memory_limit: '300M', healthcheck: '/health', database: ref.replace(/[@/-]/g, '_'), shared_dirs: ['uploads'] } : { spa: true }),
       nginx: { max_body_size: '20m', proxy_timeout: '60s', ...(ref.endsWith('@qa') ? { basic_auth: true } : {}) },
       keep_releases: 5,
     };

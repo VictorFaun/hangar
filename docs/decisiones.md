@@ -957,3 +957,45 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - en una API no se cambia Node desde el asistente: es también la versión con que corre en el servidor.
 - Alternativas descartadas: armar el YAML solo en el navegador (las respuestas se perderían y la terminal no tendría lo mismo); detectar el framework leyendo el repo (el servidor no tiene acceso al repo privado); una opción de sudoers por campo (más reglas con argumentos libres que una sola entrada con JSON validado por hangar).
 
+
+## D-117 – Carpetas que se conservan entre releases (`shared_dirs`)
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: el usuario migra una API (Mi Club) que guarda archivos subidos en `uploads/` y `private_uploads/` dentro de su carpeta. Cada deploy de hangar es una release nueva: esos archivos se perderían en el primer deploy.
+- Decisión: campo opcional `shared_dirs` (lista de rutas relativas) en APIs, en la app o en el componente, sin cambio de `schema_version` (campo opcional nuevo antes de la 1.0.0 final, como D-098). `apply` crea `shared/<carpeta>` (hangar-apps, 750); cada release enlaza `<release>/<carpeta>` → `../../shared/<carpeta>` (con más `../` si la ruta tiene subcarpetas) antes de `npm ci` y de las migraciones. Si el paquete trae la carpeta, se reemplaza por el enlace, con un aviso si tenía archivos. No se permiten los nombres que hangar ya maneja (`logs`, `node_modules`, `.env`, `.env.migrate`, `.hangar-node`) ni una carpeta dentro de otra. El backup diario guarda `daily/<fecha>.files.tar.gz` (y `weekly/` los domingos), con la misma retención que el dump; la copia externa ya sube `daily/`. `db clone`, `env add --copy-data` y `db restore` no copian ni devuelven archivos y lo avisan (`files_note`).
+- Alternativas descartadas: en webs (se sirven tal como vienen en cada release); copiar los archivos al clonar datos (pueden ser datos personales y pesar mucho); un respaldo cifrado aparte (el dump de la base tampoco va cifrado en el servidor; el remoto ya es `crypt`).
+
+## D-118 – `api_paths`: rutas que van a la API sin quitarles el prefijo
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: con `routing: same-domain`, la API se monta en un prefijo que se le quita (`/api/x` → `/x`). Mi Club ya responde en `/api/v1`, `/uploads` y `/socket.io` con las rutas completas, y cambiar su código no es una opción.
+- Decisión: campo opcional de proyecto `api_paths` (lista), solo con una API y sin `api_path` ni `path` en la API. Cada ruta lleva `location = <ruta>` y `location ^~ <ruta>/` con `proxy_pass` sin barra final (la ruta llega tal cual); `/uploads-viejo` no cae en `/uploads`. Las `nginx.locations` de la API pasan a ser rutas del dominio y tienen que caer dentro de alguna de `api_paths` (si no, error). `${api.url}` es la raíz del dominio de la web. Una API pausada responde 503 en esas rutas.
+- Alternativas descartadas: una opción `strip_prefix: false` con un solo prefijo (no cubre tres rutas sueltas); varias APIs con `api_paths` (habría que decir qué ruta va a cuál; para eso está `path`).
+
+## D-119 – `redirect_except`: rutas que el dominio viejo sigue sirviendo
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: Mi Club cambia de dominio y el viejo queda como alias que redirige. La app instalada como PWA y los clientes de Socket.IO no siguen bien un 301 (un POST se convierte en GET, el service worker queda atado al dominio viejo).
+- Decisión: campo de entorno `redirect_except` (en proyectos, mapa por componente como `aliases`). Con alias que redirigen, el server de los alias deja de ser un `return 301` y lleva las locations del dominio principal que corresponden a cada ruta (las exactas, las de la misma ruta y las que están dentro), o la que la contiene, y termina en `location / { return 301 … }`. No copia locations con expresiones regulares, para que ninguna le gane a la redirección. Sin alias que redirigen, avisa y no hace nada.
+- Alternativas descartadas: `redirect_aliases: false` (sirve todo el sitio dos veces y los buscadores ven contenido duplicado); un snippet `nginx.extra` (no llega al server de los alias y obliga a repetir lo que hangar ya arma).
+
+## D-120 – Valores por defecto de una web: PWA y archivos ocultos
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: la propuesta de Mi Club pedía cabeceras para su PWA y bloquear archivos ocultos. Son cosas que cualquier web estática necesita.
+- Decisión: para todas las webs estáticas, `no-cache` en `/sw.js`, `/ngsw-worker.js`, `/ngsw.json` y `/manifest.webmanifest` (como ya pasaba con `index.html` y el `config.json`); `.mjs` como `application/javascript` y `.webmanifest` como `application/manifest+json`, con `types {}` en su location (algunas versiones del `mime.types` de Nginx no los traen, y un `types` global repetiría extensiones); y `location ~ /\.(?!well-known/) { return 404; }` como primera regex. No es configurable: no hay razón para servir `.git`, y un service worker en caché rompe las actualizaciones.
+- Alternativas descartadas: dejarlo para `nginx.extra` (cada app lo tendría que saber); responder 403 a los archivos ocultos (confirma que existen).
+
+## D-121 – Takeover cuando el certificado no cubre un alias nuevo
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: al pasar una app a hangar con un alias que el certificado actual no cubre, `apply --takeover` se detenía y pedía correr certbot a mano con el vhost anterior. El sitio anterior es de otra herramienta: hangar no lo puede usar para el desafío de Let's Encrypt.
+- Decisión: si hay un certificado en `/etc/letsencrypt/live` que cubre el dominio principal, hangar toma el sitio con ese certificado (su vhost ya incluye `acme.conf` en el puerto 80), pide el certificado completo y deja el vhost final. El dominio principal no se corta; solo el alias puede mostrar unos segundos un aviso de certificado. Si certbot falla, el sitio queda en hangar con el certificado anterior y el error lo explica. Sin ningún certificado del dominio principal, se detiene como antes, sin tocar nada.
+- Alternativas descartadas: `certbot --nginx` sobre el sitio anterior (cambia un archivo que no es de hangar); emitir con DNS-01 (necesita credenciales del proveedor de DNS).
+
+## D-122 – La actualización renueva el panel
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: `install.sh --upgrade` no tocaba la regla de sudoers ni el servicio del panel. En el VPS del usuario, después de actualizar, el panel pedía comandos que su sudoers viejo no permitía hasta correr `hangar module enable panel` a mano.
+- Decisión: al actualizar, si el servicio del panel existe y la versión se activa, el instalador corre `hangar module enable panel` (idempotente): renueva sudoers y servicio y reinicia panel-api, que si no seguiría con el código anterior. No toca las apps. Si falla, la actualización sigue y queda un aviso con el comando.
+- Alternativas descartadas: copiar solo el sudoers desde `install.sh` (duplicaría la lógica del módulo, y el panel seguiría con el código viejo).

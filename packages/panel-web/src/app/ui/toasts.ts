@@ -17,7 +17,7 @@ export class Toasts {
   show(kind: Toast['kind'], title: string, detail?: string): void {
     const id = this.next++;
     this.list.update((l) => [...l, { id, kind, title, ...(detail ? { detail } : {}) }].slice(-4));
-    setTimeout(() => this.dismiss(id), kind === 'bad' ? 9000 : 5000);
+    setTimeout(() => this.dismiss(id), kind === 'ok' ? 5000 : 9000);
   }
 
   dismiss(id: number): void {

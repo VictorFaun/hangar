@@ -40,6 +40,8 @@ export interface VhostModel {
   /** Headers que se repiten en cada location que agrega los suyos. */
   headerLines: string[];
   locations: LocationBlock[];
+  /** Server de los alias con `redirect_except` (D-119): sus locations, la última redirige. */
+  aliasLocations?: LocationBlock[];
   /** Copia activa del snippet propio (`nginx.extra`), en /etc/hangar/snippets/extra/<vhost>.conf. */
   extraInclude?: string;
   root?: string;
@@ -139,8 +141,13 @@ function limitLine(zone: string | undefined, burst: number): string[] {
   return zone ? [`limit_req zone=${zone} burst=${burst} nodelay;`] : [];
 }
 
-/** Locations de una API (propia o montada bajo la web con un prefijo). */
-function apiLocations(sys: Sys, u: ResolvedEnv, port: number, prefix: string, serverHasAuth: boolean): LocationBlock[] {
+/**
+ * Locations de una API (propia, montada bajo la web con un prefijo, o montada en varias rutas que
+ * conserva tal cual, `keep`: `api_paths`, D-118). Con `keep`, las `locations` de la API son rutas
+ * absolutas del dominio y cada ruta de `keep` va a la API sin quitarle nada.
+ */
+function apiLocations(sys: Sys, u: ResolvedEnv, port: number, prefix: string, serverHasAuth: boolean, keep?: string[]): LocationBlock[] {
+  const mounted = prefix !== '' || keep !== undefined;
   const blocks: LocationBlock[] = [];
   const baseZone = u.nginx.rate_limit ? limitReqZone(idOf(u)) : undefined;
   const headers = headerLines(sys, u);
@@ -152,7 +159,7 @@ function apiLocations(sys: Sys, u: ResolvedEnv, port: number, prefix: string, se
     blocks.push({
       match: `^~ ${full}`,
       lines: [
-        ...(loc.max_body_size ? [`client_max_body_size ${loc.max_body_size};`] : prefix !== '' ? [`client_max_body_size ${u.nginx.max_body_size};`] : []),
+        ...(loc.max_body_size ? [`client_max_body_size ${loc.max_body_size};`] : mounted ? [`client_max_body_size ${u.nginx.max_body_size};`] : []),
         ...accessLines(sys, u, loc, serverHasAuth),
         ...limitLine(zone, burst),
         ...locHeaders,
@@ -161,18 +168,25 @@ function apiLocations(sys: Sys, u: ResolvedEnv, port: number, prefix: string, se
       ],
     });
   });
-  const rootMatch = prefix === '' ? '/' : `^~ ${prefix}/`;
-  blocks.push({
-    match: rootMatch,
-    lines: [
-      ...(prefix !== '' ? [`client_max_body_size ${u.nginx.max_body_size};`] : []),
-      ...(prefix !== '' && u.nginx.allow_ips.length > 0 ? [...u.nginx.allow_ips.map((ip) => `allow ${ip};`), 'deny all;'] : []),
-      ...limitLine(baseZone, u.nginx.rate_limit_burst),
-      ...headers,
-      ...corsPreflight(u, headers),
-      ...proxyLines(port, u.nginx.proxy_timeout, u.nginx.websockets, prefix !== ''),
-    ],
-  });
+  const rootLines = (strip: boolean) => [
+    ...(mounted ? [`client_max_body_size ${u.nginx.max_body_size};`] : []),
+    ...(mounted && u.nginx.allow_ips.length > 0 ? [...u.nginx.allow_ips.map((ip) => `allow ${ip};`), 'deny all;'] : []),
+    ...limitLine(baseZone, u.nginx.rate_limit_burst),
+    ...headers,
+    ...corsPreflight(u, headers),
+    ...proxyLines(port, u.nginx.proxy_timeout, u.nginx.websockets, strip),
+  ];
+  if (keep) {
+    // `= /ruta` y `^~ /ruta/`: /uploads y /uploads/x van a la API, /uploads-viejo no.
+    // Si la API ya ajusta esa misma ruta en `locations` (/socket.io/ con otro timeout), queda la suya:
+    // Nginx no acepta dos locations iguales.
+    const taken = new Set(blocks.map((b) => b.match));
+    for (const p of keep) {
+      for (const match of [`= ${p}`, `^~ ${p}/`]) if (!taken.has(match)) blocks.push({ match, lines: rootLines(false) });
+    }
+    return blocks;
+  }
+  blocks.push({ match: prefix === '' ? '/' : `^~ ${prefix}/`, lines: rootLines(prefix !== '') });
   return blocks;
 }
 
@@ -189,11 +203,23 @@ function redirectLocations(u: ResolvedEnv): LocationBlock[] {
   return Object.entries(u.nginx.redirects).map(([from, to]) => ({ match: `= ${from}`, lines: [`return 301 ${to};`] }));
 }
 
+/** Archivos de una PWA (service worker de Angular y genérico, manifiesto) que no se guardan en caché. */
+const PWA_NO_CACHE = ['/sw.js', '/ngsw-worker.js', '/ngsw.json', '/manifest.webmanifest'];
+
 function staticLocations(sys: Sys, u: ResolvedEnv, mounts: MountTarget[], serverHasAuth: boolean): LocationBlock[] {
   const headers = headerLines(sys, u);
   const noCache = (match: string): LocationBlock => ({ match, lines: ['add_header Cache-Control "no-cache";', ...headers] });
   const blocks: LocationBlock[] = [];
   for (const m of mounts) {
+    const keep = m.unit.mountedAt!.keep;
+    if (keep) {
+      if (m.paused) {
+        for (const p of keep) blocks.push({ match: `^~ ${p}`, lines: ['default_type application/json;', 'add_header Retry-After 300 always;', `return 503 '{"error":"en mantenimiento"}';`] });
+      } else {
+        blocks.push(...apiLocations(sys, m.unit, m.port, '', serverHasAuth, keep));
+      }
+      continue;
+    }
     const prefix = m.unit.mountedAt!.path.replace(/\/$/, '');
     if (prefix !== '') blocks.push({ match: `= ${prefix}`, lines: [`return 301 ${prefix}/;`] });
     if (m.paused) {
@@ -209,17 +235,59 @@ function staticLocations(sys: Sys, u: ResolvedEnv, mounts: MountTarget[], server
       lines: [...accessLines(sys, u, loc, serverHasAuth), ...locHeaders, `try_files $uri $uri/ ${u.spa ? '/index.html' : '=404'};`],
     });
   });
-  blocks.push(noCache('= /index.html'));
-  blocks.push(noCache(`= /${u.public_config_path}`));
+  // Archivos que el navegador tiene que pedir siempre de nuevo: index, config y los de una PWA (D-120).
+  for (const f of new Set(['/index.html', `/${u.public_config_path}`, ...PWA_NO_CACHE])) {
+    if (blocks.some((b) => b.match === `^~ ${f}`)) continue;
+    blocks.push(f.endsWith('.webmanifest') ? { ...noCache(`= ${f}`), lines: ['types {}', 'default_type application/manifest+json;', ...noCache('').lines] } : noCache(`= ${f}`));
+  }
+  // Archivos ocultos (.git, .env…) nunca se sirven; .well-known sí (D-120). Va antes que las demás regex.
+  blocks.push({ match: '~ /\\.(?!well-known/)', lines: ['return 404;'] });
+  // Tipos que el mime.types de algunas versiones de Nginx no trae (D-120).
+  const cache = u.nginx.cache_static ? ['expires 1y;', 'add_header Cache-Control "public, immutable";'] : [];
+  blocks.push({ match: '~* \\.mjs$', lines: ['types {}', 'default_type application/javascript;', ...cache, ...headers, 'try_files $uri =404;'] });
+  blocks.push({ match: '~* \\.webmanifest$', lines: ['types {}', 'default_type application/manifest+json;', ...headers, 'try_files $uri =404;'] });
   if (u.nginx.cache_static) {
     blocks.push({
       match: `~* \\.(?:${STATIC_EXT})$`,
-      lines: ['expires 1y;', 'add_header Cache-Control "public, immutable";', ...headers, 'try_files $uri =404;'],
+      lines: [...cache, ...headers, 'try_files $uri =404;'],
     });
   }
   const zone = u.nginx.rate_limit ? limitReqZone(idOf(u)) : undefined;
   blocks.push({ match: '/', lines: [...limitLine(zone, u.nginx.rate_limit_burst), `try_files $uri $uri/ ${u.spa ? '/index.html' : '=404'};`] });
   return blocks;
+}
+
+/**
+ * Locations del server de los alias con `redirect_except` (D-119): cada ruta exceptuada se sirve
+ * igual que en el dominio principal (se copian sus locations) y lo demás redirige con 301.
+ * Sin locations con expresiones regulares, para que ninguna le gane al `location /` que redirige.
+ */
+export function aliasLocations(main: LocationBlock[], except: string[], domain: string): LocationBlock[] {
+  const out: LocationBlock[] = [];
+  const seen = new Set<string>();
+  const add = (b: LocationBlock) => {
+    if (seen.has(b.match)) return;
+    seen.add(b.match);
+    out.push(b);
+  };
+  const prefixOf = (b: LocationBlock) => (b.match.startsWith('^~ ') ? b.match.slice(3) : b.match === '/' ? '/' : undefined);
+  for (const raw of except) {
+    const p = raw.replace(/\/$/, '');
+    const own = main.filter((b) => b.match === `= ${p}` || b.match === `^~ ${p}` || b.match === `^~ ${p}/` || (prefixOf(b)?.startsWith(`${p}/`) ?? false));
+    own.forEach(add);
+    if (own.some((b) => prefixOf(b) === p || prefixOf(b) === `${p}/`)) continue;
+    if (own.some((b) => b.match === `= ${p}`) && /\.[A-Za-z0-9]+$/.test(p)) continue; // un archivo: basta la ubicación exacta
+    // La location del principal que contiene esta ruta (la más larga), o la raíz.
+    const outer = main
+      .filter((b) => {
+        const x = prefixOf(b);
+        return x !== undefined && (x === '/' || p.startsWith(x.endsWith('/') ? x : `${x}/`));
+      })
+      .sort((a, b) => prefixOf(b)!.length - prefixOf(a)!.length)[0];
+    if (outer) add({ match: `^~ ${p}`, lines: outer.lines });
+  }
+  out.push({ match: '/', lines: [`return 301 https://${domain}$request_uri;`] });
+  return out;
 }
 
 export function buildVhostModel(sys: Sys, input: VhostInput): VhostModel {
@@ -269,6 +337,7 @@ export function buildVhostModel(sys: Sys, input: VhostInput): VhostModel {
     serverLines,
     headerLines: headers,
     locations,
+    ...(redirectNames.length > 0 && u.redirect_except.length > 0 && !input.paused ? { aliasLocations: aliasLocations(locations, u.redirect_except, u.domain) } : {}),
     ...(u.nginx.extra ? { extraInclude: `/etc/hangar/snippets/extra/${u.vhost}.conf` } : {}),
     ...(u.type === 'static' ? { root } : {}),
     ...(input.port !== undefined ? { port: input.port } : {}),

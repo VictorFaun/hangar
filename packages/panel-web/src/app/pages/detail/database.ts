@@ -143,7 +143,9 @@ export class DatabasePanel {
     try {
       const r = await method();
       if (r === undefined) return;
-      this.toasts.show('ok', ok, detail);
+      // Con shared_dirs, hangar avisa que los archivos no acompañan a la base (D-117).
+      const note = filesNote(r);
+      this.toasts.show(note ? 'info' : 'ok', ok, note ? `${detail}. ${note}` : detail);
       await this.load(this.app());
       this.changed.emit();
     } catch (e) {
@@ -202,4 +204,12 @@ export class DatabasePanel {
       `${from} → ${to}`,
     );
   }
+}
+
+/** `files_note` de la respuesta de restaurar (un objeto) o de copiar datos (una lista). */
+function filesNote(r: unknown): string | undefined {
+  const result = (r as { result?: unknown } | null)?.result;
+  const items = Array.isArray(result) ? result : [result];
+  const notes = items.map((x) => (x as { files_note?: unknown } | null)?.files_note).filter((n): n is string => typeof n === 'string');
+  return notes.length ? [...new Set(notes)].join(' ') : undefined;
 }

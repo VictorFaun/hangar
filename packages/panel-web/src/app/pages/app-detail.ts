@@ -31,6 +31,7 @@ const CONFIG_TEXT: Record<string, string> = {
   spa: 'SPA',
   nginx: 'Nginx',
   keep_releases: 'Releases guardadas',
+  shared_dirs: 'Carpetas que se conservan',
 };
 
 @Component({
@@ -519,6 +520,7 @@ export class AppDetailPage {
       .map(([key, v]) => {
         if (typeof v === 'boolean') return { key, value: v ? 'sí' : 'no', mono: false };
         if (v === null) return { key, value: '—', mono: false };
+        if (Array.isArray(v)) return { key, value: v.length ? v.join(', ') : '—', mono: v.length > 0 };
         if (typeof v === 'object') return { key, value: Object.entries(v as object).map(([a, b]) => `${a}: ${String(b)}`).join(' · '), mono: true };
         return { key, value: String(v), mono: typeof v === 'number' || ['healthcheck', 'database', 'memory_limit'].includes(key) };
       }),

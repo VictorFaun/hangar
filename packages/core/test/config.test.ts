@@ -305,6 +305,25 @@ environments:
     expect(messages.filter((m) => m.includes('reservado'))).toHaveLength(2);
   });
 
+  it('shared_dirs: solo en APIs, sin nombres de hangar ni carpetas repetidas (D-117)', () => {
+    const { messages } = check(`name: demo
+base_domain: demo.cl
+components:
+  web: { type: static, shared_dirs: [uploads] }
+  api: { type: api, shared_dirs: [uploads, uploads/fotos, logs] }
+environments:
+  prod: {}
+`);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/components\.web\.shared_dirs: shared_dirs solo se usa en APIs/),
+        expect.stringMatching(/components\.api\.shared_dirs\[1\]: "uploads\/fotos" está dentro de "uploads"/),
+        expect.stringMatching(/components\.api\.shared_dirs\[2\]: "logs" ya lo maneja hangar/),
+      ]),
+    );
+    expect(check(`name: demo\ntype: api\nshared_dirs: [../fuera]\nenvironments:\n  prod: { domain: a.cl }\n`).messages).toEqual([expect.stringMatching(/shared_dirs\[0\]: formato inválido/)]);
+  });
+
   it('migraciones sin base y command sin comando', () => {
     const { messages } = check(`name: demo
 type: api

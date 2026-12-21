@@ -119,6 +119,48 @@ server {
     include /etc/hangar/snippets/security-headers.conf;
   }
 
+  location = /sw.js {
+    add_header Cache-Control "no-cache";
+    include /etc/hangar/snippets/security-headers.conf;
+  }
+
+  location = /ngsw-worker.js {
+    add_header Cache-Control "no-cache";
+    include /etc/hangar/snippets/security-headers.conf;
+  }
+
+  location = /ngsw.json {
+    add_header Cache-Control "no-cache";
+    include /etc/hangar/snippets/security-headers.conf;
+  }
+
+  location = /manifest.webmanifest {
+    types {}
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+    include /etc/hangar/snippets/security-headers.conf;
+  }
+
+  location ~ /\\.(?!well-known/) {
+    return 404;
+  }
+
+  location ~* \\.mjs$ {
+    types {}
+    default_type application/javascript;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    include /etc/hangar/snippets/security-headers.conf;
+    try_files $uri =404;
+  }
+
+  location ~* \\.webmanifest$ {
+    types {}
+    default_type application/manifest+json;
+    include /etc/hangar/snippets/security-headers.conf;
+    try_files $uri =404;
+  }
+
   location ~* \\.(?:js|mjs|css|woff2?|ttf|eot|otf|png|jpe?g|gif|svg|webp|avif|ico|map)$ {
     expires 1y;
     add_header Cache-Control "public, immutable";

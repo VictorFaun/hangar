@@ -9,7 +9,7 @@ import { audited } from '../audit';
 import { findUnit, findUnits, getApp, type ConfigModel } from '../config/load';
 import type { ResolvedEnv } from '../config/types';
 import { ForbiddenError, HangarError, NotFoundError, RevertedError } from '../errors';
-import { exists, isDir, listDir, readLink, readText, remove, symlinkAtomic, writeFile } from '../fsx';
+import { ensureDir, exists, isDir, listDir, readLink, readText, remove, symlinkAtomic, writeFile } from '../fsx';
 import { withEnvLock } from '../lock';
 import { assertRelease, RE, type Ref } from '../naming';
 import { APPS_USER, deleteProcess, ensureNodeVersion, startOrReload, writeEcosystem } from '../pm2';
@@ -66,6 +66,20 @@ async function linkShared(sys: Sys, u: ResolvedEnv, dir: string): Promise<void> 
   }
   // .env.migrate nunca se enlaza en la release.
   await remove(sys, path.join(dir, '.env.migrate'));
+  // Carpetas compartidas (D-117): antes de instalar y migrar, para que las migraciones vean los archivos reales.
+  for (const rel of u.shared_dirs) {
+    const parts = rel.split('/');
+    const p = path.join(dir, ...parts);
+    const target = `${'../'.repeat(parts.length + 1)}shared/${rel}`;
+    if ((await readLink(p)) === target) continue;
+    if (await isDir(p)) {
+      const inside = (await listDir(p)).filter((f) => f !== '.gitkeep' && f !== '.keep');
+      if (inside.length > 0) sys.log.warn(`${u.ref}: el paquete trae archivos en ${rel}/ (${inside.length}); se ignoran y se usa la carpeta compartida`);
+    }
+    await remove(sys, p, { recursive: true });
+    if (parts.length > 1) await ensureDir(sys, path.dirname(p), { mode: 0o750, owner: APPS_USER, group: APPS_USER });
+    await symlinkAtomic(sys, target, p);
+  }
 }
 
 /**

@@ -200,6 +200,41 @@ describe('apply', () => {
     expect(await readFile(path.join(env.sys.paths.legacyDir, 'tienda-api'), 'utf8')).toContain('qa-api.tienda.cl');
   });
 
+  it('takeover con un certificado que solo cubre el dominio principal: toma el sitio con ese y pide el que suma el alias (D-121)', async () => {
+    env = await setup({ 'web-tienda': WEB.replace('    domain: tienda.cl\n', '    domain: tienda.cl\n    aliases: [viejo.tienda.cl]\n') });
+    await env.put('etc/hangar/server.yml', SERVER.replace('mode: self-signed', 'mode: letsencrypt').concat('dns:\n  check: false\n'));
+    const legacy = await env.put('etc/nginx/sites-enabled/tienda', 'server {\n  listen 443 ssl;\n  server_name tienda.cl viejo.tienda.cl;\n}\n');
+    await env.put('etc/letsencrypt/live/tienda.cl/fullchain.pem', 'PEM');
+    env.runner.on('openssl x509', (c) => {
+      const file = c.args[c.args.indexOf('-in') + 1]!;
+      if (file.includes('hangar-web-tienda-prod')) return { stdout: 'DNS:tienda.cl, DNS:viejo.tienda.cl' };
+      return { stdout: 'DNS:tienda.cl' };
+    });
+    const vhosts: string[] = [];
+    env.runner.on('certbot', async (c) => {
+      // Cuando certbot corre, el sitio anterior ya no está y el vhost de hangar usa el certificado viejo.
+      expect(await exists(legacy)).toBe(false);
+      vhosts.push(await readFile(env.sys.paths.vhostFile('web-tienda-prod'), 'utf8'));
+      await env.put(`etc/letsencrypt/live/${c.args[c.args.indexOf('--cert-name') + 1]}/fullchain.pem`, 'PEM');
+      return {};
+    });
+    const r = await apply(env.sys, await loadConfig(env.sys.paths), { app: 'web-tienda', env: 'prod' }, { takeover: true });
+    expect(r.units[0]!.cert).toMatchObject({ name: 'hangar-web-tienda-prod', action: 'issued' });
+    expect(vhosts[0]).toContain('/etc/letsencrypt/live/tienda.cl/fullchain.pem');
+    expect(vhosts[0]).toContain('include /etc/hangar/snippets/acme.conf;');
+    const final = await readFile(env.sys.paths.vhostFile('web-tienda-prod'), 'utf8');
+    expect(final).toContain('/etc/letsencrypt/live/hangar-web-tienda-prod/fullchain.pem');
+    expect(await readFile(path.join(env.sys.paths.legacyDir, 'tienda'), 'utf8')).toContain('viejo.tienda.cl');
+  });
+
+  it('takeover sin ningún certificado del dominio: se detiene sin tocar el sitio', async () => {
+    env = await setup({ 'web-tienda': WEB.replace('    domain: tienda.cl\n', '    domain: tienda.cl\n    aliases: [viejo.tienda.cl]\n') });
+    await env.put('etc/hangar/server.yml', SERVER.replace('mode: self-signed', 'mode: letsencrypt').concat('dns:\n  check: false\n'));
+    const legacy = await env.put('etc/nginx/sites-enabled/tienda', 'server {\n  server_name tienda.cl viejo.tienda.cl;\n}\n');
+    await expect(apply(env.sys, await loadConfig(env.sys.paths), { app: 'web-tienda', env: 'prod' }, { takeover: true })).rejects.toThrow(/no hay ningún certificado de tienda\.cl/);
+    expect(await exists(legacy)).toBe(true);
+  });
+
   it('se detiene si el vhost antiguo sirve también otros dominios', async () => {
     env = await setup({ 'api-tienda': API });
     const legacy = await env.put('etc/nginx/sites-enabled/todo', 'server { server_name qa-api.tienda.cl otro.cl; }\n');

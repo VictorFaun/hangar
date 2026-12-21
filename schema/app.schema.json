@@ -134,6 +134,12 @@
     "node": { "type": ["string", "integer"], "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$" },
     "repoPath": { "type": "string", "maxLength": 200, "pattern": "^(\\.|(?!.*\\.\\.)[A-Za-z0-9_@-][A-Za-z0-9._@/-]*)$" },
     "ciCommand": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^(?!.*\\$\\{\\{)[^\\r\\n]+$" },
+    "sharedDirs": {
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 100, "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_@-][A-Za-z0-9._@-]*(/[A-Za-z0-9_@-][A-Za-z0-9._@-]*)*$" }
+    },
     "ci": {
       "type": "object",
       "additionalProperties": false,
@@ -148,12 +154,21 @@
     "healthcheck": { "type": "string", "pattern": "^/[A-Za-z0-9._~/?=&%-]*$" },
     "publicConfigPath": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*\\.json$" },
 
+    "redirectExcept": {
+      "description": "Rutas que los alias siguen sirviendo en vez de redirigir (D-119)",
+      "type": "array",
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": { "type": "string", "maxLength": 100, "pattern": "^/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$" }
+    },
+
     "envSettings": {
       "description": "Campos de entorno (también válidos en defaults y en componentes)",
       "type": "object",
       "properties": {
         "aliases": { "$ref": "#/definitions/hostnames" },
         "redirect_aliases": { "type": "boolean" },
+        "redirect_except": { "$ref": "#/definitions/redirectExcept" },
         "branch": { "$ref": "#/definitions/branch" },
         "deploy": { "enum": ["auto", "manual"] },
         "protected": { "type": "boolean" },
@@ -175,7 +190,7 @@
     "defaults": {
       "allOf": [{ "$ref": "#/definitions/envSettings" }],
       "propertyNames": {
-        "enum": ["aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+        "enum": ["aliases", "redirect_aliases", "redirect_except", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
       }
     },
 
@@ -190,6 +205,7 @@
         "repo": { "$ref": "#/definitions/repo" },
         "node": { "$ref": "#/definitions/node" },
         "ci": { "$ref": "#/definitions/ci" },
+        "shared_dirs": { "$ref": "#/definitions/sharedDirs" },
         "healthcheck": { "$ref": "#/definitions/healthcheck" },
         "spa": { "type": "boolean" },
         "public_config_path": { "$ref": "#/definitions/publicConfigPath" },
@@ -208,7 +224,7 @@
     "appEnv": {
       "allOf": [{ "$ref": "#/definitions/envSettings" }],
       "propertyNames": {
-        "enum": ["domain", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+        "enum": ["domain", "aliases", "redirect_aliases", "redirect_except", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
       },
       "properties": {
         "domain": { "$ref": "#/definitions/hostname" }
@@ -219,13 +235,14 @@
       "allOf": [{ "$ref": "#/definitions/envSettings" }],
       "required": ["type"],
       "propertyNames": {
-        "enum": ["type", "repo", "node", "ci", "healthcheck", "spa", "public_config_path", "data", "path", "aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+        "enum": ["type", "repo", "node", "ci", "shared_dirs", "healthcheck", "spa", "public_config_path", "data", "path", "aliases", "redirect_aliases", "redirect_except", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
       },
       "properties": {
         "type": { "$ref": "#/definitions/type" },
         "repo": { "$ref": "#/definitions/repo" },
         "node": { "$ref": "#/definitions/node" },
         "ci": { "$ref": "#/definitions/ci" },
+        "shared_dirs": { "$ref": "#/definitions/sharedDirs" },
         "healthcheck": { "$ref": "#/definitions/healthcheck" },
         "spa": { "type": "boolean" },
         "public_config_path": { "$ref": "#/definitions/publicConfigPath" },
@@ -237,7 +254,7 @@
     "componentOverride": {
       "allOf": [{ "$ref": "#/definitions/envSettings" }],
       "propertyNames": {
-        "enum": ["aliases", "redirect_aliases", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
+        "enum": ["aliases", "redirect_aliases", "redirect_except", "branch", "deploy", "protected", "enabled", "port", "instances", "memory_limit", "database", "vars", "public_config", "nginx", "backups", "reset", "keep_releases", "migrations"]
       }
     },
 
@@ -255,6 +272,11 @@
           "additionalProperties": { "$ref": "#/definitions/hostnames" }
         },
         "redirect_aliases": { "type": "boolean" },
+        "redirect_except": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9]{0,15}$" },
+          "additionalProperties": { "$ref": "#/definitions/redirectExcept" }
+        },
         "branch": { "$ref": "#/definitions/branch" },
         "deploy": { "enum": ["auto", "manual"] },
         "protected": { "type": "boolean" },
@@ -284,6 +306,7 @@
         "base_domain": { "$ref": "#/definitions/hostname" },
         "routing": { "enum": ["subdomains", "same-domain"] },
         "api_path": { "$ref": "#/definitions/urlPath" },
+        "api_paths": { "type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": { "type": "string", "maxLength": 100, "pattern": "^/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$" } },
         "components": {
           "type": "object",
           "minProperties": 1,

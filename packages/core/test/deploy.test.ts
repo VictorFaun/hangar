@@ -331,6 +331,27 @@ describe('deploy', () => {
     expect(env.runner.commands().filter((c) => c.startsWith('cp -al')).length).toBe(1);
   });
 
+  it('shared_dirs: apply crea las carpetas y cada release las enlaza antes de instalar (D-117)', async () => {
+    env = await setup();
+    await env.put('etc/hangar/apps/api-tienda.yml', API.replace('healthcheck: /health\n', 'healthcheck: /health\nshared_dirs: [uploads, storage/private]\n'));
+    const model = await loadConfig(env.sys.paths);
+    await apply(env.sys, model, { app: 'api-tienda' });
+    const u = model.apps.get('api-tienda')!.units.find((x) => x.env === 'qa')!;
+    const id = { app: 'api-tienda', env: 'qa' };
+    expect(await isDir(path.join(env.sys.paths.sharedDir(id), 'uploads'))).toBe(true);
+    expect(await isDir(path.join(env.sys.paths.sharedDir(id), 'storage', 'private'))).toBe(true);
+    await fsWrite(path.join(env.sys.paths.sharedDir(id), 'uploads', 'foto.jpg'), 'x');
+    const rel = '20261213-100000-aaaaaaa';
+    const dir = env.sys.paths.releaseDir(id, rel);
+    // El paquete trae su propia carpeta uploads con un archivo: se reemplaza por el enlace.
+    await extractPackage(await pkg(env, [...API_PKG, { name: 'uploads/', type: '5' }, { name: 'uploads/viejo.jpg', body: 'y' }]), dir);
+    await activateRelease(env.sys, u, rel, { meta: { commit: 'aaaaaaa', created_at: '' } });
+    expect(await readLink(path.join(dir, 'uploads'))).toMatch(/shared[\\/]uploads$/);
+    expect(await readLink(path.join(dir, 'storage', 'private'))).toMatch(/shared[\\/]storage[\\/]private$/);
+    expect(await readdir(path.join(dir, 'uploads'))).toEqual(['foto.jpg']);
+    expect(env.logs.some((l) => /trae archivos en uploads/.test(l))).toBe(true);
+  });
+
   it('si el healthcheck falla vuelve sola a la release anterior (código 5)', async () => {
     env = await setup();
     expect(await runGate(env.sys, 'standard', 'deploy api-tienda aaaaaaa qa usuario/api-tienda', io().io)).toBe(0);

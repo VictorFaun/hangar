@@ -51,7 +51,7 @@ export async function status(sys: Sys, model: ConfigModel, app?: string): Promis
       rows.push({
         ref: u.ref,
         type: u.type,
-        ...(u.domain ? { domain: u.domain } : u.mountedAt ? { domain: `${u.mountedAt.path} (bajo la web)` } : {}),
+        ...(u.domain ? { domain: u.domain } : u.mountedAt ? { domain: `${u.mountedAt.keep?.join(', ') ?? u.mountedAt.path} (bajo la web)` } : {}),
         ...(s?.port ? { port: s.port } : {}),
         ...(s?.current ? { release: s.current } : {}),
         state: st,

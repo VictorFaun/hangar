@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { audited } from '../audit';
+import { FILES_SUFFIX } from '../backups';
 import { findUnits, getApp, type ConfigModel } from '../config/load';
 import type { ResolvedEnv } from '../config/types';
 import { ForbiddenError, HangarError, InvalidInputError, NotFoundError } from '../errors';
@@ -127,8 +128,17 @@ function assertCanOverwrite(u: ResolvedEnv, opts: ConfirmData, what: string): vo
   }
 }
 
+/** Aviso para restaurar o copiar la base de una API con carpetas compartidas (D-117): los archivos no la acompañan. */
+export function filesNote(u: ResolvedEnv, action: 'restore' | 'clone'): string | undefined {
+  if (u.shared_dirs.length === 0) return undefined;
+  const dirs = u.shared_dirs.join(', ');
+  return action === 'restore'
+    ? `Los archivos de ${dirs} no vuelven atrás con la base. Si hace falta, están en los respaldos diarios (daily/<fecha>${FILES_SUFFIX}).`
+    : `Los archivos de ${dirs} no se copian (pueden ser datos personales): en ${u.ref} los registros pueden apuntar a archivos que no existen.`;
+}
+
 /** `hangar db restore <ref>@<env> --snapshot <nombre>`: toma un snapshot de seguridad y restaura. */
-export async function dbRestore(sys: Sys, model: ConfigModel, ref: Ref & { env: string }, name: string, opts: ConfirmData): Promise<{ ref: string; restored: string; safety: string }> {
+export async function dbRestore(sys: Sys, model: ConfigModel, ref: Ref & { env: string }, name: string, opts: ConfirmData): Promise<{ ref: string; restored: string; safety: string; files_note?: string }> {
   const u = dbUnit(model, ref);
   const file = await findBackup(sys, u, name);
   assertCanOverwrite(u, opts, 'Restaurar');
@@ -137,7 +147,9 @@ export async function dbRestore(sys: Sys, model: ConfigModel, ref: Ref & { env: 
       const safety = await takeSnapshot(sys, u, `pre-restore-${stamp(sys.now())}.sql.gz`);
       await emptyDatabase(sys, u.database!);
       await restoreDatabase(sys, u.database!, file);
-      return { ref: u.ref, restored: name, safety };
+      const note = filesNote(u, 'restore');
+      if (note) sys.log.warn(note);
+      return { ref: u.ref, restored: name, safety, ...(note ? { files_note: note } : {}) };
     }),
   );
 }
@@ -155,7 +167,7 @@ export interface CloneOptions extends ConfirmData {
  * entorno protegido sin script de anonimización se detiene, salvo `--no-sanitize`. Si la
  * anonimización falla, la base destino se vacía para no dejar datos personales.
  */
-export async function dbClone(sys: Sys, model: ConfigModel, ref: Ref, from: string, to: string, opts: CloneOptions): Promise<{ from: string; to: string; sanitized: boolean }[]> {
+export async function dbClone(sys: Sys, model: ConfigModel, ref: Ref, from: string, to: string, opts: CloneOptions): Promise<{ from: string; to: string; sanitized: boolean; files_note?: string }[]> {
   if (from === to) throw new InvalidInputError('el origen y el destino son el mismo entorno');
   const app = getApp(model, ref.app);
   const targets = findUnits(model, { ...ref, env: to }).filter((u) => u.database);
@@ -172,7 +184,7 @@ export async function dbClone(sys: Sys, model: ConfigModel, ref: Ref, from: stri
     assertCanOverwrite(t, opts, 'Clonar');
   }
   return audited(sys, 'db clone', { app: ref.app, from, to, no_sanitize: opts.noSanitize }, async () => {
-    const out: { from: string; to: string; sanitized: boolean }[] = [];
+    const out: { from: string; to: string; sanitized: boolean; files_note?: string }[] = [];
     for (const { s, t } of pairs) {
       await withEnvLock(sys, t.vhost, async () => {
         if (!(await databaseExists(sys, s.database!))) throw new NotFoundError(`no existe la base ${s.database}`);
@@ -200,7 +212,9 @@ export async function dbClone(sys: Sys, model: ConfigModel, ref: Ref, from: stri
             throw new HangarError(`${(err as Error).message}\nLa base ${t.database} se vació para no dejar datos sin anonimizar.`);
           }
         }
-        out.push({ from: s.ref, to: t.ref, sanitized });
+        const note = filesNote(t, 'clone');
+        if (note) sys.log.warn(note);
+        out.push({ from: s.ref, to: t.ref, sanitized, ...(note ? { files_note: note } : {}) });
       });
     }
     return out;

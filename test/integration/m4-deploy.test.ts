@@ -99,6 +99,58 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('M4: de
     const cfg = await vm.sh(`curl -sk https://demo.proyecto.${ip}.sslip.io/assets/config.json`);
     expect(cfg.out).toContain(`https://demo-api.proyecto.${ip}.sslip.io`);
   }, 900_000);
+
+  it('api_paths, redirect_except, shared_dirs y los valores de una web pasan nginx -t y funcionan (D-117 a D-120)', async () => {
+    const club = `club.${ip}.sslip.io`;
+    const viejo = `viejo-club.${ip}.sslip.io`;
+    const registry = [
+      'name: demo-club',
+      'routing: same-domain',
+      'api_paths: [/api, /health]',
+      'components:',
+      '  api:',
+      '    type: api',
+      '    repo: mi-org/demo-club',
+      '    healthcheck: /health',
+      '    shared_dirs: [uploads, privado/docs]',
+      '    nginx:',
+      '      locations:',
+      '        /api/archivos: { max_body_size: 50m }',
+      '        /api/: { proxy_timeout: 120s }',
+      '  web:',
+      '    type: static',
+      '    repo: mi-org/demo-club',
+      'environments:',
+      '  qa:',
+      '    branch: qa',
+      `    domains: { web: ${club} }`,
+      `    aliases: { web: [${viejo}] }`,
+      '    redirect_except: { web: [/api] }',
+      '',
+    ].join('\n');
+    await vm.exec(['tee', '/etc/hangar/apps/demo-club.yml'], { sudo: true, input: registry });
+    const a = await vm.hangar('apply', 'demo-club', '--yes');
+    expect(a.code, a.out + a.err).toBe(0);
+    const api = await gate('standard', 'deploy demo-club/api 8888888 qa mi-org/demo-club', path.join(ROOT, 'examples', 'demo-api'), ['package.json', 'package-lock.json', 'server.js']);
+    expect(api.code, api.out).toBe(0);
+    const web = await gate('standard', 'deploy demo-club/web 8888888 qa mi-org/demo-club', path.join(ROOT, 'examples', 'demo-web-prebuilt', 'www'));
+    expect(web.code, web.out).toBe(0);
+    // La API recibe /api sin que se le quite el prefijo.
+    expect((await vm.sh(`curl -sk https://${club}/api`)).out).toContain('"app":"demo-api"');
+    expect((await vm.sh(`curl -sk https://${club}/health`)).out).toContain('"ok":true');
+    expect((await vm.sh(`curl -sk -o /dev/null -w '%{http_code}' https://${club}/.git/config`)).out.trim()).toBe('404');
+    // .well-known no se bloquea: sin archivo, la SPA responde con index.html.
+    expect((await vm.sh(`curl -sk -o /dev/null -w '%{http_code}' https://${club}/.well-known/x`)).out.trim()).toBe('200');
+    // El alias sirve /api y redirige lo demás.
+    expect((await vm.sh(`curl -sk https://${viejo}/api`)).out).toContain('"app":"demo-api"');
+    expect((await vm.sh(`curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' https://${viejo}/inicio`)).out.trim()).toBe(`301 https://${club}/inicio`);
+    // Las carpetas compartidas: en shared/ y enlazadas en la release activa.
+    const base = '/srv/hangar/apps/demo-club/qa/api';
+    const links = await vm.sh(`sudo readlink ${base}/current/uploads ${base}/current/privado/docs && sudo stat -c '%U %a' ${base}/shared/uploads`);
+    expect(links.out.trim().split('\n')).toEqual(['../../shared/uploads', '../../../shared/privado/docs', 'hangar-apps 750']);
+    const rm = await vm.hangar('remove', 'demo-club', '--confirm', 'demo-club');
+    expect(rm.code, rm.out + rm.err).toBe(0);
+  }, 900_000);
 });
 
 async function streamToBuffers(stream: AsyncIterable<Uint8Array> | NodeJS.ReadableStream): Promise<Buffer[]> {

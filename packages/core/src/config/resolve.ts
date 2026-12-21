@@ -23,6 +23,7 @@ import {
 export const ENV_FIELDS = [
   'aliases',
   'redirect_aliases',
+  'redirect_except',
   'branch',
   'deploy',
   'protected',
@@ -123,6 +124,7 @@ function hangarDefaults(env: string, type: UnitType): Obj {
   return {
     aliases: [],
     redirect_aliases: true,
+    redirect_except: [],
     deploy: 'auto',
     protected: isProd,
     enabled: true,
@@ -225,9 +227,28 @@ export function resolveRegistry(input: RegistryInput, server?: ServerConfig): { 
   return { ...(app ? { app } : {}), issues: ctx.issues };
 }
 
-const UNIT_FIELDS = ['type', 'repo', 'node', 'ci', 'healthcheck', 'spa', 'public_config_path', 'migrations', 'data'] as const;
+const UNIT_FIELDS = ['type', 'repo', 'node', 'ci', 'shared_dirs', 'healthcheck', 'spa', 'public_config_path', 'migrations', 'data'] as const;
+
+/** Nombres que hangar ya maneja en cada release y no pueden ser carpetas compartidas. */
+const RESERVED_SHARED = ['logs', 'node_modules', '.env', '.env.migrate', '.hangar-node'];
+
+/** `shared_dirs` (D-117): solo en APIs, sin repetir ni pisar lo que hangar ya enlaza. */
+function checkSharedDirs(ctx: Ctx, where: PathSeg[], type: UnitType | undefined, dirs: unknown): void {
+  if (!Array.isArray(dirs) || dirs.length === 0) return;
+  if (type !== 'api') {
+    issue(ctx, 'error', where, 'shared_dirs solo se usa en APIs: una web se sirve tal como viene en cada release');
+    return;
+  }
+  const list = dirs.map(String);
+  list.forEach((d, i) => {
+    if (RESERVED_SHARED.includes(d.split('/')[0]!)) issue(ctx, 'error', [...where, i], `"${d}" ya lo maneja hangar (logs, node_modules y .env se conservan solos)`);
+    const parent = list.find((o) => o !== d && d.startsWith(`${o}/`));
+    if (parent) issue(ctx, 'error', [...where, i], `"${d}" está dentro de "${parent}", que ya se conserva`);
+  });
+}
 
 function resolveSingleApp(raw: RawApp, input: RegistryInput, server: ServerConfig | undefined, ctx: Ctx): ResolvedApp {
+  checkSharedDirs(ctx, ['shared_dirs'], raw.type, raw.shared_dirs);
   const units: ResolvedEnv[] = [];
   const envNames = Object.keys(raw.environments ?? {});
   const unitFields = pick(raw as unknown as Obj, UNIT_FIELDS);
@@ -260,6 +281,7 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
   const hasWeb = components.includes('web');
   const apiComponents = components.filter((c) => raw.components[c]!.type === 'api');
   const units: ResolvedEnv[] = [];
+  for (const c of components) checkSharedDirs(ctx, ['components', c, 'shared_dirs'], raw.components[c]!.type, raw.components[c]!.shared_dirs);
 
   for (const c of components) {
     if (RESERVED_COMPONENTS.includes(c)) issue(ctx, 'error', ['components', c], `"${c}" es un nombre reservado: elige otro nombre para el componente`);
@@ -273,6 +295,15 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
         if (!raw.components[c]!.path) issue(ctx, 'error', ['components', c], `con más de una API y routing: same-domain, el componente "${c}" necesita su propio "path"`);
       }
     }
+    if (raw.api_paths) {
+      if (apiComponents.length !== 1) issue(ctx, 'error', ['api_paths'], 'api_paths se usa con una sola API; con varias, cada una lleva su propio "path"');
+      if (raw.api_path !== undefined) issue(ctx, 'error', ['api_paths'], 'usa api_path (un prefijo que se quita) o api_paths (rutas que se conservan), no los dos');
+      for (const c of apiComponents) if (raw.components[c]!.path) issue(ctx, 'error', ['components', c, 'path'], 'con api_paths la API no lleva "path": sus rutas son las de api_paths');
+      raw.api_paths.forEach((p, i) => {
+        const parent = raw.api_paths!.find((o) => o !== p && p.startsWith(`${o}/`));
+        if (parent) issue(ctx, 'error', ['api_paths', i], `${p} está dentro de ${parent}, que ya va a la API`);
+      });
+    }
     const paths = new Map<string, string>();
     for (const c of apiComponents) {
       const p = raw.components[c]!.path ?? raw.api_path ?? DEFAULTS.api_path;
@@ -280,9 +311,11 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
       if (other) issue(ctx, 'error', ['components', c, 'path'], `la ruta ${p} ya la usa el componente "${other}"`);
       paths.set(p, c);
     }
-  } else if (raw.api_path !== undefined) {
-    issue(ctx, 'warning', ['api_path'], 'api_path solo se usa con routing: same-domain');
+  } else {
+    if (raw.api_path !== undefined) issue(ctx, 'warning', ['api_path'], 'api_path solo se usa con routing: same-domain');
+    if (raw.api_paths !== undefined) issue(ctx, 'warning', ['api_paths'], 'api_paths solo se usa con routing: same-domain');
   }
+  const keepPaths = routing === 'same-domain' && raw.api_paths && apiComponents.length === 1 ? raw.api_paths : undefined;
 
   for (const env of envNames) {
     const envBlock = (raw.environments[env] ?? {}) as Obj;
@@ -300,7 +333,12 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
       if (!components.includes(c)) issue(ctx, 'error', ['environments', env, 'aliases', c], `el componente "${c}" no existe en el proyecto`, true);
     }
 
-    const envShared = pick(envBlock, ENV_FIELDS.filter((f) => f !== 'aliases'));
+    const exceptMap = (isPlainObject(envBlock.redirect_except) ? envBlock.redirect_except : {}) as Record<string, string[]>;
+    for (const c of Object.keys(exceptMap)) {
+      if (!components.includes(c)) issue(ctx, 'error', ['environments', env, 'redirect_except', c], `el componente "${c}" no existe en el proyecto`, true);
+    }
+
+    const envShared = pick(envBlock, ENV_FIELDS.filter((f) => f !== 'aliases' && f !== 'redirect_except'));
     const drafts: UnitDraft[] = [];
     for (const c of components) {
       const comp = raw.components[c]!;
@@ -316,6 +354,7 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
         compEnv,
         sharedForComp,
         aliasesMap[c] ? { aliases: aliasesMap[c] } : undefined,
+        exceptMap[c] ? { redirect_except: exceptMap[c] } : undefined,
         override ? pick(override, ENV_FIELDS) : undefined,
       );
       if (comp.type !== 'api' && settings.database !== undefined && override?.database === undefined && compEnv.database === undefined) {
@@ -324,7 +363,8 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
       let ownDomain: string | undefined = domainsMap[c];
       let mountPath: string | undefined;
       if (routing === 'same-domain' && comp.type === 'api') {
-        mountPath = comp.path ?? raw.api_path ?? DEFAULTS.api_path;
+        // Con api_paths la API ve las rutas completas: su URL es la raíz del dominio de la web.
+        mountPath = keepPaths ? '/' : (comp.path ?? raw.api_path ?? DEFAULTS.api_path);
       } else if (!ownDomain && raw.base_domain) {
         ownDomain = generatedDomain(raw.base_domain, env, c, hasWeb);
       }
@@ -367,7 +407,16 @@ function resolveProject(raw: RawProject, input: RegistryInput, server: ServerCon
     for (const d of drafts) {
       const unit = finishUnit(raw.name, d.component, env, d, compInfo, staticOrigins, ctx, true);
       if (d.mountPath && webDraft) {
-        unit.mountedAt = { path: d.mountPath, webVhost: vhostName({ app: raw.name, component: 'web', env }), webComponent: 'web' };
+        unit.mountedAt = { path: d.mountPath, webVhost: vhostName({ app: raw.name, component: 'web', env }), webComponent: 'web', ...(keepPaths ? { keep: [...keepPaths] } : {}) };
+        if (keepPaths) {
+          // Las locations de la API son rutas del dominio: tienen que caer dentro de api_paths.
+          for (const loc of Object.keys(unit.nginx.locations)) {
+            const p = loc.replace(/\/$/, '');
+            if (!keepPaths.some((k) => p === k || p.startsWith(`${k}/`))) {
+              issue(ctx, 'error', ['components', d.component!, 'nginx', 'locations', loc], `${loc} no está dentro de api_paths (${keepPaths.join(', ')}): esa ruta la sirve la web, no la API`);
+            }
+          }
+        }
       }
       if (routing === 'same-domain' && d.component === 'web') unit.apiMounts = mounts;
       units.push(unit);
@@ -461,12 +510,14 @@ function finishUnit(
     ...(u.repo ? { repo: String(u.repo) } : {}),
     node: String(u.node ?? DEFAULTS.node),
     ci: { ...((u.ci as RawCi | undefined) ?? {}) },
+    shared_dirs: [...((u.shared_dirs as string[] | undefined) ?? [])],
     healthcheck: String(u.healthcheck ?? DEFAULTS.healthcheck),
     spa: u.spa !== false,
     public_config_path: String(u.public_config_path ?? DEFAULTS.public_config_path),
     ...(domain ? { domain } : {}),
     aliases: (s.aliases as string[]) ?? [],
     redirect_aliases: s.redirect_aliases !== false,
+    redirect_except: [...((s.redirect_except as string[] | undefined) ?? [])],
     ...(url ? { url } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
     deploy: s.deploy ?? 'auto',
@@ -509,6 +560,9 @@ function finishUnit(
   }
   if (type === 'api' && migrations.tool !== 'none' && !unit.database) {
     issue(ctx, 'error', where, 'hay migraciones configuradas pero el entorno no tiene "database"');
+  }
+  if (unit.redirect_except.length > 0 && (unit.aliases.length === 0 || !unit.redirect_aliases)) {
+    issue(ctx, 'warning', [...where, 'redirect_except'], 'redirect_except solo se usa con alias que redirigen (aliases y redirect_aliases: true); aquí no hace nada');
   }
   if (unit.reset && !unit.database) issue(ctx, 'error', [...where, 'reset'], 'reset necesita que el entorno tenga "database"');
   if (unit.reset && !unit.data.seed) issue(ctx, 'warning', [...where, 'reset'], 'reset sin data.seed deja la base vacía después de migrar');

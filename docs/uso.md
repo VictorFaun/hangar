@@ -181,6 +181,14 @@ Campos más usados por entorno: `domain`, `aliases` (otros dominios, redirigidos
 
 Fuera de `prod`, los entornos son por defecto no protegidos, con `noindex` y sin backup diario.
 
+**Archivos que sube la app** (fotos, comprobantes): cada deploy es una carpeta nueva, así que lo que la API guarda dentro de su release se perdería. Decláralos en `shared_dirs` y hangar los guarda en `shared/` y los enlaza en cada release:
+
+```yaml
+shared_dirs: [uploads, private_uploads]   # rutas relativas a la raíz de la API
+```
+
+Entran en el backup diario (`daily/<fecha>.files.tar.gz`). Copiar la base a otro entorno o restaurarla no mueve los archivos; hangar lo avisa.
+
 ### Webs
 
 ```yaml
@@ -197,6 +205,18 @@ environments:
 ```
 
 `spa: true` (por defecto) devuelve `index.html` en las rutas desconocidas, como necesitan Angular e Ionic.
+
+Una web no guarda en caché `index.html`, su `config.json` ni los archivos de una PWA (`sw.js`, `ngsw-worker.js`, `ngsw.json`, `manifest.webmanifest`): así una versión nueva llega sin que el usuario borre nada. Los archivos ocultos (`.git`, `.env`) nunca se sirven.
+
+**Cambiar de dominio sin cortar a nadie**: el dominio viejo va en `aliases` y redirige al nuevo. Si hay clientes que no siguen redirecciones (una app móvil, un service worker instalado), `redirect_except` deja algunas rutas funcionando en el dominio viejo:
+
+```yaml
+environments:
+  prod:
+    domain: nuevo.tienda.cl
+    aliases: [viejo.tienda.cl]
+    redirect_except: [/api, /sw.js]       # en un proyecto: redirect_except: { web: [...] }
+```
 
 ### Proyectos
 
@@ -221,6 +241,13 @@ environments:
 ```
 
 Con `base_domain`, los dominios se generan solos: en prod `clinica.cl` y `api.clinica.cl`; en qa `qa.clinica.cl` y `qa-api.clinica.cl`. Con `routing: same-domain` la API se sirve bajo `/api` del dominio de la web.
+
+Con `routing: same-domain`, la API recibe las rutas sin el prefijo (`/api/clientes` llega como `/clientes`). Si tu API ya espera sus rutas completas, o usa varias (`/api/v1`, `/uploads`, `/socket.io`), usa `api_paths`: cada ruta va a la API tal cual.
+
+```yaml
+routing: same-domain
+api_paths: [/api/v1, /uploads, /socket.io]
+```
 
 Para crear un proyecto nuevo con su web y su API de una vez: `hangar new tienda --type project` (pregunta los dos repos, si la API va en su propio dominio o bajo `/api`, y los dominios de cada entorno). Sin terminal:
 
@@ -451,6 +478,7 @@ El instalador las deja en `/etc/cron.d/hangar`, con la hora de `server.timezone`
 - **Bases:** un dump diario de cada entorno con `backups.daily` (por defecto solo `prod`), copia semanal los domingos y retención por cantidad (`keep_daily`, `keep_weekly`).
 - **`.env`:** copia diaria cifrada con `age`.
 - **Certificados:** copia semanal cifrada.
+- **Archivos de `shared_dirs`:** un `tar.gz` diario junto al dump de la base, con la misma retención.
 - **Copia externa:** todo lo anterior se sube al remoto de `rclone`. Una carpeta local vacía nunca vacía el remoto.
 
 `hangar backup run` hace los backups en el momento.
@@ -464,6 +492,8 @@ hangar self-update 1.1.0
 ```
 
 Una actualización cambia la herramienta, nunca las apps: no las redespliega, no las reinicia y no toca sus bases ni sus `.env`. Instala la versión nueva junto a la actual, migra la configuración si cambió de formato, regenera los vhosts (probados con `nginx -t`) y corre `doctor`. **Si algo falla o `doctor` encuentra un problema nuevo, vuelve sola a la versión anterior.**
+
+Si el panel está activo, la actualización también renueva su regla de sudoers y su servicio, y lo reinicia con la versión nueva.
 
 Desde el panel: cuando hay una versión nueva, Inicio lo avisa y **Servidor** muestra los cambios y el botón **Actualizar**. Pide escribir la versión y tu código TOTP, y solo instala versiones finales de la misma mayor; una candidata o un cambio de versión mayor se hacen con la CLI. hangar busca versiones nuevas una vez al día (con `github.token` si el repo es privado). El panel se reinicia al terminar y la página se actualiza sola; si algo falla, hangar vuelve a la versión anterior y el panel lo muestra.
 
@@ -572,6 +602,8 @@ Cada app que ya corría en el servidor se pasa a Hangar sin cortar el servicio:
 2. `hangar apply <app> --no-nginx --takeover`: crea todo menos el vhost, que sigue siendo el antiguo. `--takeover` le dice a hangar que la base que ya existe es de esta app: la usa y nunca la borra (ni con `hangar rm`).
 3. Despliega desde GitHub y comprueba que el proceso nuevo responde.
 4. `hangar apply <app> --takeover`: reemplaza el vhost antiguo (queda una copia en `/var/lib/hangar/legacy`).
+
+Si el registro suma un alias que el certificado actual no cubre, `--takeover` toma el sitio con el certificado que ya tiene el dominio principal (que sigue funcionando) y enseguida pide uno que cubra todos. Solo el alias puede ver unos segundos un aviso de certificado.
 
 Sin `--takeover`, hangar se detiene ante una base o un sitio de Nginx que no creó. Así nunca toma por error lo de otra app.
 

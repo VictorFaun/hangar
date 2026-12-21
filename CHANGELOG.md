@@ -5,6 +5,19 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- `shared_dirs` en APIs: carpetas que se conservan entre deploys (los archivos que sube la app).
+  Viven en `shared/`, cada release las enlaza antes de instalar y migrar, y entran en el backup
+  diario (D-117).
+- `api_paths` en proyectos same-domain: rutas que van a la API sin quitarles el prefijo, para APIs
+  que ya esperan `/api/v1`, `/uploads` o `/socket.io` (D-118).
+- `redirect_except`: rutas que un dominio viejo (alias) sigue sirviendo mientras lo demás redirige
+  al nuevo (D-119).
+- Las webs no guardan en caché el service worker ni el manifiesto de una PWA, sirven `.mjs` y
+  `.webmanifest` con su tipo, y nunca sirven archivos ocultos como `.git` o `.env` (D-120).
+- `apply --takeover` ya no se detiene cuando el certificado actual no cubre un alias nuevo: toma el
+  sitio con el certificado del dominio principal y pide uno completo (D-121).
+- `install.sh --upgrade` renueva la regla de sudoers y el servicio del panel, y lo reinicia con la
+  versión nueva; ya no hace falta `hangar module enable panel` después de actualizar (D-122).
 - El workflow de Conectar repo se arma con un asistente: pregunta la rama de cada entorno y cómo
   se compila la app (Vite, Angular, Ionic, Create React App u otro; carpeta resultante, comando de
   build, carpeta del package.json y versión de Node; en APIs, el comando de pruebas). Las respuestas

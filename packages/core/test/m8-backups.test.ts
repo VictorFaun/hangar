@@ -102,6 +102,21 @@ describe('backup run', () => {
     expect(status).toMatchObject({ ok: true, remote: { ok: true }, units: { 'api-tienda-prod': { file: expect.stringContaining('20261212.sql.gz') } } });
   });
 
+  it('shared_dirs: un tar.gz diario de las carpetas junto al dump, también el domingo en weekly (D-117)', async () => {
+    env = await setup({ now: at('2026-12-13T03:00:00Z') }); // domingo
+    await env.put('etc/hangar/apps/api-tienda.yml', API.replace('type: api\n', 'type: api\nshared_dirs: [uploads, private_uploads]\n'));
+    await env.put('srv/hangar/apps/api-tienda/prod/shared/uploads/a.jpg', 'x');
+    const r = await backupRun(env.sys, await loadConfig(env.sys.paths));
+    expect(r.errors).toEqual([]);
+    // private_uploads no existe todavía: solo va uploads.
+    expect(r.files).toEqual([{ ref: 'api-tienda@prod', file: expect.stringMatching(/daily[\\/]20261213\.files\.tar\.gz$/), dirs: ['uploads'] }]);
+    const call = env.runner.calls.find((c) => c.file === 'bash' && c.args[2] === 'hangar-files')!;
+    expect(call.args.slice(4).map((a) => a.replaceAll('\\', '/'))).toEqual([expect.stringMatching(/api-tienda\/prod\/shared$/), 'uploads']);
+    expect(await exists(path.join(env.sys.paths.backupWeeklyDir(prod), '20261213.files.tar.gz'))).toBe(true);
+    // qa no tiene backups.daily: tampoco archivos.
+    expect(r.files.some((f) => f.ref === 'api-tienda@qa')).toBe(false);
+  });
+
   it('idempotente en el mismo día; el domingo copia a weekly; retención por cantidad', async () => {
     env = await setup({ now: at('2026-12-10T03:00:00Z') });
     const p = env.sys.paths;

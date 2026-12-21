@@ -90,6 +90,7 @@ const PROJECT_ENV_FIELDS = new Set([
   'domains',
   'aliases',
   'redirect_aliases',
+  'redirect_except',
   'branch',
   'deploy',
   'protected',

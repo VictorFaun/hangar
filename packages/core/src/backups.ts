@@ -79,6 +79,8 @@ export interface BackupRunReport {
   ok: boolean;
   databases: { ref: string; file?: string; weekly?: string; skipped?: string }[];
   envs: string[];
+  /** Archivos de las carpetas compartidas (D-117). */
+  files: { ref: string; file: string; dirs: string[] }[];
   certs?: string;
   remote?: { ok: boolean; error?: string; skipped?: string };
   pruned: number;
@@ -116,6 +118,41 @@ async function dbBackupFor(sys: Sys, u: ResolvedEnv, state: State, today: string
   }
   report.pruned += (await pruneByCount(sys, dailyDir, '.sql.gz', u.backups.keep_daily)).length;
   report.databases.push(entry);
+}
+
+/** Script fijo: los nombres de carpeta van como argumentos posicionales. */
+const FILES_SCRIPT = 'set -o pipefail; out="$1"; dir="$2"; shift 2; umask 077; tar -czf "$out.partial" -C "$dir" -- "$@" && mv -f "$out.partial" "$out" || { rm -f "$out.partial"; exit 1; }';
+export const FILES_SUFFIX = '.files.tar.gz';
+
+/**
+ * Archivos de las carpetas compartidas (`shared_dirs`, D-117): un tar.gz por día junto al dump de la
+ * base, con la misma retención. Son datos de la app (fotos, comprobantes), no se pueden regenerar.
+ */
+async function filesBackupFor(sys: Sys, u: ResolvedEnv, today: string, report: BackupRunReport): Promise<void> {
+  if (u.shared_dirs.length === 0 || !u.backups.daily) return;
+  const id = idOf(u);
+  const present: string[] = [];
+  for (const d of u.shared_dirs) if (await exists(path.join(sys.paths.sharedDir(id), ...d.split('/')))) present.push(d);
+  if (present.length === 0) return;
+  const dailyDir = sys.paths.backupDailyDir(id);
+  await ensureDir(sys, dailyDir, { mode: 0o700, owner: 'root', group: 'root' });
+  const file = path.join(dailyDir, `${today}${FILES_SUFFIX}`);
+  if (!(await exists(file))) {
+    const r = await mutate(sys, 'bash', ['-c', FILES_SCRIPT, 'hangar-files', file, sys.paths.sharedDir(id), ...present], {}, `respaldo de ${present.join(', ')}`);
+    if (r.exitCode !== 0) throw new HangarError(`no se pudo respaldar ${present.join(', ')}: ${r.stderr.trim()}`);
+  }
+  report.files.push({ ref: u.ref, file, dirs: present });
+  if (sys.now().getUTCDay() === 0) {
+    const weeklyDir = sys.paths.backupWeeklyDir(id);
+    await ensureDir(sys, weeklyDir, { mode: 0o700, owner: 'root', group: 'root' });
+    const weekly = path.join(weeklyDir, `${today}${FILES_SUFFIX}`);
+    if (!(await exists(weekly))) {
+      record(sys, { action: 'write', target: weekly, detail: 'copia semanal de archivos' });
+      if (!sys.dryRun) await fs.copyFile(file, weekly);
+    }
+    report.pruned += (await pruneByCount(sys, weeklyDir, FILES_SUFFIX, u.backups.keep_weekly)).length;
+  }
+  report.pruned += (await pruneByCount(sys, dailyDir, FILES_SUFFIX, u.backups.keep_daily)).length;
 }
 
 async function envBackupFor(sys: Sys, u: ResolvedEnv, today: string, report: BackupRunReport): Promise<void> {
@@ -204,7 +241,7 @@ export async function backupRun(sys: Sys, model: ConfigModel): Promise<BackupRun
     const state = await readState(sys);
     const today = dayStamp(sys.now());
     const status = await readBackupStatus(sys);
-    const report: BackupRunReport = { ok: true, databases: [], envs: [], pruned: 0, errors: [] };
+    const report: BackupRunReport = { ok: true, databases: [], envs: [], files: [], pruned: 0, errors: [] };
     const units = unitsWithState(model, state);
     const mysql = model.server.modules?.mysql !== false;
     for (const u of units) {
@@ -212,6 +249,11 @@ export async function backupRun(sys: Sys, model: ConfigModel): Promise<BackupRun
         if (mysql) await dbBackupFor(sys, u, state, today, report, status);
       } catch (e) {
         report.errors.push(`${u.ref}: ${(e as Error).message}`);
+      }
+      try {
+        await filesBackupFor(sys, u, today, report);
+      } catch (e) {
+        report.errors.push(`${u.ref} (archivos): ${(e as Error).message}`);
       }
       try {
         await envBackupFor(sys, u, today, report);

@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import { audited } from '../audit';
-import { certMode, ensureCertificate, existingCertificate, certPaths, type CertPaths, type CertRequest } from '../certs';
+import { certMode, ensureCertificate, existingCertificate, findExistingCert, certPaths, type CertPaths, type CertRequest } from '../certs';
 import { orderUnits, getApp, findUnits, portRange, type ConfigModel } from '../config/load';
 import type { ResolvedEnv } from '../config/types';
 import { checkDomains, dnsAdvice, dnsCheckEnabled } from '../dns';
@@ -129,6 +129,13 @@ export async function ensureUnitDirs(sys: Sys, u: ResolvedEnv): Promise<boolean>
   changed = (await ensureDir(sys, p.releasesDir(id), { mode: 0o750, owner: APPS_USER, group })) || changed;
   changed = (await ensureDir(sys, p.sharedDir(id), { mode: 0o750, owner: APPS_USER, group: APPS_USER })) || changed;
   changed = (await ensureDir(sys, p.logsDir(id), { mode: 0o750, owner: APPS_USER, group: APPS_USER })) || changed;
+  for (const rel of u.shared_dirs) {
+    // Carpetas compartidas (D-117) y sus intermedias, de apps; lo que ya tienen adentro no se toca.
+    const parts = rel.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      changed = (await ensureDir(sys, path.join(p.sharedDir(id), ...parts.slice(0, i)), { mode: 0o750, owner: APPS_USER, group: APPS_USER })) || changed;
+    }
+  }
   if (u.type === 'api') {
     // Respaldos: la carpeta del entorno es root:hangar (apps entra a snapshots/ al migrar).
     changed = (await ensureDir(sys, path.dirname(p.backupEnvDir(id)), { mode: 0o750, owner: 'root', group: 'hangar' })) || changed;
@@ -371,11 +378,17 @@ async function applyNginx(
   }
   let cert = await existingCertificate(sys, req, ctx.reuseCert);
   const legacy = legacySites.map((s) => s.entry);
+  let takenOver = false;
 
   if (!cert && mode !== 'self-signed') {
-    if (legacySites.length > 0) {
+    // Takeover sin un certificado que cubra todos los nombres (D-121): hangar toma el sitio con el
+    // certificado que ya tiene el dominio principal, que sigue funcionando, y con su vhost (que
+    // incluye acme.conf) pide el certificado completo. Solo los alias pueden ver unos segundos el
+    // certificado anterior.
+    const partial = legacySites.length > 0 ? await findExistingCert(sys, [u.domain!]) : undefined;
+    if (legacySites.length > 0 && !partial) {
       throw new HangarError(
-        `${u.ref}: ${legacy.join(', ')} sirve hoy ${u.domain} y no hay un certificado que cubra ${domains.join(', ')}. ` +
+        `${u.ref}: ${legacy.join(', ')} sirve hoy ${u.domain} y no hay ningún certificado de ${u.domain} en ${path.join(sys.paths.letsencryptDir, 'live')}. ` +
           'Para no cortar el sitio, emite el certificado con el vhost actual (certbot) o quita los alias nuevos, y vuelve a correr apply.',
       );
     }
@@ -386,7 +399,13 @@ async function applyNginx(
         throw new HangarError(`${u.ref}: estos dominios no apuntan a este servidor; no se pide el certificado:\n${dnsAdvice(model.server, sys, failed)}`);
       }
     }
-    if (!sys.dryRun) {
+    if (partial) {
+      sys.log.step(`${u.ref}: hangar toma ${legacy.join(', ')} con el certificado ${partial} (cubre ${u.domain}) y pide uno para ${domains.join(', ')}…`);
+      const step1 = await renderVhost(sys, { ...base, httpOnly: false, cert: certPaths(sys, mode, partial) });
+      const cut = await legacyTakeover(sys, u, legacySites);
+      if (!sys.dryRun) changed = (await applyNginxChanges(sys, [global, ...extra, ...cut, ...vhostChanges(sys, u.vhost, step1)])) || changed;
+      takenOver = true;
+    } else if (!sys.dryRun) {
       // Paso 1: vhost solo HTTP con acme.conf. Si ya hay un certificado anterior (por ejemplo
       // al agregar un alias), se mantiene el HTTPS con ese certificado para no cortar el sitio.
       const previous = (await exists(certPaths(sys, mode, req.certName).fullchain)) ? certPaths(sys, mode, req.certName) : undefined;
@@ -396,10 +415,18 @@ async function applyNginx(
   }
   if (!cert) {
     sys.log.step(`Certificado para ${domains.join(', ')}…`);
-    cert = await ensureCertificate(sys, req, ctx.reuseCert);
+    try {
+      cert = await ensureCertificate(sys, req, ctx.reuseCert);
+    } catch (err) {
+      if (!takenOver) throw err;
+      throw new HangarError(
+        `${(err as Error).message}\n${u.ref} ya lo sirve hangar con el certificado anterior: ${u.domain} funciona, los alias pueden mostrar un aviso de certificado. ` +
+          `Revisa que los alias apunten a este servidor y vuelve a correr hangar apply ${u.ref}. La configuración anterior quedó en ${sys.paths.legacyDir}.`,
+      );
+    }
     changed = true;
   }
-  const takeover = await legacyTakeover(sys, u, legacySites);
+  const takeover = takenOver ? [] : await legacyTakeover(sys, u, legacySites);
   const full = await renderVhost(sys, { ...base, httpOnly: false, cert: cert.paths as CertPaths });
   const replaced: NginxChange[] = ctx.replaces
     ? [
