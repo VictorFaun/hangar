@@ -938,3 +938,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - la lógica vive en `core/src/panel/users.ts`. panel-api la usa con la base del panel, que ya es suya, sin sudo ni comandos nuevos en sudoers. Los cambios quedan en los eventos de acceso (página Accesos), no en `audit.log`, porque panel-api no escribe ahí;
   - la contraseña la escribe o la genera el admin (20 caracteres, en el navegador) y se valida igual que en la CLI.
 - Alternativas descartadas: que cada usuario inscriba su 2FA en el primer ingreso (con solo la contraseña alguien podría inscribir el suyo); pasar por `sudo hangar panel user add` (agrega reglas de sudoers con contraseñas y argumentos libres, y panel-api ya maneja la base); dejar que un admin cambie su propio 2FA desde la web (una sesión robada bastaría para quedarse con la cuenta).
+
+## D-115 – Las IP del servidor dentro del servicio del panel
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: en el VPS del usuario, crear una app desde el panel falló con "uv_interface_addresses returned Unknown system error 97". El servicio `hangar-panel` tiene `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`; el hangar que el panel llama por sudo hereda ese filtro, y Node necesita netlink para leer las interfaces. Pasa al revisar el DNS de un dominio nuevo y al armar `<SERVIDOR>_HOST` en Conectar repo, si `server.public_ip` no está en `server.yml`. Las pruebas no lo vieron porque llamaban a hangar por sudo fuera del servicio.
+- Decisión: `localAddresses` lee las IP de `/proc/net/fib_trie` y `/proc/net/if_inet6` si Node no puede (sin cambiar nada del servicio, así basta con actualizar hangar), y el servicio del panel permite `AF_NETLINK` desde la próxima vez que se active el módulo. Mientras tanto, `server.public_ip` en `server.yml` lo evita.
+- Alternativas descartadas: quitar `RestrictAddressFamilies` (perder una restricción para leer una lista de IP); exigir `server.public_ip` (rompe configuraciones que funcionaban desde la terminal).

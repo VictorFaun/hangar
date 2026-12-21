@@ -5,6 +5,8 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Corrige el error "uv_interface_addresses returned Unknown system error 97" al crear una app o
+  conectar un repo desde el panel, cuando `server.public_ip` no está en `server.yml` (D-115).
 - Página **Usuarios** en el panel (admin): la lista de usuarios y agregar, cambiar el rol, dar una
   contraseña o un 2FA nuevos y quitar, con tu código TOTP. El QR del usuario nuevo se muestra una
   sola vez. Tu propio usuario y el último admin se cambian desde el servidor (D-114).

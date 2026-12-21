@@ -3,6 +3,7 @@
  * registro de cambios y salida para personas.
  */
 import { resolve4, resolve6 } from 'node:dns/promises';
+import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +113,30 @@ export function defaultPackageDir(): string {
   return path.resolve(path.dirname(script), '..');
 }
 
+/** IPv4 locales de /proc/net/fib_trie: las entradas "/32 host LOCAL", sin loopback. */
+export function procIpv4(text: string): string[] {
+  const out = new Set<string>();
+  let last = '';
+  for (const line of text.split('\n')) {
+    const ip = /[|+]-- (\d+\.\d+\.\d+\.\d+)\s*$/.exec(line);
+    if (ip) last = ip[1]!;
+    else if (/\/32 host LOCAL/.test(line) && last && !last.startsWith('127.')) out.add(last);
+  }
+  return [...out];
+}
+
+/** IPv6 globales de /proc/net/if_inet6 (sin loopback ni link-local), en forma corta. */
+export function procIpv6(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const [hex, , , scope, , name] = line.trim().split(/\s+/);
+    if (!hex || hex.length !== 32 || scope !== '00' || name === 'lo') continue;
+    const full = hex.match(/.{4}/g)!.join(':');
+    out.push(new URL(`http://[${full}]/`).hostname.slice(1, -1));
+  }
+  return out;
+}
+
 export const realNet: Net = {
   fetch: (...args) => fetch(...args),
   async resolveHost(host: string) {
@@ -126,10 +151,22 @@ export const realNet: Net = {
     return out;
   },
   localAddresses() {
-    return Object.values(networkInterfaces())
-      .flat()
-      .filter((i): i is NonNullable<typeof i> => Boolean(i) && !i!.internal)
-      .map((i) => i.address);
+    try {
+      return Object.values(networkInterfaces())
+        .flat()
+        .filter((i): i is NonNullable<typeof i> => Boolean(i) && !i!.internal)
+        .map((i) => i.address);
+    } catch {
+      // Sin netlink (el servicio del panel limita las familias de sockets): se leen de /proc.
+      const read = (f: string) => {
+        try {
+          return readFileSync(f, 'utf8');
+        } catch {
+          return '';
+        }
+      };
+      return [...procIpv4(read('/proc/net/fib_trie')), ...procIpv6(read('/proc/net/if_inet6'))];
+    }
   },
   async sendMail(msg) {
     const { createTransport } = await import('nodemailer');

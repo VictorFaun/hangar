@@ -23,7 +23,8 @@ UMask=0077
 # Sin NoNewPrivileges ni ProtectSystem: panel-api llama a hangar por sudo y ese proceso
 # hereda el espacio de nombres de este servicio (ver D-071).
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK: para leer las IP del servidor (revisar el DNS de un dominio nuevo, D-115).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictRealtime=yes
 MemoryMax=256M
 
