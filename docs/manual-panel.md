@@ -2,7 +2,7 @@
 
 Guía para usar Hangar desde su panel web: qué hace, qué hay en cada pantalla, qué botones apretar y qué rellenar para publicar una app nueva o para pasar a Hangar una app que ya corre en el servidor. Al final está el plan recomendado para mover una app concreta (web + API en repos separados, solo producción).
 
-Corresponde a Hangar **1.0.0-rc.4**. Lo que solo se puede hacer por terminal está marcado con **[terminal]**.
+Corresponde a Hangar **1.0.0-rc.5**. Lo que solo se puede hacer por terminal está marcado con **[terminal]**.
 
 ---
 
@@ -73,7 +73,7 @@ Lo que hace por cada app:
 | **Estado** | La revisión del servidor (lo mismo que `hangar doctor`) y el informe completo, con **Copiar resumen** y **Copiar informe completo**. Sirve para pedir ayuda: no incluye contraseñas ni llaves. |
 | **Seguridad** | Medidas opcionales (SSH solo con llave, root sin contraseña, máximo de intentos SSH, firewall, fail2ban, actualizaciones automáticas). Hangar no activa ninguna sola; cada una explica qué hace, a quién afecta y su comando. |
 | **Auditoría** | Todo lo que cambió, con quién, cuándo y desde dónde. Buscador. |
-| **Servidor** (admin) | Versión de hangar y botón **Actualizar** (solo versiones finales; las candidatas como rc.4 se instalan por terminal), **Workflows antiguos** y **Secretos del servidor** (por ejemplo `github.token`, para consultar versiones nuevas si el repo de hangar es privado). |
+| **Servidor** (admin) | Versión de hangar y botón **Actualizar** (solo versiones finales; las candidatas como rc.5 se instalan por terminal), **Workflows antiguos** y **Secretos del servidor** (por ejemplo `github.token`, para consultar versiones nuevas si el repo de hangar es privado). |
 | **Usuarios** (admin) | Lista de usuarios, **Agregar usuario** (datos → QR del 2FA, que se muestra una sola vez), cambiar rol, **Contraseña**, **2FA nuevo**, **Quitar**. |
 | **Accesos** (admin) | Ingresos, intentos fallidos y bloqueos del panel. |
 
@@ -88,7 +88,7 @@ Lo que hace por cada app:
 - **Si es una API**:
   - escucha en `process.env.PORT` (hangar elige el puerto);
   - se conecta a la base con `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD` (hangar las genera). Con `mysql2` agrega `allowPublicKeyRetrieval: true` a la conexión;
-  - tiene una ruta de salud que responde 200, por defecto `GET /health`;
+  - tiene una ruta de salud que responde 200, por defecto `GET /health`. Si es otra (por ejemplo `/api/v1/health`), se indica en `healthcheck` (sección 5);
   - lo que necesita para correr y migrar está en `dependencies`, no en `devDependencies`: en el servidor se instalan solo las de producción;
   - arranca con `scripts.start` = `node <archivo>` o con `main` del `package.json`;
   - **no se compila en el servidor**. Si es TypeScript o tiene build, compila en GitHub poniendo como comando de pruebas `npm run build && npm test --if-present`: la carpeta compilada viaja en el paquete.
@@ -107,7 +107,7 @@ Menú **Apps** → botón **Nueva app**.
    - En un proyecto, **Repositorio de la API** y **Repositorio de la web**. Si están en repos separados, llena los dos; si dejas vacío el de la web, se entiende que está en el mismo repo de la API.
 4. Solo en proyectos, **¿Dónde responde la API?**:
    - **En su propio dominio** (`tienda.cl` y `api.tienda.cl`), con CORS ya configurado;
-   - **Bajo /api de la web** (`tienda.cl/api`).
+   - **Bajo /api de la web** (`tienda.cl/api`). La API recibe las rutas sin el prefijo. Si espera sus rutas completas o usa varias (`/api/v1`, `/socket.io`), después agrega `api_paths` en Configuración (sección 5).
 5. Solo en APIs y proyectos, **Migraciones**:
    - **Archivos SQL (migrations/\*.sql)**: viene marcada por defecto. Hangar aplica en orden los `.sql` de esa carpeta.
    - **Un comando propio**: aparece el campo **Comando** (por ejemplo `npm run migrate`, `npx sequelize-cli db:migrate`, `npx knex migrate:latest`, `npx prisma migrate deploy`).
@@ -328,64 +328,98 @@ Ambos caminos terminan con un paso **[terminal]**: `sudo hangar apply <app> --ta
 
 ---
 
-## 9. Ejemplo: plan para mover la app web + API
+## 9. Ejemplo: plan para mover Mi Club
 
 **Situación**:
-- una app que hoy corre en el mismo servidor, fuera de hangar: una web y una API Node con MySQL;
-- la web y la API están en **repos separados**;
-- la API tiene comandos propios de migración;
+- Mi Club corre hoy en el mismo servidor, fuera de hangar: una web Ionic/Angular (PWA) y una API Node (Express, Socket.IO) con MySQL;
+- la web y la API están en **repos separados** (`VictorFaun/adminclub-app` y `VictorFaun/adminclub-api`);
+- la API espera sus rutas completas bajo el dominio de la web: `/api/v1`, `/uploads` y `/socket.io`;
+- la API guarda archivos subidos en `uploads/` y `private_uploads/`;
+- las migraciones se corren con un comando propio (`npm run db:migrate`);
+- dominios: `miclub.thedifference.pro` (el principal) y `adminclub.thedifference.pro` (el antiguo, que tiene que redirigir sin cortar a las PWA ya instaladas);
 - por ahora solo **prod**; más adelante, otros entornos.
 
-**Recomendación**: camino A. Un **proyecto** en hangar con dominios provisorios y **una base nueva con copia de los datos**. La app original no sufre cambios hasta el final y el único corte son unos minutos.
+**Recomendación**: camino A. Un **proyecto** con la API **bajo la web** (`api_paths`), un dominio provisorio y **una base nueva con copia de los datos**. La app original no se toca hasta el final y el único corte son unos minutos.
 
-En los ejemplos, `mi-app`, `midominio.cl`, `TuUsuario/mi-web` y `TuUsuario/mi-api` se reemplazan por los reales.
+**Necesita hangar 1.0.0-rc.5 o posterior** (`shared_dirs`, `api_paths`, `redirect_except` y el certificado parcial en el takeover). Para actualizar: `sudo ./install.sh --upgrade` desde el paquete descomprimido.
+
+En los comandos, `<proceso-viejo>` es el nombre del proceso actual en PM2 y `base_vieja` el de la base actual.
 
 ### 9.1 Reunir antes
 
-- Los dominios actuales de la web y de la API.
-- El nombre de la base actual: es `base_vieja` en los comandos.
+- El nombre de la base actual (`base_vieja`).
 - El `.env` actual de la API: qué variables usa y sus valores.
-- El nombre del proceso actual en PM2 y con qué usuario corre (`pm2 list`).
-- El comando de migración, en el `package.json` de la API.
-- Si la API compila (TypeScript, build) y dónde queda lo compilado.
-- La carpeta resultante del build de la web, y cómo sabe la web la URL de la API: fija en el build o leída al cargar.
-- Si la API guarda archivos en disco (imágenes subidas, etc.): qué carpetas. Van en `shared_dirs` y se copian aparte (9.5).
-- Si la API espera sus rutas completas bajo el dominio de la web (`/api/v1`, `/socket.io`): entonces va bajo la web con `api_paths`, no en su propio dominio.
+- El proceso actual en PM2 y con qué usuario corre (`pm2 list`).
+- La carpeta actual de la API, donde están `uploads/` y `private_uploads/` (en los ejemplos, `/var/www/adminclub/api`).
+- El archivo de Nginx actual, para confirmar que solo atiende `miclub` y `adminclub`. Si atiende otro dominio, el takeover se detiene y lo lista.
 
 ### 9.2 Preparar el código (en los repos)
 
-**API**:
+**API** (`adminclub-api`):
 - escucha en `process.env.PORT`;
-- se conecta con `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`, y con `allowPublicKeyRetrieval: true` si usa `mysql2`;
-- la configuración de migraciones lee esas mismas variables;
-- tiene `GET /health` que responde 200;
-- la herramienta de migración está en `dependencies`.
+- se conecta con `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`, con `allowPublicKeyRetrieval: true` en `mysql2`;
+- `migrate.js` lee esas mismas variables. Recibe también el resto del `.env` (los `JWT_*`), así que hacerlo más robusto es opcional;
+- tiene una ruta de salud que responde 200. Como es `/api/v1/health`, va en `healthcheck` (9.4);
+- `sharp`, `@napi-rs/canvas`, `bcrypt` y la herramienta de migración están en `dependencies`;
+- el repo **no** trae archivos en `uploads/` ni `private_uploads/`. Puede traerlas vacías, con un `.gitkeep`.
 
-**Web**: lo mejor es que lea la URL de la API al cargar, desde `assets/config.json`. En un proyecto, hangar escribe ese archivo en cada deploy con `apiUrl` igual a la URL de la API de ese entorno. Así, al cambiar de dominio provisorio a definitivo no hay que recompilar. Si la URL está fija en el build, mientras pruebas tiene que apuntar al dominio provisorio de la API.
+**Web** (`adminclub-app`): en `environment.prod.ts`, la URL de la API **relativa**, `/api/v1`, y Socket.IO conectando al mismo origen (sin URL). Con `api_paths` la API responde en el mismo dominio que la web, así que esa URL sirve igual en el dominio provisorio y en el definitivo: **no hay que recompilar en el corte**.
 
 ### 9.3 DNS
 
-Crea dos registros A provisorios apuntando a la IP del VPS: `nuevo.midominio.cl` (web) y `api-nuevo.midominio.cl` (API).
+Un solo registro A provisorio, apuntando a la IP del VPS: `miclub-nuevo.thedifference.pro`. La API va bajo ese mismo dominio y no necesita registro propio.
 
 ### 9.4 Crear el proyecto (panel)
 
 Apps → **Nueva app**:
 
 1. **Proyecto web + API**.
-   - Nombre: `mi-app`.
-   - Repositorio de la API: `TuUsuario/mi-api`.
-   - Repositorio de la web: `TuUsuario/mi-web`.
-   - **¿Dónde responde la API?**: **En su propio dominio**.
-   - **Migraciones**: **Un comando propio** y el comando real (por ejemplo `npm run migrate`).
+   - Nombre: `mi-club`.
+   - Repositorio de la API: `VictorFaun/adminclub-api`.
+   - Repositorio de la web: `VictorFaun/adminclub-app`.
+   - **¿Dónde responde la API?**: **Bajo /api de la web**.
+   - **Migraciones**: **Un comando propio**, `npm run db:migrate`.
    - **Continuar**.
 2. Una sola fila:
    - Entorno: `prod`;
-   - Web: `nuevo.midominio.cl`;
-   - API: `api-nuevo.midominio.cl`;
+   - Web: `miclub-nuevo.thedifference.pro`;
    - Base de datos: el nombre sugerido. **No** pongas el de la base vieja: la idea es una base nueva;
-   - Rama: `main`, o la que usen;
+   - Rama: `main`;
    - **Continuar**.
-3. Revisa que el DNS tenga ✓ en los dos dominios, deja marcada **Aplicar ahora** y aprieta **Crear proyecto**.
+3. Revisa que el DNS tenga ✓, deja marcada **Aplicar ahora** y aprieta **Crear proyecto**.
+
+Luego, **antes del primer deploy**, completa el registro: Administrar → **Configuración** → editor del registro. Agrega `api_paths` al nivel del proyecto y, dentro de cada componente, lo que falta. El asistente ya escribió `routing`, los repos y las migraciones. Debe quedar así:
+
+```yaml
+name: mi-club
+routing: same-domain
+api_paths: [/api/v1, /uploads, /socket.io]
+components:
+  api:
+    type: api
+    repo: VictorFaun/adminclub-api
+    healthcheck: /api/v1/health
+    shared_dirs: [uploads, private_uploads]
+    migrations:
+      tool: command
+      command: npm run db:migrate
+    nginx:
+      max_body_size: 25m
+      locations:
+        /socket.io/: { proxy_timeout: 86400s }
+  web:
+    type: static
+    repo: VictorFaun/adminclub-app
+    nginx:
+      cache_static: true
+environments:
+  prod:
+    branch: main
+    domains:
+      web: miclub-nuevo.thedifference.pro
+```
+
+**Ver cambios** → revisa que la API quede en `/api/v1`, `/uploads` y `/socket.io` → **Guardar y aplicar**. Hangar crea `shared/uploads` y `shared/private_uploads`.
 
 ### 9.5 Copiar los datos [terminal]
 
@@ -393,18 +427,14 @@ En el panel, Administrar → **Configuración** muestra el nombre de la base nue
 
 ```bash
 sudo mysqldump --single-transaction --routines --triggers base_vieja | sudo mysql base_nueva
-```
-
-Si la API guarda archivos, agrega antes `shared_dirs` en **Configuración** (sección 5) y copia cada carpeta:
-
-```bash
-sudo rsync -a --delete /ruta/vieja/api/uploads/ /srv/hangar/apps/mi-app/prod/api/shared/uploads/
-sudo chown -R hangar-apps:hangar-apps /srv/hangar/apps/mi-app/prod/api/shared/uploads
+sudo rsync -a --delete /var/www/adminclub/api/uploads/ /srv/hangar/apps/mi-club/prod/api/shared/uploads/
+sudo rsync -a --delete /var/www/adminclub/api/private_uploads/ /srv/hangar/apps/mi-club/prod/api/shared/private_uploads/
+sudo chown -R hangar-apps:hangar-apps /srv/hangar/apps/mi-club/prod/api/shared/uploads /srv/hangar/apps/mi-club/prod/api/shared/private_uploads
 ```
 
 ### 9.6 Variables de la API (panel)
 
-Administrar → selector en `prod` → elige el componente **api** → **Variables** → **Agregar variable**, una por cada variable del `.env` viejo. No copies las `DB_*` ni `PORT`, que hangar ya pone.
+Administrar → selector en `prod` → elige el componente **api** → **Variables** → **Agregar variable**, una por cada variable del `.env` viejo (`JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `RESEND_API_KEY`, `VAPID_*`…). No copies las `DB_*` ni `PORT`: hangar ya las pone.
 
 ### 9.7 Conectar los repos (panel)
 
@@ -416,48 +446,63 @@ Administrar → selector en `prod` → elige el componente **api** → **Variabl
    - crear los cuatro secrets del repo, y `VPS1_DEPLOY_KEY_PROTECTED` dentro de `production`.
 3. **Paso 4 de la API**:
    - Ramas: `prod` = `main`;
-   - Pruebas: el comando de pruebas. Si la API compila: `npm run build && npm test --if-present`;
+   - Pruebas: `npm test --if-present` (pasa aunque no haya pruebas) y carpeta del package.json `.`;
    - **Guardar y armar el archivo** y copiarlo al repo de la API con el nombre que indica (`.github/workflows/deploy-api.yml`).
 4. **Paso 4 de la web**:
-   - el framework y la carpeta resultante (Vite: `dist`);
+   - framework **Ionic**, carpeta resultante `www`, compilada **En GitHub**;
    - **Guardar y armar el archivo** y copiarlo al repo de la web (`.github/workflows/deploy-web.yml`).
 
 ### 9.8 Primer deploy y pruebas
 
-1. Push en el repo de la API y aprobar en GitHub. Revisa en Administrar → **Deploys** y **Logs**. Las migraciones corren sobre la copia: solo las que falten.
+1. Push en el repo de la API y aprobar en GitHub. Revisa en Administrar → **Deploys** y **Logs**. Las migraciones corren sobre la copia: solo las que falten. El healthcheck consulta `/api/v1/health`.
 2. Push en el repo de la web y aprobar.
-3. Probar todo en `https://nuevo.midominio.cl`: login, lectura y escritura de datos, archivos.
+3. Probar todo en `https://miclub-nuevo.thedifference.pro`: login, lectura y escritura de datos, subir y ver archivos (públicos y privados), notificaciones en vivo (Socket.IO).
 
 Si algo falla, la app original sigue intacta. Corrige y vuelve a hacer push.
 
-### 9.9 El cambio a los dominios originales (unos minutos de corte)
+### 9.9 El corte a los dominios originales (unos minutos de corte)
 
-1. **Detener la API antigua** para que nadie escriba en la base vieja: `pm2 stop <proceso>`, con el usuario que la corre.
-2. **[terminal]** Copiar los datos otra vez, con los mismos comandos del 9.5 (base y archivos). El dump incluye `DROP TABLE` por cada tabla, así que reemplaza lo copiado antes.
+1. **Detener la API antigua** para que nadie escriba en la base vieja: `pm2 stop <proceso-viejo>`, con el usuario que la corre.
+2. **[terminal]** Copiar los datos otra vez, con los mismos comandos del 9.5 (base y archivos). El dump incluye `DROP TABLE` por cada tabla y `rsync --delete` deja las carpetas iguales a las viejas, así que todo reemplaza lo copiado antes.
 3. **[terminal]** Cambiar los dominios en el registro, sin aplicar todavía:
    ```bash
-   sudo hangar edit mi-app --no-apply
+   sudo hangar edit mi-club --no-apply
    ```
-   Reemplaza `nuevo.midominio.cl` y `api-nuevo.midominio.cl` por los dominios originales y guarda. Si la app cambia además de dominio, el viejo va en `aliases` (con `redirect_except` si hace falta).
-   Si el certificado actual cubre el dominio pero no el alias, el `--takeover` del paso siguiente toma el sitio con ese certificado y pide uno nuevo que cubra los dos: el dominio principal no se corta.
-4. **[terminal]** Tomar los sitios antiguos de Nginx:
+   En `environments.prod`, deja:
+   ```yaml
+   prod:
+     branch: main
+     domains:
+       web: miclub.thedifference.pro
+     aliases:
+       web: [adminclub.thedifference.pro]
+     redirect_except:
+       web: [/api/v1, /socket.io, /sw.js]
+   ```
+   `adminclub` redirige a `miclub`, salvo esas rutas, que siguen funcionando para las PWA ya instaladas.
+4. **[terminal]** Tomar el sitio antiguo de Nginx:
    ```bash
-   sudo hangar apply mi-app --takeover
+   sudo hangar apply mi-club --takeover
    ```
-5. Si la URL de la API está fija en el build de la web, cámbiala al dominio original y haz push. Si la web lee `assets/config.json`, hangar ya la actualizó.
-6. Probar en los dominios originales y revisar con `sudo hangar doctor` o en **Estado**.
+   - Hoy hay dos certificados separados, uno de `miclub` y otro de `adminclub`. Hangar toma el sitio con el de `miclub` y enseguida pide uno que cubra los dos: `miclub` no se corta y `adminclub` puede mostrar unos segundos un aviso de certificado.
+   - Si certbot falla (por ejemplo, `adminclub` no apunta al servidor), el sitio queda en hangar con el certificado de `miclub` y el error dice qué revisar. Corrige y vuelve a correr `sudo hangar apply mi-club`.
+5. La web no cambia: su URL de la API es relativa (9.2).
+6. Probar en `https://miclub.thedifference.pro` y en `https://adminclub.thedifference.pro` (debe redirigir, salvo `/api/v1`, `/socket.io` y `/sw.js`). Revisa con `sudo hangar doctor` o en **Estado**.
 
 ### 9.10 Después
 
 - Deja la app antigua **detenida, sin borrarla**, unos días.
-  - Para volver atrás: la configuración de Nginx antigua está en `/var/lib/hangar/legacy` y la base vieja no se tocó.
-  - Cuando estés seguro, borra el proceso de PM2 (`pm2 delete <proceso>`) y, si quieres, la base vieja.
-- Borra los registros DNS provisorios.
+  - Para volver atrás: la configuración de Nginx antigua está en `/var/lib/hangar/legacy`, y la base y las carpetas viejas no se tocaron.
+  - Cuando estés seguro, borra el proceso de PM2 (`pm2 delete <proceso-viejo>`) y, si quieres, la base y las carpetas viejas.
+- Borra el registro DNS provisorio `miclub-nuevo`.
+- Los respaldos diarios de prod incluyen la base y un `tar.gz` de `uploads` y `private_uploads`.
 - Para sumar entornos (por ejemplo `qa`): Administrar → **Entornos** → **Nuevo entorno**.
-  - Copiar de `prod`, rama `qa`, dominios `qa.midominio.cl` y `qa-api.midominio.cl` (con su DNS).
-  - Opcional: copiar los datos anonimizados.
-  - Completar las variables vacías en **Variables**.
+  - Copiar de `prod`, rama `qa`, dominio `qa-miclub.thedifference.pro` (con su DNS). Al ir la API bajo la web, basta un dominio.
+  - Opcional: copiar los datos anonimizados. Los archivos subidos **no** se copian: las fichas pueden apuntar a archivos que en qa no existen.
+  - Completar las variables vacías en **Variables**. `RESEND_API_KEY` y `VAPID_*` quedan vacías, así qa no manda correos ni notificaciones reales hasta que las llenes.
   - Volver a **Conectar repo** para regenerar y reemplazar los dos workflows.
+
+**Para otra app**: el camino es el mismo. Si la API tiene su propio dominio, elige **En su propio dominio** en el paso 1, crea un registro DNS por dominio y omite `api_paths`. Si la web tiene la URL de la API fija en el build, recompila al cambiar de dominio, o haz que la lea de `assets/config.json`: en un proyecto, hangar lo escribe en cada deploy con `apiUrl` igual a la URL de la API de ese entorno.
 
 ---
 

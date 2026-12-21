@@ -177,7 +177,7 @@ La primera copia (para probar) es igual, sin el `pm2 stop`.
 
 - `migrate.js` más robusto (como planean). No es obligatorio, porque ya recibe los JWT.
 - `allowPublicKeyRetrieval: true` en `mysql2`.
-- `environment.prod.ts` apuntando a la API del dominio provisorio mientras se prueba, y de vuelta a `miclub.thedifference.pro` en el corte. Con `api_paths`, la API queda en el mismo dominio que la web, así que la URL puede ser relativa (`/api/v1`) y no cambia nunca: ni recompilar en el corte.
+- `environment.prod.ts` con la URL de la API relativa (`/api/v1`) y Socket.IO al mismo origen. Con `api_paths`, la API queda en el mismo dominio que la web, así que esa URL sirve en el dominio provisorio y en el definitivo: no hay que recompilar en el corte.
 - El repo de la API **no** debe traer `uploads/` ni `private_uploads/` con archivos, aunque puede traerlas vacías.
 - Nada de `npm test`: el comando de pruebas por defecto (`npm test --if-present`) pasa sin pruebas.
 
