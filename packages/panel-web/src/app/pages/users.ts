@@ -45,80 +45,12 @@ type Editing = { kind: 'new' } | { kind: 'password'; user: string };
         <h1>Usuarios</h1>
         <div class="sub">Quién entra al panel y qué puede hacer. Todos entran con contraseña y código 2FA.</div>
       </div>
-      <button class="primary" (click)="startNew()" [disabled]="editing()?.kind === 'new' || !!created()"><hangar-icon name="plus" [size]="15" />Agregar usuario</button>
+      <button class="primary" (click)="startNew()"><hangar-icon name="plus" [size]="15" />Agregar usuario</button>
     </header>
 
     <div class="page">
       @if (error()) {
         <div class="error-box">{{ error() }}</div>
-      }
-
-      @if (created(); as c) {
-        <section class="card created" aria-live="polite">
-          <div class="c-qr"><img [src]="c.totp.qr" width="200" height="200" [alt]="'Código QR del 2FA de ' + c.totp.username" /></div>
-          <div class="c-body">
-            <h2>{{ c.title }}</h2>
-            <p>Escanea el código con la app de autenticación de <strong>{{ c.totp.username }}</strong> (Google Authenticator, Authy o similar). <strong>Se muestra una sola vez</strong>: cuando cierres este cuadro no se puede volver a ver.</p>
-            <p class="muted">Si no puede escanearlo, que ingrese a mano esta clave en su app:</p>
-            <span class="valbox">
-              <code>{{ grouped(c.totp.secret) }}</code>
-              <button class="ghost sm" (click)="copy('secret', c.totp.secret)" aria-label="Copiar la clave"><hangar-icon [name]="copied() === 'secret' ? 'check' : 'copy'" [size]="14" /></button>
-            </span>
-            @if (c.password) {
-              <p class="muted">Contraseña generada:</p>
-              <span class="valbox">
-                <code>{{ c.password }}</code>
-                <button class="ghost sm" (click)="copy('pass', c.password)" aria-label="Copiar la contraseña"><hangar-icon [name]="copied() === 'pass' ? 'check' : 'copy'" [size]="14" /></button>
-              </span>
-            }
-            <p class="muted">Entrégale la contraseña y el código por canales distintos. En su primer ingreso usará el código de su app.</p>
-            <div class="c-actions"><button class="primary" (click)="closeCreated()">Listo, ya lo escaneó</button></div>
-          </div>
-        </section>
-      }
-
-      @if (editing(); as e) {
-        <section class="card">
-          <form class="editor" (submit)="$event.preventDefault(); submit()">
-            @if (e.kind === 'new') {
-              <h2>Usuario nuevo</h2>
-              <label class="field">
-                Usuario
-                <input name="username" [value]="username()" (input)="username.set($any($event.target).value.trim().toLowerCase())" autocomplete="off" spellcheck="false" placeholder="maria" maxlength="32" />
-                <span class="hint" [class.bad]="username() && !userOk()">Minúsculas, números, punto o guion; empieza con una letra (2 a 32).</span>
-              </label>
-              <fieldset class="roles">
-                <legend>Rol</legend>
-                @for (r of roles; track r.id) {
-                  <label class="role" [class.on]="role() === r.id">
-                    <input type="radio" name="role" [value]="r.id" [checked]="role() === r.id" (change)="role.set(r.id)" />
-                    <span><strong>{{ r.title }}</strong><span class="muted">{{ r.what }}</span></span>
-                  </label>
-                }
-              </fieldset>
-            } @else {
-              <h2>Contraseña nueva para {{ e.user }}</h2>
-              <p class="muted">Se cierran sus sesiones abiertas y se le quita el bloqueo si tenía uno.</p>
-            }
-            <label class="field">
-              Contraseña
-              <div class="secret">
-                <input name="password" [value]="password()" (input)="setPassword($any($event.target).value)" [type]="show() ? 'text' : 'password'" autocomplete="new-password" spellcheck="false" />
-                <button type="button" class="ghost sm" (click)="show.set(!show())" [attr.aria-label]="show() ? 'Ocultar' : 'Mostrar'"><hangar-icon name="eye" [size]="15" /></button>
-                <button type="button" class="ghost sm" (click)="generate()">Generar</button>
-              </div>
-              <span class="hint" [class.bad]="password() && password().length < minPassword">Mínimo {{ minPassword }} caracteres.{{ generated() && editing()?.kind === 'password' ? ' Cópiala antes de guardar: no se vuelve a mostrar.' : '' }}</span>
-            </label>
-            <div class="ed-actions">
-              <button type="button" class="ghost" (click)="cancel()">Cancelar</button>
-              <button type="submit" class="primary" [disabled]="busy() || !formOk()">
-                @if (busy()) {<span class="spinner"></span>}
-                {{ e.kind === 'new' ? 'Crear usuario' : 'Cambiar contraseña' }}
-              </button>
-            </div>
-            <p class="help">Pide tu código TOTP. Queda en Accesos.</p>
-          </form>
-        </section>
       }
 
       <section class="card">
@@ -167,6 +99,91 @@ type Editing = { kind: 'new' } | { kind: 'password'; user: string };
         También por comando, en el servidor: <span class="mono">sudo hangar panel user list | add | remove | password | reset-totp</span>. Desde ahí se cambian tu propio rol y tu 2FA, y se recupera el acceso si se pierde el del último admin.
       </p>
     </div>
+
+    @if (editing() || created()) {
+      <div class="overlay" (click)="backdrop()" (keydown.escape)="backdrop()">
+        <div class="modal" role="dialog" aria-modal="true" [attr.aria-label]="modalTitle()" (click)="$event.stopPropagation()">
+          @if (editing()?.kind === 'new' || created()?.isNew) {
+            <ol class="steps" aria-label="Pasos">
+              <li [class.on]="!created()" [class.done]="!!created()"><span>1</span>Datos</li>
+              <li [class.on]="!!created()"><span>2</span>Código 2FA</li>
+            </ol>
+          }
+          @if (created(); as c) {
+            <div class="m-head">
+              <h2>{{ c.title }}</h2>
+              <p>Escanea el código con la app de autenticación de <strong>{{ c.totp.username }}</strong> (Google Authenticator, Authy o similar). <strong>Se muestra una sola vez</strong>: cuando cierres esta ventana no se puede volver a ver.</p>
+            </div>
+            <div class="qr-row">
+              <div class="c-qr"><img [src]="c.totp.qr" width="184" height="184" [alt]="'Código QR del 2FA de ' + c.totp.username" /></div>
+              <div class="c-body">
+                <span class="lbl">Si no puede escanearlo, la clave para escribir a mano</span>
+                <span class="valbox">
+                  <code>{{ grouped(c.totp.secret) }}</code>
+                  <button type="button" class="ghost sm" (click)="copy('secret', c.totp.secret)" aria-label="Copiar la clave"><hangar-icon [name]="copied() === 'secret' ? 'check' : 'copy'" [size]="14" /></button>
+                </span>
+                @if (c.password) {
+                  <span class="lbl">Contraseña generada</span>
+                  <span class="valbox">
+                    <code>{{ c.password }}</code>
+                    <button type="button" class="ghost sm" (click)="copy('pass', c.password)" aria-label="Copiar la contraseña"><hangar-icon [name]="copied() === 'pass' ? 'check' : 'copy'" [size]="14" /></button>
+                  </span>
+                }
+                <p class="muted note">Entrégale la contraseña y el código por canales distintos. En su primer ingreso usará el código de su app.</p>
+              </div>
+            </div>
+            <div class="m-actions">
+              <button type="button" class="primary" (click)="closeCreated()">Listo, ya lo escaneó</button>
+            </div>
+          } @else if (editing(); as e) {
+            <form class="m-form" (submit)="$event.preventDefault(); submit()">
+              <div class="m-head">
+                @if (e.kind === 'new') {
+                  <h2>Agregar usuario</h2>
+                  <p>Completa sus datos. Al crearlo verás el código QR de su 2FA.</p>
+                } @else {
+                  <h2>Contraseña nueva para {{ e.user }}</h2>
+                  <p>Se cierran sus sesiones abiertas y se le quita el bloqueo si tenía uno.</p>
+                }
+              </div>
+              @if (e.kind === 'new') {
+                <label class="field">
+                  Usuario
+                  <input name="username" [value]="username()" (input)="username.set($any($event.target).value.trim().toLowerCase())" autocomplete="off" spellcheck="false" placeholder="maria" maxlength="32" />
+                  <span class="hint" [class.bad]="username() && !userOk()">Minúsculas, números, punto o guion; empieza con una letra (2 a 32).</span>
+                </label>
+                <fieldset class="roles">
+                  <legend>Rol</legend>
+                  @for (r of roles; track r.id) {
+                    <label class="role" [class.on]="role() === r.id">
+                      <input type="radio" name="role" [value]="r.id" [checked]="role() === r.id" (change)="role.set(r.id)" />
+                      <span><strong>{{ r.title }}</strong><span class="muted">{{ r.what }}</span></span>
+                    </label>
+                  }
+                </fieldset>
+              }
+              <label class="field">
+                Contraseña
+                <div class="secret">
+                  <input name="password" [value]="password()" (input)="setPassword($any($event.target).value)" [type]="show() ? 'text' : 'password'" autocomplete="new-password" spellcheck="false" />
+                  <button type="button" class="ghost sm" (click)="show.set(!show())" [attr.aria-label]="show() ? 'Ocultar' : 'Mostrar'"><hangar-icon name="eye" [size]="15" /></button>
+                  <button type="button" class="ghost sm" (click)="generate()">Generar</button>
+                </div>
+                <span class="hint" [class.bad]="password() && password().length < minPassword">Mínimo {{ minPassword }} caracteres.{{ generated() && e.kind === 'password' ? ' Cópiala antes de guardar: no se vuelve a mostrar.' : '' }}</span>
+              </label>
+              <p class="help">Te pedirá tu código 2FA. Queda registrado en Accesos.</p>
+              <div class="m-actions">
+                <button type="button" (click)="cancel()" [disabled]="busy()">Cancelar</button>
+                <button type="submit" class="primary" [disabled]="busy() || !formOk()">
+                  @if (busy()) {<span class="spinner"></span>}
+                  {{ e.kind === 'new' ? 'Crear usuario' : 'Cambiar contraseña' }}
+                </button>
+              </div>
+            </form>
+          }
+        </div>
+      </div>
+    }
   `,
   styles: `
     .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; max-width: 1040px; }
@@ -181,14 +198,22 @@ type Editing = { kind: 'new' } | { kind: 'password'; user: string };
     .u-meta { font-size: 13px; padding-left: 36px; }
     .u-ctl { display: flex; align-items: center; gap: 4px; flex: none; }
     .u-ctl select { margin-right: 6px; min-width: 116px; }
-    .editor { display: grid; gap: 14px; padding: 16px 20px; max-width: 640px; }
-    .editor h2 { margin: 0; font-size: 15px; font-weight: 620; }
-    .editor p { margin: 0; }
+    .overlay { position: fixed; inset: 0; z-index: 45; background: var(--overlay); display: grid; place-items: center; padding: 20px; overflow: auto; animation: fade 0.12s ease-out; }
+    .modal { width: 560px; max-width: 100%; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 22px; display: grid; gap: 18px; animation: unfold 0.18s var(--ease); }
+    .m-form { display: grid; gap: 16px; }
+    .m-head h2 { margin: 0; font-size: 17px; font-weight: 640; }
+    .m-head p { margin: 6px 0 0; color: var(--text-2); line-height: 1.5; }
+    .m-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
+    .steps li { display: flex; align-items: center; gap: 8px; }
+    .steps span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font-size: 12px; font-weight: 650; }
+    .steps li.on { color: var(--text); font-weight: 600; }
+    .steps li.on span { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #fff); }
+    .steps li.done span { border-color: var(--ok-dot); color: var(--ok); }
     .hint { font-weight: 400; color: var(--muted); }
     .hint.bad { color: var(--bad); }
     .secret { display: flex; align-items: center; gap: 4px; }
     .secret input { flex: 1; font-family: var(--mono); }
-    .ed-actions { display: flex; gap: 8px; }
     .help { margin: 0; }
     .roles { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
     .roles legend { font-size: 12.5px; font-weight: 560; color: var(--text-2); margin-bottom: 6px; padding: 0; }
@@ -196,13 +221,12 @@ type Editing = { kind: 'new' } | { kind: 'password'; user: string };
     .role.on { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 6%, transparent); }
     .role input { margin-top: 3px; padding: 0; }
     .role > span { display: grid; gap: 2px; font-size: 13.5px; }
-    .created { display: flex; gap: 22px; padding: 18px 20px; align-items: flex-start; border-color: color-mix(in srgb, var(--focus) 45%, var(--border)); }
+    .qr-row { display: flex; gap: 18px; align-items: flex-start; }
     .c-qr { background: #fff; border-radius: var(--radius-sm); padding: 8px; flex: none; line-height: 0; }
-    .c-body { display: grid; gap: 8px; min-width: 0; }
-    .c-body h2 { margin: 0; font-size: 16px; }
-    .c-body p { margin: 0; max-width: 64ch; line-height: 1.5; }
-    .c-actions { margin-top: 6px; }
-    .valbox { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 520px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 2px 2px 10px; }
+    .c-body { display: grid; gap: 6px; min-width: 0; flex: 1; }
+    .c-body .lbl { font-size: 12.5px; font-weight: 560; color: var(--text-2); }
+    .c-body .note { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
+    .valbox { display: flex; align-items: center; gap: 4px; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 2px 2px 10px; }
     .valbox code { flex: 1; min-width: 0; font: 13px/1.5 var(--mono); color: var(--text); white-space: normal; overflow-wrap: anywhere; }
     .valbox button { flex: none; }
     .roles-help { padding: 12px 18px; }
@@ -219,7 +243,13 @@ type Editing = { kind: 'new' } | { kind: 'password'; user: string };
       .u-ctl { flex-wrap: wrap; }
       .u-ctl select { flex: 1; }
       .u-ctl .lbl { display: none; }
-      .created { flex-direction: column; align-items: center; }
+      .overlay { place-items: end stretch; padding: 0; }
+      .modal { width: 100%; max-height: 92vh; overflow: auto; border-radius: 12px 12px 0 0; border-bottom: 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom)); }
+      .m-actions { display: grid; grid-template-columns: 1fr 1fr; }
+      .m-actions button { min-height: 46px; }
+      .m-actions button:only-child { grid-column: 1 / -1; }
+      .qr-row { flex-direction: column; align-items: center; }
+      .c-body { width: 100%; }
       .roles-help dl { grid-template-columns: 1fr; }
     }
   `,
@@ -237,7 +267,7 @@ export class UsersPage implements OnInit {
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly editing = signal<Editing | null>(null);
-  protected readonly created = signal<{ title: string; totp: NewTotp; password?: string } | null>(null);
+  protected readonly created = signal<{ title: string; totp: NewTotp; password?: string; isNew: boolean } | null>(null);
   protected readonly username = signal('');
   protected readonly role = signal<Role>('lector');
   protected readonly password = signal('');
@@ -273,11 +303,17 @@ export class UsersPage implements OnInit {
   protected startNew(): void {
     this.resetForm();
     this.editing.set({ kind: 'new' });
+    this.focus('username');
   }
 
   protected startPassword(u: PanelUserRow): void {
     this.resetForm();
     this.editing.set({ kind: 'password', user: u.username });
+    this.focus('password');
+  }
+
+  private focus(name: string): void {
+    setTimeout(() => document.querySelector<HTMLInputElement>(`.modal input[name=${name}]`)?.focus());
   }
 
   protected cancel(): void {
@@ -312,7 +348,7 @@ export class UsersPage implements OnInit {
       if (e.kind === 'new') {
         const t = await this.api.act<NewTotp>('/api/users', { username: this.username(), role: this.role(), password: this.password() }, 'Crear un usuario necesita tu código TOTP.');
         if (!t) return;
-        this.created.set({ title: `Usuario ${t.username} creado`, totp: t, ...(this.generated() ? { password: this.password() } : {}) });
+        this.created.set({ title: `Usuario ${t.username} creado`, totp: t, isNew: true, ...(this.generated() ? { password: this.password() } : {}) });
       } else {
         const r = await this.api.send('PUT', `/api/users/${encodeURIComponent(e.user)}/password`, { password: this.password() }, 'Cambiar una contraseña necesita tu código TOTP.');
         if (r === undefined) return;
@@ -358,7 +394,7 @@ export class UsersPage implements OnInit {
     try {
       const t = await this.api.act<NewTotp>(`/api/users/${encodeURIComponent(u.username)}/totp`, {}, 'Dar un 2FA nuevo necesita tu código TOTP.');
       if (!t) return;
-      this.created.set({ title: `2FA nuevo para ${t.username}`, totp: t });
+      this.created.set({ title: `2FA nuevo para ${t.username}`, totp: t, isNew: false });
       await this.load();
     } catch (e) {
       this.toasts.show('bad', 'No se pudo cambiar el 2FA', errorText(e));
@@ -399,6 +435,19 @@ export class UsersPage implements OnInit {
 
   protected closeCreated(): void {
     this.created.set(null);
+  }
+
+  protected readonly modalTitle = computed(() => {
+    const c = this.created();
+    if (c) return c.title;
+    const e = this.editing();
+    return e?.kind === 'new' ? 'Agregar usuario' : e ? `Contraseña nueva para ${e.user}` : '';
+  });
+
+  /** Clic fuera o Escape: cierra el formulario, pero no el QR (se perdería). */
+  protected backdrop(): void {
+    if (this.created() || this.busy() || this.dialogs.current()) return;
+    this.cancel();
   }
 
   async copy(id: string, text: string): Promise<void> {
