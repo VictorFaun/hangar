@@ -11,6 +11,7 @@ import { registerOpsCommands } from './commands/ops';
 import { registerPanelCommands } from './commands/panel';
 import { registerRegistryCommands } from './commands/registry';
 import { registerSecretCommands } from './commands/secret';
+import { registerSecurityCommands } from './commands/security';
 import { registerSystemCommands } from './commands/system';
 
 const program = new Command();
@@ -38,6 +39,7 @@ registerDbCommands(program);
 registerBasicAuthCommands(program);
 registerCiCommands(program);
 registerSecretCommands(program);
+registerSecurityCommands(program);
 registerOpsCommands(program);
 registerInsightCommands(program);
 registerPanelCommands(program);

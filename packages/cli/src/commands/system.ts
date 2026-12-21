@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { doctorAlert, formatDoctor, formatReport, installerConfig, serverReport, loadConfig, regenerateAll, runDoctor, upgradeApply, upgradePlan, VERSION, writeSystemFiles } from '@hangar/core';
+import { applySecurity, doctorAlert, formatDoctor, formatReport, installerConfig, serverReport, loadConfig, regenerateAll, runDoctor, upgradeApply, upgradePlan, VERSION, writeSystemFiles } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { action } from '../run';
 
@@ -63,6 +63,21 @@ export function registerSystemCommands(program: Command): void {
           ...(opts.skipNginx ? { skipNginx: true } : {}),
         });
         out.info(changed ? 'Archivos del sistema actualizados.' : 'Archivos del sistema sin cambios.');
+        return 0;
+      }),
+    );
+
+  internal
+    .command('security')
+    .description('Aplica las medidas de seguridad de server.yml (SSH, firewall, fail2ban, actualizaciones; D-112)')
+    .option('--dry-run', 'muestra qué cambiaría sin aplicarlo')
+    .option('--server-yml <archivo>', 'server.yml a usar si todavía no está en /etc/hangar (dry-run del instalador)')
+    .action(
+      action(async (opts: { dryRun?: boolean; serverYml?: string }, cmd: Command) => {
+        const { sys, out } = cliSys({ ...cmd.optsWithGlobals<GlobalOptions>(), dryRun: Boolean(opts.dryRun) });
+        const model = await loadConfig(opts.serverYml ? { ...sys.paths, serverYml: opts.serverYml } : sys.paths);
+        const r = await applySecurity(sys, model.server);
+        out.info(r.changed ? 'Seguridad: actualizada.' : 'Seguridad: sin cambios.');
         return 0;
       }),
     );

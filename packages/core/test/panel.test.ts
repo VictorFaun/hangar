@@ -237,6 +237,11 @@ describe('regla de sudoers del panel', () => {
     await h.ciSetup(a, 'tienda');
     await h.ciKeys(a, 'tienda');
     expect(() => h.ciKeys(a, 'tienda --remove')).toThrow(/app inválid/);
+    await h.security(a);
+    await h.securityCheck(a, 'ssh_keys_only', 'on');
+    await h.securitySet(a, 'firewall', 'auto');
+    expect(() => h.securitySet(a, 'firewall --dry-run', 'on')).toThrow(/medida desconocida/);
+    expect(() => h.securitySet(a, 'firewall', 'on --check')).toThrow(/valor inválido/);
     await h.secretSet(a, 'github.token', 'ghp_x $(id)');
     await h.secretUnset(a, 'telegram.token');
     expect(calls.some((c) => c.includes('ghp_x'))).toBe(false);
@@ -262,7 +267,7 @@ describe('regla de sudoers del panel', () => {
     expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);
     const patterns = await sudoersPatterns();
     for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
-    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`, `${BIN} secret set github.token valor --json`, `${BIN} secret edit x --json`, `${BIN} self-update 1.1.0 --yes --json`, `${BIN} self-update --rollback --json`, `${BIN} ci rotate-keys --yes --json`, `${BIN} ci keys tienda --json`, `${BIN} doctor --alert --json`]) {
+    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`, `${BIN} secret set github.token valor --json`, `${BIN} secret edit x --json`, `${BIN} self-update 1.1.0 --yes --json`, `${BIN} self-update --rollback --json`, `${BIN} ci rotate-keys --yes --json`, `${BIN} ci keys tienda --json`, `${BIN} doctor --alert --json`, `${BIN} security apply --json`, `${BIN} security set firewall off --json`]) {
       expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
     }
   });

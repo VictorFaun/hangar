@@ -3,7 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 import { Dialogs } from './ui/dialogs';
-import type { AppGroup, AuditEntry, BackupList, CiSetup, EnvDetail, ServerReport, Me, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
+import type { AppGroup, AuditEntry, BackupList, CiSetup, EnvDetail, ServerReport, Me, MeasureSetting, SecurityChange, SecurityStatus, MigrateStatus, NewAppInput, PanelEvent, RegistryPreview, Role, ServerSecret, SystemInfo, UpdateCheck, VarsList } from './types';
 
 const RANK: Record<Role, number> = { lector: 0, operador: 1, admin: 2 };
 
@@ -98,6 +98,9 @@ export class Api {
   audit = (f: { app?: string; user?: string; command?: string; origin?: string; limit?: number }) => this.get<AuditEntry[]>('/api/audit', f);
   access = () => this.get<PanelEvent[]>('/api/access');
   report = () => this.get<ServerReport>('/api/report');
+  security = () => this.get<SecurityStatus>('/api/security');
+  /** Lo que haría activar o apagar una medida, sin cambiar nada (admin). */
+  securityCheck = (measure: string, value: MeasureSetting) => firstValueFrom(this.http.post<SecurityChange>(`/api/security/${enc(measure)}/check`, { value }));
   migrations = (app: string, env: string, component?: string) => this.get<MigrateStatus>(`/api/apps/${unitPath(app, env, component)}/migrations`);
 
   /**

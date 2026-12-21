@@ -11,6 +11,7 @@ import type { BackupList, DeployHistory, SystemInfo } from '../insights';
 import type { StatusRow } from '../ops';
 import type { ReleaseRow } from '../deploy/release';
 import { assertServerSecret, cleanSecretValue, type SecretInfo } from '../secrets';
+import { assertMeasure, assertSetting, type SecurityChange, type SecurityStatus } from '../security';
 import type { AppKeys, CiSetup } from '../ci';
 import type { ServerReport } from '../report';
 
@@ -363,7 +364,24 @@ export class PanelHangar {
     return this.runner.json(['self-update', panelVersion(version), '--background'], a);
   }
 
-  /** Secretos del servidor (D-108): solo si están cargados, nunca los valores. */
+  /** Medidas de seguridad del servidor (D-112): qué hace cada una y si está activa. */
+  security(a: PanelActor): Promise<SecurityStatus> {
+    return this.runner.json(['security', 'list'], a);
+  }
+
+  /** Lo que haría activar o apagar una medida, sin cambiar nada. */
+  securityCheck(a: PanelActor, measure: string, value: string): Promise<SecurityChange> {
+    assertMeasure(measure);
+    assertSetting(value);
+    return this.runner.json(['security', 'set', measure, value, '--check'], a);
+  }
+
+  securitySet(a: PanelActor, measure: string, value: string): Promise<SecurityChange> {
+    assertMeasure(measure);
+    assertSetting(value);
+    return this.runner.json(['security', 'set', measure, value, '--yes'], a);
+  }
+
   /** Lo que hay que crear en GitHub para conectar el repo de una app (D-110). */
   ciSetup(a: PanelActor, app: string): Promise<CiSetup> {
     return this.runner.json(['ci', 'setup', name(app, 'app')], a);

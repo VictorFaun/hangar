@@ -55,6 +55,7 @@ export * from './newapp';
 export * from './ownership';
 export * from './preview';
 export * from './insights';
+export * from './security';
 export * from './panel/crypto';
 export * from './panel/store';
 export * from './panel/client';

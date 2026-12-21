@@ -30,6 +30,7 @@ export const routes: Routes = [
       { path: 'apps/:app', loadComponent: () => import('./pages/app-detail').then((m) => m.AppDetailPage) },
       { path: 'backups', loadComponent: () => import('./pages/backups').then((m) => m.BackupsPage) },
       { path: 'estado', loadComponent: () => import('./pages/status').then((m) => m.StatusPage) },
+      { path: 'seguridad', loadComponent: () => import('./pages/security').then((m) => m.SecurityPage) },
       { path: 'auditoria', loadComponent: () => import('./pages/audit').then((m) => m.AuditPage) },
       { path: 'servidor', canActivate: [admin], loadComponent: () => import('./pages/server').then((m) => m.ServerPage) },
       { path: 'accesos', canActivate: [admin], loadComponent: () => import('./pages/access').then((m) => m.AccessPage) },

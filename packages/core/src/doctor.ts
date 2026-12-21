@@ -1,6 +1,5 @@
 /** `hangar doctor`: revisiones de salud del servidor. */
 import { APPS_USER, DEPLOY_USER, unitCertName } from './naming';
-import type { Paths } from './naming';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { hasErrors, loadConfig, type ConfigModel } from './config/load';
@@ -18,6 +17,7 @@ import { pm2List } from './pm2';
 import { readState, type UnitState } from './state';
 import { activeVersion, latestVersion, updateSource } from './updates';
 import { compareVersions, isValidVersion } from './version';
+import { chosenOff, listSecurity, type MeasureId } from './security';
 import { query, type Sys } from './sys';
 
 export type CheckLevel = 'ok' | 'warning' | 'error';
@@ -108,19 +108,24 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
 
   out.push((await exists(p.sudoersFile)) ? ok('sudoers', 'regla de sudoers de ci-gate') : err('sudoers', `falta ${p.sudoersFile}`));
   out.push((await exists(p.cronFile)) ? ok('cron', 'tareas programadas') : err('cron', `falta ${p.cronFile}`));
-  out.push(
-    // 01-hangar.conf desde D-099; 99-hardening.conf en servidores instalados antes.
-    (await exists(p.join('etc/ssh/sshd_config.d/01-hangar.conf'))) || (await exists(p.join('etc/ssh/sshd_config.d/99-hardening.conf')))
-      ? ok('ssh', 'SSH endurecido')
-      : warn('ssh', admin ? await sshHint(p, admin) : 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'),
-  );
+  out.push(...(await sshChecks(sys, ctx.model?.server, admin)));
 
-  const services = ['nginx', 'fail2ban', `pm2-${APPS_USER}`];
-  if (ctx.model?.server.modules?.mysql !== false) services.push('mysql');
+  const server = ctx.model?.server;
+  const services = ['nginx', `pm2-${APPS_USER}`];
+  if (!chosenOff(server, 'fail2ban')) services.splice(1, 0, 'fail2ban');
+  if (server?.modules?.mysql !== false) services.push('mysql');
   for (const s of services) out.push((await serviceActive(sys, s)) ? ok(`svc-${s}`, `${s} activo`) : err(`svc-${s}`, `${s} no está activo`));
+  if (chosenOff(server, 'fail2ban')) out.push(ok('svc-fail2ban', 'fail2ban apagado (elegido en Seguridad)'));
 
   const ufw = await query(sys, 'ufw', ['status']);
-  out.push(/Status: active/.test(ufw.stdout) ? ok('ufw', 'firewall activo') : err('ufw', 'el firewall (ufw) no está activo'));
+  const ufwOn = /Status: active/.test(ufw.stdout);
+  out.push(
+    ufwOn
+      ? ok('ufw', 'firewall activo')
+      : chosenOff(server, 'firewall')
+        ? ok('ufw', 'firewall apagado (elegido en Seguridad)')
+        : err('ufw', 'el firewall (ufw) no está activo: actívalo en Seguridad o con hangar security set firewall on'),
+  );
 
   const t = await nginxTest(sys);
   out.push(t.ok ? ok('nginx-config', 'nginx -t correcto') : err('nginx-config', `nginx -t falló: ${t.output}`));
@@ -422,11 +427,23 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS,
   return { ok: !results.some((r) => r.level === 'error'), checks: results };
 }
 
-/** Por qué SSH sigue sin endurecer: sin llave del admin, el instalador no lo toca (no deja a nadie fuera). */
-async function sshHint(p: Paths, admin: string): Promise<string> {
-  const home = admin === 'root' ? p.join('root') : p.join(`home/${admin}`);
-  const keys = (await readText(`${home}/.ssh/authorized_keys`)) ?? '';
-  return keys.trim()
-    ? 'SSH sin endurecer (falta 01-hangar.conf): vuelve a correr install.sh'
-    : `SSH sin endurecer: ${admin} no tiene llave SSH y se mantiene el acceso con contraseña. Agrega tu llave pública en ${home}/.ssh/authorized_keys y vuelve a correr install.sh`;
+/**
+ * SSH: la contraseña y root (D-112). Si una medida se apagó a propósito no es un aviso; si está en
+ * auto y no está activa, se explica por qué (sin llave del admin, hangar no la activa: no deja a nadie fuera).
+ */
+async function sshChecks(sys: Sys, server: ServerConfig | undefined, admin: string | undefined): Promise<CheckResult[]> {
+  if (!server || !admin) return [];
+  const r = await query(sys, 'sshd', ['-T']);
+  if (r.exitCode !== 0) {
+    const hardened = (await exists(sys.paths.sshDropin)) || (await exists(sys.paths.sshDropinOld));
+    return [hardened ? ok('ssh', 'SSH endurecido') : warn('ssh', 'SSH sin endurecer (falta 01-hangar.conf): revísalo en Seguridad o con hangar security')];
+  }
+  const st = await listSecurity(sys);
+  const pick = (id: MeasureId) => st.measures.find((m) => m.id === id)!;
+  const pending = [pick('ssh_keys_only'), pick('ssh_root_key_only')].filter((m) => !m.active && m.setting !== 'off');
+  if (pending.length === 0) {
+    const chosen = [pick('ssh_keys_only'), pick('ssh_root_key_only')].filter((m) => !m.active).map((m) => m.title.toLowerCase());
+    return [ok('ssh', chosen.length > 0 ? `SSH: apagado a propósito en Seguridad: ${chosen.join(' y ')}` : 'SSH endurecido: solo con llave y root sin contraseña')];
+  }
+  return [warn('ssh', `SSH sin endurecer (${pending.map((m) => m.title.toLowerCase()).join('; ')}). ${pending[0]!.note ?? ''} Se elige en Seguridad o con hangar security.`.replace(/\s+/g, ' ').trim())];
 }

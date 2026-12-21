@@ -34,10 +34,6 @@ source "$INSTALLER_DIR/lib/pm2.sh"
 source "$INSTALLER_DIR/lib/tool.sh"
 # shellcheck source=lib/keys.sh
 source "$INSTALLER_DIR/lib/keys.sh"
-# shellcheck source=lib/ssh.sh
-source "$INSTALLER_DIR/lib/ssh.sh"
-# shellcheck source=lib/firewall.sh
-source "$INSTALLER_DIR/lib/firewall.sh"
 
 MODE=""
 CONFIG=""
@@ -238,6 +234,23 @@ system_files() {
   if grep -q 'actualizados' <<<"$out"; then mark_changed; fi
 }
 
+# SSH, firewall, fail2ban y actualizaciones automáticas (plan 1.1, pasos 5 a 7; D-112): las decide
+# hangar con lo elegido en server.yml (security). Sin elegir nada, hace lo recomendado sin dejar a
+# nadie fuera (D-099, D-105). Nunca deja al admin sin poder entrar por SSH.
+ensure_security() {
+  step "Seguridad (SSH, firewall, fail2ban, actualizaciones)"
+  local args=(internal security)
+  [[ $DRY_RUN == 1 ]] && args+=(--dry-run)
+  [[ $DRY_RUN == 1 && ! -f /etc/hangar/server.yml ]] && args+=(--server-yml "$SEED_CONFIG")
+  local out
+  out=$(pkg_hangar "${args[@]}" 2>&1) || {
+    printf '%s\n' "$out"
+    die "no se pudieron aplicar las medidas de seguridad"
+  }
+  printf '%s\n' "$out" | sed 's/^/    /'
+  if grep -q 'Seguridad: actualizada' <<<"$out"; then mark_changed; fi
+}
+
 final_doctor() {
   [[ $DRY_RUN == 1 ]] && return 0
   [[ $ACTIVATE == 1 ]] || return 0
@@ -274,8 +287,7 @@ main() {
   ensure_deploy_keys
   ensure_server_secrets
   if [[ $MODE != upgrade ]]; then
-    ensure_ssh_hardening
-    ensure_firewall
+    ensure_security
   fi
   commit_etc "hangar: $([[ $MODE == upgrade ]] && printf actualización || printf instalación) $VERSION"
 

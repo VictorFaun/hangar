@@ -300,6 +300,29 @@ alerts:
 - `hangar report` (D-111): informe completo en texto plano para revisar o compartir. Trae versiones, recursos, módulos, la revisión de doctor (problemas primero), los avisos de configuración, cada app con su repo, si tiene llaves propias, su último deploy desde GitHub y el estado de cada entorno, el último backup y los errores y reversiones de `audit.log` de los últimos 7 días (hasta 15). Nunca incluye secretos, llaves ni valores de `.env`. Sale con 0. Con `--json` trae los mismos datos, más `summary` (el texto de doctor) y `text` (el informe).
 - El panel muestra los dos en la página **Estado**, para todos los roles, con botones para copiar el resumen y el informe.
 
+### Medidas de seguridad (D-112)
+
+Seis medidas, cada una opcional, en `server.yml`:
+
+```yaml
+security:                  # sin la sección, todo va en auto
+  ssh_keys_only: true      # PasswordAuthentication no
+  ssh_root_key_only: true  # PermitRootLogin prohibit-password
+  ssh_max_tries: true      # MaxAuthTries 3
+  firewall: true           # ufw activo
+  fail2ban: true           # servicio fail2ban activo
+  auto_updates: true       # unattended-upgrades (20auto-upgrades con Unattended-Upgrade "1")
+```
+
+- Valores: `true` (activada), `false` (apagada) o sin la clave (auto). En auto, hangar hace lo de siempre del instalador (D-099, D-105): endurece SSH solo si el admin tiene llave y nadie más depende de la contraseña, mantiene `PermitRootLogin yes` si root entra hoy con contraseña y sin llave, y activa el firewall, fail2ban y las actualizaciones.
+- `false` en una medida de SSH escribe el valor contrario en `01-hangar.conf` (`PasswordAuthentication yes`, `PermitRootLogin yes`) o quita la línea (`MaxAuthTries`). Si no queda ninguna línea, se borra el archivo.
+- Nunca se aplica un cambio que deje al admin sin poder entrar por SSH: `security set` lo rechaza con código 4 y `security apply` (y el instalador) lo salta con un aviso. Antes de recargar SSH se corre `sshd -t`; si falla, `01-hangar.conf` y `server.yml` vuelven a como estaban.
+- `hangar security list`: cada medida con qué hace, por qué se recomienda, lo que conviene saber, si está activa (según `sshd -T`, `ufw status`, `systemctl` y `20auto-upgrades`) y lo elegido.
+- `hangar security set <medida> on|off|auto [--check] [--yes]`: con `--check` muestra lo que haría (`actions`), lo que puede afectar (`warnings`) y si está bloqueado (`blocked`), sin cambiar nada. Con avisos y sin `--yes`, pregunta en una terminal o sale con 4. Escribe `server.yml`, aplica solo esa medida (las tres de SSH se aplican juntas), queda en `audit.log` como `security set` y hace commit en `/etc/hangar`.
+- `hangar security apply [--dry-run]`: aplica todas como están en `server.yml`. El instalador lo hace con `hangar internal security` (no en `--upgrade`).
+- `doctor` no avisa de una medida apagada a propósito (`false`): la muestra como `✓ … (elegido en Seguridad)`. `report` trae una sección `== Seguridad ==`.
+- Panel: página **Seguridad**, que ven todos los roles. Cambiar una medida es de admin y pide TOTP reciente; si hay avisos, además el nombre del servidor escrito. Sudoers del panel: `security list --json`, `security set * * --check --json` y `security set * * --yes --json`.
+
 ## 13. Versiones y actualizaciones
 
 **Versionado semántico**

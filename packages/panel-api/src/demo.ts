@@ -3,7 +3,8 @@
  * el panel y sacar capturas sin servidor. Nunca se usa en producción: main.ts lo rechaza si
  * corre como el usuario del sistema "panel".
  */
-import { defaultApiDomain, defaultDatabase, formatDoctor, formatReport, parseRef, renderNewApp, SERVER_SECRETS, WORKFLOW_REVISION } from '@hangar/core';
+import { defaultApiDomain, defaultDatabase, formatDoctor, formatReport, MEASURE_TEXT, MEASURES, parseRef, renderNewApp, SERVER_SECRETS, WORKFLOW_REVISION } from '@hangar/core';
+import type { MeasureId, MeasureSetting, SecurityChange, SecurityStatus } from '@hangar/core';
 import { HangarCallError, type AuditEntry, type BackupFile, type DeployRecord, type HangarRunner, type LogStream, type PanelActor, type ReleaseRow, type StatusRow, type SystemInfo, type AppKeys, type CiSetup, type CheckResult, type ServerReport } from '@hangar/core';
 
 const DAY = 86_400_000;
@@ -306,6 +307,75 @@ export class DemoHangarRunner implements HangarRunner {
     };
   }
 
+  /**
+   * Seguridad simulada (D-112), como un VPS de Hostinger después de agregar la llave de ubuntu:
+   * root sigue entrando con contraseña, así que lo de SSH no se activa solo.
+   */
+  private readonly sec: Record<MeasureId, { setting: MeasureSetting; active: boolean }> = {
+    ssh_keys_only: { setting: 'auto', active: false },
+    ssh_root_key_only: { setting: 'auto', active: false },
+    ssh_max_tries: { setting: 'auto', active: true },
+    firewall: { setting: 'auto', active: true },
+    fail2ban: { setting: 'auto', active: true },
+    auto_updates: { setting: 'auto', active: true },
+  };
+
+  private securityStatus(): SecurityStatus {
+    const rootNote = 'root entra hoy por SSH con contraseña: por eso no se activa sola.';
+    return {
+      server: 'hostinger1',
+      admin: 'ubuntu',
+      admin_has_keys: true,
+      measures: MEASURES.map((id) => {
+        const { setting, active } = this.sec[id];
+        const note = !active && setting === 'auto' && id.startsWith('ssh_') ? rootNote : undefined;
+        return { id, ...MEASURE_TEXT[id], setting, active, ...(note ? { note } : {}) };
+      }),
+    };
+  }
+
+  private securityChange(args: string[], actor: PanelActor): SecurityChange {
+    const [, , id, value] = args as [string, string, MeasureId, MeasureSetting];
+    if (!(MEASURES as readonly string[]).includes(id)) throw new HangarCallError(`medida desconocida: "${id}"`, 2);
+    if (!['on', 'off', 'auto'].includes(value)) throw new HangarCallError(`valor inválido: "${value}" (on, off o auto)`, 2);
+    const before = this.sec[id].active;
+    const recommended = id.startsWith('ssh_') && id !== 'ssh_max_tries' ? false : true;
+    const after = value === 'on' ? true : value === 'off' ? false : recommended;
+    const warnings: string[] = [];
+    const actions: string[] = [];
+    if (id === 'ssh_keys_only') {
+      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PermitRootLogin ${this.sec.ssh_root_key_only.active ? 'prohibit-password' : 'yes'}, PasswordAuthentication ${after ? 'no' : 'yes'}, MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+      if (after && !before)
+        warnings.push(
+          'Comprueba antes, en otra ventana, que entras con tu llave: las sesiones abiertas siguen, pero las nuevas ya no aceptan contraseña.',
+          'ubuntu deja de entrar con contraseña, también desde programas como WinSCP: solo con su llave.',
+          'root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.',
+        );
+      if (!after && before) warnings.push('SSH vuelve a aceptar contraseñas: los robots pueden volver a probarlas (fail2ban los frena, pero no del todo).');
+    } else if (id === 'ssh_root_key_only') {
+      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PermitRootLogin ${after ? 'prohibit-password' : 'yes'}, MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+      if (after && !before) warnings.push('root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.');
+      if (!after && before) warnings.push('root puede volver a entrar por SSH con contraseña, y es el usuario que todos prueban.');
+    } else if (id === 'ssh_max_tries') {
+      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con${after ? '' : 'sin'} MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+    } else if (id === 'firewall') {
+      actions.push(after ? (before ? 'El firewall ya está activo con 22, 80 y 443 abiertos.' : 'Activa ufw: bloquea lo que llega desde internet salvo 22/tcp, 80/tcp, 443/tcp.') : 'Apaga ufw: deja de filtrar las conexiones que llegan.');
+      if (!after && before) warnings.push('Todo lo que escucha fuera del servidor queda expuesto a internet, MySQL incluido si escucha en todas las interfaces.');
+    } else if (id === 'fail2ban') {
+      actions.push(after ? (before ? 'fail2ban ya está activo.' : 'Activa fail2ban y lo deja encendido al reiniciar.') : 'Apaga fail2ban y lo deja apagado al reiniciar.');
+      if (!after && before) warnings.push('Las IPs que prueban contraseñas o abusan de Nginx dejan de bloquearse.');
+    } else {
+      actions.push(`Escribe /etc/apt/apt.conf.d/20auto-upgrades: ${after ? 'Ubuntu instala solo las actualizaciones de seguridad cada día' : 'Ubuntu deja de instalar solo las actualizaciones'}.`);
+      if (!after && before) warnings.push('Las actualizaciones de seguridad dejan de instalarse solas: tendrás que correr sudo apt upgrade de vez en cuando.');
+    }
+    const r: SecurityChange = { measure: id, setting: value, active_before: before, active_after: after, actions, warnings, ...(warnings.length > 0 ? { confirm: 'hostinger1' } : {}), applied: false, changed: false };
+    if (args.includes('--check')) return r;
+    this.sec[id] = { setting: value, active: after };
+    if (id === 'ssh_keys_only' && after) this.sec.ssh_root_key_only.active = true;
+    this.record(actor, 'security set', { measure: id, value });
+    return { ...r, applied: true, changed: before !== after || value !== 'auto' };
+  }
+
   /** report simulado: datos del demo con el mismo formato de texto que el real. */
   private report(): ServerReport {
     const ok = (id: string, message: string): CheckResult => ({ id, level: 'ok', message });
@@ -314,11 +384,13 @@ export class DemoHangarRunner implements HangarRunner {
       ok('config', 'configuración válida'),
       ok('dirs', 'carpetas y permisos'),
       ok('deploy-keys', 'llaves de deploy standard y protected'),
-      { id: 'ssh', level: 'warning', message: 'SSH sin endurecer: ubuntu no tiene llave SSH y se mantiene el acceso con contraseña. Agrega tu llave pública en /home/ubuntu/.ssh/authorized_keys y vuelve a correr install.sh' },
+      this.sec.ssh_keys_only.active || this.sec.ssh_keys_only.setting === 'off'
+        ? ok('ssh', 'SSH endurecido: solo con llave y root sin contraseña')
+        : { id: 'ssh', level: 'warning', message: 'SSH sin endurecer (entrar por ssh solo con llave; root no entra por ssh con contraseña). root entra hoy por SSH con contraseña: por eso no se activa sola. Se elige en Seguridad o con hangar security.' },
       ok('svc-nginx', 'nginx activo'),
-      ok('svc-fail2ban', 'fail2ban activo'),
+      ok('svc-fail2ban', this.sec.fail2ban.active ? 'fail2ban activo' : 'fail2ban apagado (elegido en Seguridad)'),
       ok('svc-mysql', 'mysql activo'),
-      ok('ufw', 'firewall activo'),
+      ok('ufw', this.sec.firewall.active ? 'firewall activo' : 'firewall apagado (elegido en Seguridad)'),
       ok('nginx-config', 'nginx -t correcto'),
       ok('certs', 'certificados vigentes'),
       ok('disk', 'disco bajo 70 %'),
@@ -358,6 +430,7 @@ export class DemoHangarRunner implements HangarRunner {
       backups: this.backups().last_run,
       backup_remote: true,
       alerts: 'telegram',
+      security: this.securityStatus().measures.map(({ id, title, active, setting }) => ({ id, title, active, setting })),
       recent_errors: recent,
       summary: formatDoctor(doctor),
     };
@@ -836,7 +909,7 @@ export class DemoHangarRunner implements HangarRunner {
   async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
     const [cmd, a1] = args;
     const reads = ['system', 'status', 'releases', 'deploys', 'show', 'audit', 'report'];
-    const isRead = reads.includes(cmd!) || (cmd === 'ci' && a1 === 'setup') || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (['vars', 'secret'].includes(cmd!) && a1 === 'list');
+    const isRead = reads.includes(cmd!) || (cmd === 'ci' && a1 === 'setup') || (cmd === 'backup' && a1 === 'list') || ['--status', '--print', '--preview'].some((f) => args.includes(f)) || (['vars', 'secret', 'security'].includes(cmd!) && a1 === 'list') || args.includes('--check');
     // Las acciones tardan un poco, para ver el estado "trabajando" en la interfaz.
     await new Promise((r) => setTimeout(r, isRead ? this.pace.read : this.pace.action));
     const data: unknown = (() => {
@@ -845,6 +918,8 @@ export class DemoHangarRunner implements HangarRunner {
           return this.system();
         case 'report':
           return this.report();
+        case 'security':
+          return a1 === 'list' ? this.securityStatus() : this.securityChange(args, actor);
         case 'status':
           return this.status(a1);
         case 'releases':

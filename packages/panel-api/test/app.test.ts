@@ -349,6 +349,30 @@ describe('panel-api', () => {
       expect(runner.calls.at(-1)!.args).toEqual(['self-update', '1.1.0', '--background']);
     });
 
+    it('seguridad: todos la ven; cambiarla es de admin, con el nombre del servidor si hay avisos y TOTP (D-112)', async () => {
+      const { app, runner } = await setup();
+      const luis = await login(app, 'luis');
+      const list = (await get(app, luis, '/api/security')).json() as { measures: { id: string; active: boolean; what: string }[] };
+      expect(list.measures.map((m) => m.id)).toEqual(['ssh_keys_only', 'ssh_root_key_only', 'ssh_max_tries', 'firewall', 'fail2ban', 'auto_updates']);
+      expect(list.measures[0]!.what).toContain('contraseña');
+      expect((await send(app, luis, 'POST', '/api/security/firewall/check', { value: 'off' })).statusCode).toBe(403);
+      expect((await send(app, luis, 'POST', '/api/security/firewall', { value: 'off', confirm: 'hostinger1' })).statusCode).toBe(403);
+      const ana = await login(app, 'ana');
+      const check = (await send(app, ana, 'POST', '/api/security/firewall/check', { value: 'off' })).json() as { warnings: string[]; confirm?: string };
+      expect(check.warnings.join(' ')).toContain('expuesto a internet');
+      expect(check.confirm).toBe('hostinger1');
+      expect(runner.calls.at(-1)!.args).toEqual(['security', 'set', 'firewall', 'off', '--check']);
+      expect((await send(app, ana, 'POST', '/api/security/firewall', { value: 'sí' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/security/firewall --yes', { value: 'off' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/security/firewall', { value: 'off' })).statusCode).toBe(400);
+      expect((await send(app, ana, 'POST', '/api/security/firewall', { value: 'off', confirm: 'hostinger1' })).statusCode).toBe(428);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'POST', '/api/security/firewall', { value: 'off', confirm: 'hostinger1' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['security', 'set', 'firewall', 'off', '--yes']);
+      // Sin avisos no hace falta escribir el nombre.
+      expect((await send(app, ana, 'POST', '/api/security/ssh_max_tries', { value: 'off' })).statusCode).toBe(200);
+    });
+
     it('restaurar en un entorno protegido pide el nombre y el código', async () => {
       const { app, runner } = await setup();
       const ana = await login(app, 'ana');

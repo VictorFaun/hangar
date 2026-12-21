@@ -218,6 +218,24 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect(audit).not.toContain('PRIVATE KEY');
   }, 120_000);
 
+  it('seguridad por sudo: list, set --check y set --yes; nada más (D-112)', async () => {
+    const list = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security list --json`);
+    expect(list.code, list.err).toBe(0);
+    expect((JSON.parse(list.out) as { measures: unknown[] }).measures).toHaveLength(6);
+    const check = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set firewall off --check --json`);
+    expect(check.code, check.err).toBe(0);
+    expect(check.out).toContain('expuesto a internet');
+    expect((await vm.sh('ufw status | head -1')).out).toContain('Status: active');
+    const set = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates off --yes --json`);
+    expect(set.code, set.err).toBe(0);
+    expect((await vm.sh('cat /etc/apt/apt.conf.d/20auto-upgrades')).out).toContain('Unattended-Upgrade "0"');
+    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates auto --yes --json`)).code).toBe(0);
+    for (const forbidden of ['security apply --json', 'security set firewall off --json', 'security set firewall off --yes']) {
+      expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ${forbidden}`)).code, forbidden).not.toBe(0);
+    }
+    expect((await vm.sh('sudo tail -n 5 /var/lib/hangar/audit.log')).out).toContain('"command":"security set"');
+  }, 120_000);
+
   it('hangar panel user add crea usuarios con 2FA', async () => {
     for (const [name, role] of [['admin1', 'admin'], ['lector1', 'lector']] as const) {
       const password = `clave-de-prueba-${name}-larga`;

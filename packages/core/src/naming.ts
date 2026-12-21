@@ -265,6 +265,14 @@ export interface Paths {
   sudoersFile: string;
   cronFile: string;
   fail2banJail: string;
+  /** Configuración de SSH que escribe hangar (D-099, D-112) y la de versiones anteriores. */
+  sshDropin: string;
+  sshDropinOld: string;
+  sshSocketDropin: string;
+  autoUpgrades: string;
+  ufwDefaults: string;
+  passwdFile: string;
+  shadowFile: string;
   logrotateFile: string;
 
   // Usuarios
@@ -364,6 +372,13 @@ export function createPaths(root = '/'): Paths {
     sudoersFile: join('etc/sudoers.d/hangar'),
     cronFile: join('etc/cron.d/hangar'),
     fail2banJail: join('etc/fail2ban/jail.d/hangar.conf'),
+    sshDropin: join('etc/ssh/sshd_config.d/01-hangar.conf'),
+    sshDropinOld: join('etc/ssh/sshd_config.d/99-hardening.conf'),
+    sshSocketDropin: join('etc/systemd/system/ssh.socket.d/hangar.conf'),
+    autoUpgrades: join('etc/apt/apt.conf.d/20auto-upgrades'),
+    ufwDefaults: join('etc/default/ufw'),
+    passwdFile: join('etc/passwd'),
+    shadowFile: join('etc/shadow'),
     logrotateFile: join('etc/logrotate.d/hangar'),
 
     appsHome: join('home', APPS_USER),

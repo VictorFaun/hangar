@@ -7,6 +7,7 @@
  * `hangar doctor` es la versión corta: solo las revisiones.
  */
 import path from 'node:path';
+import { listSecurity } from './security';
 import { readAudit, type AuditEntry } from './audit';
 import { loadConfig, type ConfigModel } from './config/load';
 import { listDeployKeys } from './deploykeys';
@@ -45,6 +46,8 @@ export interface ServerReport {
   backups?: { at: string; ok: boolean; remote_ok?: boolean };
   backup_remote: boolean;
   alerts?: string;
+  /** Medidas de seguridad (D-112): activa o no, y lo elegido (auto, on, off). */
+  security?: { id: string; title: string; active: boolean; setting: string }[];
   recent_errors: Pick<AuditEntry, 'ts' | 'origin' | 'user' | 'command' | 'args' | 'result' | 'error'>[];
   /** Solo las revisiones de doctor, como texto (lo que muestra `hangar doctor`). */
   summary: string;
@@ -98,6 +101,7 @@ export async function serverReport(sys: Sys): Promise<ServerReport> {
     ok: doctor.checks.filter((c) => c.level === 'ok').length,
   };
   const server = model?.server;
+  const security = model ? await listSecurity(sys).catch(() => undefined) : undefined;
   const base: Omit<ServerReport, 'text'> = {
     generated_at: sys.now().toISOString(),
     ...(server ? { server: server.server.name } : {}),
@@ -114,6 +118,7 @@ export async function serverReport(sys: Sys): Promise<ServerReport> {
     ...(backups ? { backups } : {}),
     backup_remote: Boolean(server?.backups?.remote),
     ...(server?.alerts?.channel ? { alerts: server.alerts.channel } : {}),
+    ...(security ? { security: security.measures.map(({ id, title, active, setting }) => ({ id, title, active, setting })) } : {}),
     recent_errors: recent,
     summary: formatDoctor(doctor),
   };
@@ -171,6 +176,12 @@ export function formatReport(r: Omit<ServerReport, 'text'>): string {
       if (e.last_deploy) parts.push(`último deploy ${e.last_result ?? ''} ${since(e.last_deploy, now)}`.replace('  ', ' '));
       out.push(`  ${e.ref}: ${parts.join(' · ')}`);
     }
+  }
+
+  if (r.security) {
+    const label = { auto: 'lo recomendado', on: 'activada a propósito', off: 'apagada a propósito' } as Record<string, string>;
+    out.push('', '== Seguridad ==');
+    for (const m of r.security) out.push(`${m.active ? '✓' : '·'} ${m.title}: ${m.active ? 'activa' : 'inactiva'} (${label[m.setting] ?? m.setting})`);
   }
 
   out.push('', '== Backups ==');

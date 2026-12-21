@@ -6,7 +6,7 @@ ensure_base_packages() {
   step "Paquetes del sistema"
   apt_env
   # No se hace apt upgrade: actualizaría (y reiniciaría) programas que usan otras apps. Las
-  # actualizaciones de seguridad las instala unattended-upgrades.
+  # actualizaciones de seguridad las instala unattended-upgrades (si no se apagó en server.yml).
   ensure_packages unattended-upgrades fail2ban ufw jq git curl ca-certificates xz-utils openssl acl rsync gzip
   ensure_command nginx nginx
   ensure_command certbot certbot
@@ -20,13 +20,9 @@ ensure_base_packages() {
       MYSQL_NEW=1
     fi
   fi
-  write_file /etc/apt/apt.conf.d/20auto-upgrades 644 root:root \
-    < <(printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n')
-  local svc
-  for svc in nginx fail2ban; do
-    if ! systemctl is-enabled --quiet "$svc" 2>/dev/null; then run systemctl enable "$svc"; fi
-    if ! systemctl is-active --quiet "$svc"; then run systemctl start "$svc"; fi
-  done
+  # fail2ban y las actualizaciones automáticas se activan o no según server.yml (ensure_security, D-112).
+  if ! systemctl is-enabled --quiet nginx 2>/dev/null; then run systemctl enable nginx; fi
+  if ! systemctl is-active --quiet nginx; then run systemctl start nginx; fi
 }
 
 # La zona horaria del sistema no se cambia: la usan las otras apps del servidor (D-099). Las horas

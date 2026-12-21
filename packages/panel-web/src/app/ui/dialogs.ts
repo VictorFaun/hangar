@@ -11,6 +11,8 @@ export interface ConfirmOptions {
   /** Si se indica, hay que escribirlo para habilitar el botón (plan 2.1, capa 7). */
   typeToConfirm?: string;
   icon?: string;
+  /** Lista bajo el texto: lo que va a pasar y, con warn, lo que conviene saber. */
+  points?: { text: string; warn?: boolean }[];
 }
 
 interface Pending {
@@ -59,6 +61,13 @@ export class Dialogs {
               <p>{{ d.opts.body }}</p>
             </div>
           </div>
+          @if (d.opts.points?.length) {
+            <ul class="points">
+              @for (pt of d.opts.points; track $index) {
+                <li [class.warn]="pt.warn"><hangar-icon [name]="pt.warn ? 'alert' : 'check'" [size]="14" /><span>{{ pt.text }}</span></li>
+              }
+            </ul>
+          }
           @if (d.opts.detail) {
             <code class="cmd">{{ d.opts.detail }}</code>
           }
@@ -89,6 +98,11 @@ export class Dialogs {
     .ic.danger { border-color: color-mix(in srgb, var(--bad-dot) 50%, transparent); background: var(--bad-bg); color: var(--bad); }
     .cmd { display: block; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; color: var(--text-2); overflow-wrap: anywhere; }
     .cmd::before { content: '$ '; color: var(--faint); }
+    .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 46vh; overflow: auto; }
+    .points li { display: flex; gap: 10px; align-items: flex-start; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+    .points li hangar-icon { flex: none; margin-top: 2px; color: var(--ok); }
+    .points li.warn { color: var(--text); }
+    .points li.warn hangar-icon { color: var(--warn); }
     .code { font: 600 24px/1 var(--mono); letter-spacing: 0.45em; text-align: center; padding: 12px; }
     .hint { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
     .field span { font-weight: 500; color: var(--muted); }

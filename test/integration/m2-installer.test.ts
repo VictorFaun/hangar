@@ -72,6 +72,25 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
     expect(after.out).toBe(before.out);
   });
 
+  it('hangar security: apagar una medida y volver a lo recomendado (D-112)', async () => {
+    const list = await vm.hangar('security', 'list', '--json');
+    expect(list.code, list.out + list.err).toBe(0);
+    const st = JSON.parse(list.out) as { measures: { id: string; active: boolean; setting: string }[] };
+    expect(st.measures.filter((m) => !m.active).map((m) => m.id)).toEqual([]);
+    const off = await vm.hangar('security', 'set', 'ssh_max_tries', 'off', '--yes');
+    expect(off.code, off.out + off.err).toBe(0);
+    expect((await vm.sh('sshd -T | grep ^maxauthtries; grep -A2 "^security:" /etc/hangar/server.yml')).out).toMatch(/maxauthtries 6[\s\S]*ssh_max_tries: false/);
+    // Con avisos y sin terminal, pide --yes y no cambia nada.
+    const fw = await vm.hangar('security', 'set', 'firewall', 'off');
+    expect(fw.code, fw.out + fw.err).toBe(4);
+    expect((await vm.sh('ufw status | head -1')).out).toContain('Status: active');
+    const back = await vm.hangar('security', 'set', 'ssh_max_tries', 'auto');
+    expect(back.code, back.out + back.err).toBe(0);
+    expect((await vm.sh('sshd -T | grep ^maxauthtries; grep -c "^security:" /etc/hangar/server.yml || true')).out).toMatch(/maxauthtries 3\s+0/);
+    const doctor = await vm.hangar('doctor');
+    expect(doctor.out).toContain('Todo en orden.');
+  });
+
   it('ShellCheck pasa dentro de la VM', async () => {
     await vm.sh('command -v shellcheck >/dev/null || { apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q shellcheck >/dev/null; }');
     const r = await vm.exec(['bash', '-c', 'shopt -s nullglob; shellcheck -x -S style installer/install.sh installer/lib/*.sh installer/bin/* installer/modules/*.sh scripts/*.sh 2>&1']);

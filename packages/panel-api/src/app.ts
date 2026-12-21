@@ -502,6 +502,22 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
     return { ok: true, result: await opts.hangar.secretUnset(actor(req), req.params.name) };
   });
 
+  // Seguridad del servidor (D-112): la ve cualquier rol; activar o apagar es de admin, con TOTP
+  // reciente y, si hay avisos, el nombre del servidor escrito. hangar nunca deja al admin sin SSH.
+  type MeasureParams = { measure: string };
+  const securityBody = { type: 'object', required: ['value'], additionalProperties: false, properties: { value: { type: 'string', enum: ['on', 'off', 'auto'] }, confirm: str(64) } } as const;
+  app.get('/api/security', async (req) => opts.hangar.security(actor(req)));
+  app.post<{ Params: MeasureParams; Body: { value: string } }>('/api/security/:measure/check', { ...admin, schema: { body: securityBody } }, async (req) =>
+    opts.hangar.securityCheck(actor(req), req.params.measure, req.body.value),
+  );
+  app.post<{ Params: MeasureParams; Body: { value: string; confirm?: string } }>('/api/security/:measure', { ...admin, schema: { body: securityBody } }, async (req, reply) => {
+    const preview = await opts.hangar.securityCheck(actor(req), req.params.measure, req.body.value);
+    if (preview.blocked) return reply.code(409).send({ error: preview.blocked });
+    if (preview.confirm && req.body.confirm?.trim() !== preview.confirm) return reply.code(400).send({ error: `escribe el nombre del servidor (${preview.confirm}) para confirmar` });
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.securitySet(actor(req), req.params.measure, req.body.value) };
+  });
+
   // Actualizar hangar (D-109): admin; aplicar pide TOTP reciente y la versión escrita a mano.
   app.get<{ Querystring: { version?: string } }>('/api/update/check', admin, async (req) => opts.hangar.updateCheck(actor(req), req.query.version ?? ''));
   const updateBody = { type: 'object', required: ['version', 'confirm'], additionalProperties: false, properties: { version: str(20), confirm: str(20) } } as const;

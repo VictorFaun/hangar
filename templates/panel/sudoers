@@ -9,10 +9,12 @@
 # cuando lo llama el panel. Los secretos del servidor se limitan a la lista de hangar secret (D-108).
 # self-update solo con --check o --background (versiones finales de la misma mayor, D-109).
 # De ci, solo setup (lectura) y keys de una app (D-110): las privadas vuelven una vez a panel-api.
+# security set (D-112): hangar valida la medida y el valor, y nunca deja al admin sin entrar por SSH.
 # Quedan fuera module, config, ci rotate-keys y panel user.
 Cmnd_Alias HANGAR_PANEL_READ = \
   /opt/hangar/current/bin/hangar system --json, \
   /opt/hangar/current/bin/hangar report --json, \
+  /opt/hangar/current/bin/hangar security list --json, \
   /opt/hangar/current/bin/hangar status --json, \
   /opt/hangar/current/bin/hangar status * --json, \
   /opt/hangar/current/bin/hangar show * --json, \
@@ -36,6 +38,8 @@ Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar vars list * --json, \
   /opt/hangar/current/bin/hangar ci setup * --json, \
   /opt/hangar/current/bin/hangar ci keys * --yes --json, \
+  /opt/hangar/current/bin/hangar security set * * --check --json, \
+  /opt/hangar/current/bin/hangar security set * * --yes --json, \
   /opt/hangar/current/bin/hangar secret list --json, \
   /opt/hangar/current/bin/hangar secret set * --stdin --json, \
   /opt/hangar/current/bin/hangar secret unset * --json, \

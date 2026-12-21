@@ -196,3 +196,38 @@ export interface NewAppInput {
   migrations?: 'none' | 'sql' | 'command';
   migrationsCommand?: string;
 }
+
+/** Medidas de seguridad del servidor (D-112). */
+export type MeasureSetting = 'auto' | 'on' | 'off';
+
+export interface SecurityMeasure {
+  id: string;
+  group: 'ssh' | 'network' | 'system';
+  title: string;
+  what: string;
+  why: string;
+  caution: string;
+  setting: MeasureSetting;
+  active: boolean;
+  note?: string;
+}
+
+export interface SecurityStatus {
+  server: string;
+  admin: string;
+  admin_has_keys: boolean;
+  measures: SecurityMeasure[];
+}
+
+export interface SecurityChange {
+  measure: string;
+  setting: MeasureSetting;
+  active_before: boolean;
+  active_after: boolean;
+  actions: string[];
+  warnings: string[];
+  confirm?: string;
+  blocked?: string;
+  applied: boolean;
+  changed: boolean;
+}

@@ -142,6 +142,7 @@ export interface ServerConfig {
   updates?: { source?: string };
   infra?: { repo?: string; branch?: string };
   panel?: { access?: 'tailscale' | 'ip'; domain?: string; allow_ips?: string[] };
+  security?: Partial<Record<'ssh_keys_only' | 'ssh_root_key_only' | 'ssh_max_tries' | 'firewall' | 'fail2ban' | 'auto_updates', boolean>>;
   modules?: Record<string, boolean>;
 }
 
