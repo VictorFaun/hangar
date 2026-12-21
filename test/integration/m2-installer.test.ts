@@ -16,7 +16,9 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
 
   it('termina con hangar doctor en verde', () => {
     expect(first.code, first.out + first.err).toBe(0);
-    expect(first.out).toContain('Todo en orden.');
+    // hangar no activa las medidas de seguridad solo (D-113): doctor las recomienda.
+    expect(first.out).toContain('seguridad: se recomienda activar');
+    expect(first.out).not.toMatch(/^✗ /m);
     expect(first.out).toMatch(/HANGAR_KEY standard/);
     expect(first.out).toMatch(/HANGAR_KEY protected/);
   });
@@ -26,7 +28,7 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
       'stat -c "%n %a %U:%G" /opt/hangar /etc/hangar /etc/hangar/secrets /var/lib/hangar /var/lib/hangar/state.json /var/lib/hangar/audit.log /srv/hangar/apps /var/backups/hangar; ' +
         'id hangar-apps; id hangar-deploy; readlink /opt/hangar/current; readlink /usr/local/bin/hangar; ' +
         'git -C /etc/hangar log --oneline | head -1; cat /etc/hangar/.gitignore; ufw status | head -1; ' +
-        'systemctl is-active nginx mysql fail2ban pm2-hangar-apps',
+        'systemctl is-active nginx mysql pm2-hangar-apps; dpkg-query -W -f \'${Status}\\n\' fail2ban 2>/dev/null || echo fail2ban-no-instalado',
     );
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('/etc/hangar/secrets 711 root:root');
@@ -36,16 +38,15 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
     expect(r.out).toMatch(/uid=\d+\(hangar-deploy\).*hangar/);
     expect(r.out).toContain('/opt/hangar/current/bin/hangar');
     expect(r.out).toContain('secrets/');
-    expect(r.out).toContain('Status: active');
-    expect(r.out.match(/^active$/gm)).toHaveLength(4);
+    expect(r.out).toContain('Status: inactive');
+    expect(r.out.match(/^active$/gm)).toHaveLength(3);
+    expect(r.out).not.toContain('install ok installed');
   });
 
-  it('MySQL escucha solo en 127.0.0.1 y SSH quedó endurecido', async () => {
-    const r = await vm.sh('ss -Hltn | grep -E ":3306\\b"; sshd -T | grep -E "^(permitrootlogin|passwordauthentication|allowusers) "');
+  it('MySQL escucha solo en 127.0.0.1 y SSH no se tocó (D-113)', async () => {
+    const r = await vm.sh('ss -Hltn | grep -E ":3306\\b"; sshd -T | grep -E "^allowusers "; test -e /etc/ssh/sshd_config.d/01-hangar.conf && echo con-dropin || echo sin-dropin');
     expect(r.out).toMatch(/127\.0\.0\.1:3306/);
-    // root con llaves sigue entrando solo con llave; sin llaves, no entra (D-099).
-    expect(r.out).toMatch(/^permitrootlogin (no|without-password|prohibit-password)$/m);
-    expect(r.out).toContain('passwordauthentication no');
+    expect(r.out).toContain('sin-dropin');
     // Sin AllowUsers: hangar no limita qué cuentas entran.
     expect(r.out).not.toMatch(/^allowusers /m);
   });
@@ -72,23 +73,33 @@ describe.skipIf(!hasTarget)('M2: install.sh --fresh', () => {
     expect(after.out).toBe(before.out);
   });
 
-  it('hangar security: apagar una medida y volver a lo recomendado (D-112)', async () => {
+  it('hangar security: se activan una por una y doctor queda en verde (D-112, D-113)', async () => {
     const list = await vm.hangar('security', 'list', '--json');
     expect(list.code, list.out + list.err).toBe(0);
-    const st = JSON.parse(list.out) as { measures: { id: string; active: boolean; setting: string }[] };
-    expect(st.measures.filter((m) => !m.active).map((m) => m.id)).toEqual([]);
-    const off = await vm.hangar('security', 'set', 'ssh_max_tries', 'off', '--yes');
-    expect(off.code, off.out + off.err).toBe(0);
-    expect((await vm.sh('sshd -T | grep ^maxauthtries; grep -A2 "^security:" /etc/hangar/server.yml')).out).toMatch(/maxauthtries 6[\s\S]*ssh_max_tries: false/);
+    const st = JSON.parse(list.out) as { measures: { id: string; active: boolean; recommended: boolean }[] };
+    expect(st.measures.find((m) => m.id === 'firewall')).toMatchObject({ active: false, recommended: true });
+    for (const id of ['ssh_max_tries', 'ssh_root_key_only', 'ssh_keys_only', 'firewall', 'fail2ban', 'auto_updates']) {
+      const r = await vm.hangar('security', 'set', id, 'on', '--yes');
+      expect(r.code, `${id}: ${r.out}${r.err}`).toBe(0);
+    }
+    const ssh = await vm.sh('sshd -T | grep -E "^(permitrootlogin|passwordauthentication|maxauthtries) "; ufw status | head -1; systemctl is-active fail2ban; fail2ban-client status sshd | head -1');
+    expect(ssh.out).toMatch(/^permitrootlogin (without-password|prohibit-password)$/m);
+    expect(ssh.out).toContain('passwordauthentication no');
+    expect(ssh.out).toContain('maxauthtries 3');
+    expect(ssh.out).toContain('Status: active');
+    expect(ssh.out).toMatch(/^active$/m);
     // Con avisos y sin terminal, pide --yes y no cambia nada.
     const fw = await vm.hangar('security', 'set', 'firewall', 'off');
     expect(fw.code, fw.out + fw.err).toBe(4);
     expect((await vm.sh('ufw status | head -1')).out).toContain('Status: active');
-    const back = await vm.hangar('security', 'set', 'ssh_max_tries', 'auto');
-    expect(back.code, back.out + back.err).toBe(0);
-    expect((await vm.sh('sshd -T | grep ^maxauthtries; grep -c "^security:" /etc/hangar/server.yml || true')).out).toMatch(/maxauthtries 3\s+0/);
+    const off = await vm.hangar('security', 'set', 'ssh_max_tries', 'off', '--yes');
+    expect(off.code, off.out + off.err).toBe(0);
+    expect((await vm.sh('sshd -T | grep ^maxauthtries; grep -A7 "^security:" /etc/hangar/server.yml')).out).toMatch(/maxauthtries 6[\s\S]*ssh_max_tries: false/);
     const doctor = await vm.hangar('doctor');
     expect(doctor.out).toContain('Todo en orden.');
+    expect(doctor.out).toContain('Apagadas a propósito: máximo 3 intentos');
+    const back = await vm.hangar('security', 'set', 'ssh_max_tries', 'on');
+    expect(back.code, back.out + back.err).toBe(0);
   });
 
   it('ShellCheck pasa dentro de la VM', async () => {
@@ -167,13 +178,12 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
 
   const snapshot = 'sha256sum /etc/nginx/sites-available/legacy.conf; systemctl show -p MainPID --value legacy; timedatectl show -p Timezone --value; ls /etc/nginx/sites-enabled';
 
-  it('--dry-run muestra la configuración de SSH y respeta el acceso de root con contraseña (D-105)', async () => {
+  it('--dry-run no toca la seguridad y la recomienda (D-113)', async () => {
     const r = await vm.install('--dry-run');
     expect(r.code, r.out + r.err).toBe(0);
     const all = r.out + r.err;
-    expect(all).toContain('PermitRootLogin yes');
-    expect(all).toContain('root entra hoy por SSH con contraseña');
-    expect(all).toContain('el puerto UDP 51820');
+    expect(all).toContain('Medidas de seguridad recomendadas sin activar');
+    expect(all).not.toContain('ufw --force enable');
     expect(all).toContain('Fin del dry-run: no se cambió nada.');
     expect(all).not.toContain('desde la de hangar (UTC)');
   });
@@ -188,10 +198,10 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
     // Ya hay un default_server propio: hangar no instala el suyo.
     expect(after.out).not.toContain('hangar-default.conf');
     expect((await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/")).out).toBe('legacy ok');
-    const ssh = await vm.sh('sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "; ufw status | grep -c "51820/udp"');
+    const ssh = await vm.sh('sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "; ufw status | head -1');
     expect(ssh.out).toContain('permitrootlogin yes');
     expect(ssh.out).toContain('passwordauthentication yes');
-    expect(Number(ssh.out.trim().split('\n').at(-1))).toBeGreaterThan(0);
+    expect(ssh.out).toContain('Status: inactive');
     const db = await vm.sh(
       "mysql -uroot -N -e \"SELECT COUNT(*) FROM api_tienda.pedidos; SELECT User FROM mysql.user WHERE User = 'legacy_db'\"; ls /etc/mysql/mysql.conf.d/",
     );
@@ -199,6 +209,18 @@ curl -sf -H 'Host: legacy.test' http://127.0.0.1/`);
     expect(db.out).toMatch(/^legacy_db$/m);
     expect(db.out).not.toContain('99-hangar.cnf');
     expect(r.out + r.err).toContain('MySQL ya estaba instalado');
+  });
+
+  it('activar el firewall deja abiertos los puertos en uso; root con contraseña recibe un aviso (D-105)', async () => {
+    const check = await vm.hangar('security', 'set', 'firewall', 'on', '--check', '--json');
+    expect(check.code, check.out + check.err).toBe(0);
+    expect((JSON.parse(check.out) as { actions: string[] }).actions.join(' ')).toContain('51820/udp');
+    const on = await vm.hangar('security', 'set', 'firewall', 'on', '--yes');
+    expect(on.code, on.out + on.err).toBe(0);
+    expect((await vm.sh('ufw status | grep -c "51820/udp"')).out.trim()).not.toBe('0');
+    expect((await vm.sh("curl -sf -H 'Host: legacy.test' http://127.0.0.1/")).out).toBe('legacy ok');
+    const root = await vm.hangar('security', 'set', 'ssh_root_key_only', 'on', '--check', '--json');
+    expect((JSON.parse(root.out) as { warnings: string[] }).warnings.join(' ')).toContain('root entra hoy por SSH con contraseña');
   });
 
   it('hangar new pide otro nombre si la base ya existe, y apply no toca la existente', async () => {

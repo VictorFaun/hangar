@@ -239,7 +239,8 @@ describe('regla de sudoers del panel', () => {
     expect(() => h.ciKeys(a, 'tienda --remove')).toThrow(/app inválid/);
     await h.security(a);
     await h.securityCheck(a, 'ssh_keys_only', 'on');
-    await h.securitySet(a, 'firewall', 'auto');
+    await h.securitySet(a, 'firewall', 'off');
+    expect(() => h.securitySet(a, 'firewall', 'auto')).toThrow(/valor inválido/);
     expect(() => h.securitySet(a, 'firewall --dry-run', 'on')).toThrow(/medida desconocida/);
     expect(() => h.securitySet(a, 'firewall', 'on --check')).toThrow(/valor inválido/);
     await h.secretSet(a, 'github.token', 'ghp_x $(id)');

@@ -5,7 +5,13 @@ import { confirm, isInteractive } from '../prompt';
 import { action } from '../run';
 
 type DryRun = GlobalOptions & { dryRun?: boolean };
-const LABEL = { auto: 'lo recomendado', on: 'activada a propósito', off: 'apagada a propósito' } as const;
+const LABEL = { default: 'sin elegir', on: 'activada por ti', off: 'apagada por ti' } as const;
+
+function summary(pending: number): string {
+  const head = '\n\nhangar no activa ninguna medida si no se lo pides.';
+  const tail = ' Antes de cambiar una, mira lo que haría con --check.';
+  return pending === 0 ? `${head}${tail}` : `${head} Se recomienda activar ${pending === 1 ? 'la que falta' : `las ${pending} que faltan`}.${tail}`;
+}
 
 function describeChange(r: SecurityChange): string {
   const lines = [...r.actions.map((a) => `- ${a}`)];
@@ -28,13 +34,14 @@ export function registerSecurityCommands(program: Command): void {
           r.measures
             .map((m) =>
               [
-                `${m.active ? '✓' : '·'} ${m.title} [${m.id}]: ${m.active ? 'activa' : 'inactiva'} (${LABEL[m.setting]})`,
+                `${m.active ? '✓' : '·'} ${m.title} [${m.id}]: ${m.active ? 'activa' : 'inactiva'} (${LABEL[m.setting]})${m.recommended ? ': recomendada' : ''}`,
                 `    ${m.what}`,
                 `    Por qué: ${m.why}`,
                 ...(m.note ? [`    ${m.note}`] : []),
+                `    ${m.active ? 'Apagar' : 'Activar'}: ${m.command}`,
               ].join('\n'),
             )
-            .join('\n\n') + '\n\nCambiar: hangar security set <medida> on | off | auto (auto: lo recomendado, sin dejar a nadie fuera).',
+            .join('\n\n') + summary(r.measures.filter((m) => m.recommended).length),
         );
         return 0;
       }),
@@ -43,7 +50,7 @@ export function registerSecurityCommands(program: Command): void {
   security
     .command('set')
     .argument('<medida>', MEASURES.join(', '))
-    .argument('<valor>', 'on (activar), off (apagar) o auto (lo recomendado)')
+    .argument('<valor>', 'on (activar) u off (apagar)')
     .option('--check', 'muestra lo que haría y lo que puede afectar, sin cambiar nada')
     .option('-y, --yes', 'confirma aunque haya avisos')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
@@ -74,7 +81,7 @@ export function registerSecurityCommands(program: Command): void {
   security
     .command('apply')
     .option('--dry-run', 'muestra lo que cambiaría sin cambiar nada')
-    .description('Aplica todas las medidas como están en server.yml (lo hace también el instalador)')
+    .description('Aplica las medidas elegidas en server.yml (lo hace también el instalador); las no elegidas no se tocan')
     .action(
       action(async (_o: unknown, cmd: Command) => {
         const { sys, out } = cliSys(cmd.optsWithGlobals<DryRun>());

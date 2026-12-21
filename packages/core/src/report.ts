@@ -179,7 +179,7 @@ export function formatReport(r: Omit<ServerReport, 'text'>): string {
   }
 
   if (r.security) {
-    const label = { auto: 'lo recomendado', on: 'activada a propósito', off: 'apagada a propósito' } as Record<string, string>;
+    const label = { default: 'sin elegir', on: 'activada por ti', off: 'apagada por ti' } as Record<string, string>;
     out.push('', '== Seguridad ==');
     for (const m of r.security) out.push(`${m.active ? '✓' : '·'} ${m.title}: ${m.active ? 'activa' : 'inactiva'} (${label[m.setting] ?? m.setting})`);
   }

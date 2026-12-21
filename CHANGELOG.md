@@ -8,8 +8,10 @@ muestra las secciones entre la versión activa y la nueva.
 - Las medidas de seguridad son opcionales: entrar por SSH solo con llave, root sin contraseña,
   límite de intentos de SSH, firewall, fail2ban y actualizaciones automáticas. Se ven y se cambian
   en la página **Seguridad** del panel o con `hangar security`, que explica qué hace cada una,
-  muestra a quién afecta antes de cambiarla y nunca deja al admin sin poder entrar. Sin elegir nada,
-  hangar hace lo de siempre. `doctor` ya no avisa de lo que apagaste a propósito (D-112).
+  muestra a quién afecta antes de cambiarla y nunca deja al admin sin poder entrar. hangar no
+  activa ninguna si no se lo pides: el instalador deja el servidor como estaba y recomienda las que
+  faltan, cada una con su comando (`sudo hangar security set <medida> on`). `doctor` las recomienda
+  y no avisa de lo que apagaste a propósito (D-112, D-113).
 - Conectar el repo de una app desde el panel (**Conectar repo**): los cuatro pasos con todo listo
   para copiar y la confirmación del primer deploy. Cada app tiene sus propias llaves de deploy
   (`hangar ci keys <app>`), que solo sirven para desplegar esa app: cambiarlas no toca los otros

@@ -33,6 +33,10 @@ interface Setup {
   ufw?: boolean;
   extra?: string;
   others?: string[];
+  /** fail2ban y unattended-upgrades instalados (por defecto sí). */
+  packages?: boolean;
+  /** 01-hangar.conf de una versión anterior. */
+  dropin?: string;
 }
 
 async function server(o: Setup = {}): Promise<TestEnv> {
@@ -55,7 +59,11 @@ async function server(o: Setup = {}): Promise<TestEnv> {
   await t.put('etc/shadow', ['root:$6$hash:1::::::', 'ubuntu:$6$hash:1::::::', 'hangar-apps:!:1::::::', ...others.map((u) => `${u}:$6$h:1::::::`), ''].join('\n'));
   if (o.adminKeys) await t.put(admin === 'root' ? 'root/.ssh/authorized_keys' : `home/${admin}/.ssh/authorized_keys`, KEY);
   if (o.rootKeys) await t.put('root/.ssh/authorized_keys', KEY);
-  await t.put('etc/fail2ban/jail.d/hangar.conf', '');
+  if (o.packages !== false) {
+    await t.put('etc/fail2ban/jail.d/hangar.conf', '');
+    await t.put('usr/bin/unattended-upgrade', '');
+  }
+  if (o.dropin) await t.put('etc/ssh/sshd_config.d/01-hangar.conf', o.dropin);
   await t.put('etc/default/ufw', 'DEFAULT_INPUT_POLICY="DROP"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\n');
   await t.put('etc/apt/apt.conf.d/20auto-upgrades', 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n');
   t.runner.on('sshd -T', { stdout: `port 22\npermitrootlogin ${o.root ?? 'yes'}\npasswordauthentication ${o.password ?? 'yes'}\nmaxauthtries 6\n` });
@@ -65,18 +73,26 @@ async function server(o: Setup = {}): Promise<TestEnv> {
 
 const dropin = (t: TestEnv) => readFile(t.sys.paths.sshDropin, 'utf8').catch(() => undefined);
 
-describe('medidas de seguridad (D-112)', () => {
-  it('como en un VPS nuevo de Hostinger: sin llaves no se toca SSH y no se puede apagar la contraseña', async () => {
-    env = await server();
+describe('medidas de seguridad (D-112, D-113)', () => {
+  it('sin elegir nada no se toca ninguna: se recomiendan las inactivas', async () => {
+    env = await server({ ufw: false, packages: false });
+    await env.put('etc/apt/apt.conf.d/20auto-upgrades', 'APT::Periodic::Unattended-Upgrade "0";\n');
+    env.runner.on('systemctl is-active --quiet fail2ban', { exitCode: 3 });
+    env.runner.on('systemctl is-enabled --quiet fail2ban', { exitCode: 1 });
     const st = await listSecurity(env.sys);
     const keysOnly = st.measures.find((m) => m.id === 'ssh_keys_only')!;
-    expect(keysOnly).toMatchObject({ setting: 'auto', active: false });
-    expect(keysOnly.note).toContain('ubuntu no tiene llave SSH');
-    expect(st.measures.find((m) => m.id === 'firewall')).toMatchObject({ active: true, setting: 'auto' });
+    expect(keysOnly).toMatchObject({ setting: 'default', active: false, recommended: true, command: 'sudo hangar security set ssh_keys_only on' });
+    expect(keysOnly.note).toContain('agrega tu llave pública');
+    expect(st.measures.find((m) => m.id === 'fail2ban')).toMatchObject({ recommended: true, note: 'Al activarla se instala fail2ban.' });
 
-    await applySecurity(env.sys, (await loadConfig(env.sys.paths)).server);
+    const before = env.runner.commands().length;
+    const r = await applySecurity(env.sys, (await loadConfig(env.sys.paths)).server);
+    expect(r.changed).toBe(false);
     expect(await dropin(env)).toBeUndefined();
-    expect(env.logs.join('\n')).toContain('no se endurece SSH para no dejarte sin acceso');
+    const ran = env.runner.commands().slice(before);
+    expect(ran.filter((c) => /^(ufw (allow|default|--force|disable)|systemctl (enable|start|disable|reload)|apt-get)/.test(c))).toEqual([]);
+    expect(await readFile(env.sys.paths.autoUpgrades, 'utf8')).toContain('"0"');
+    expect(env.logs.join('\n')).toContain('Medidas de seguridad recomendadas sin activar');
 
     const check = await setSecurity(env.sys, 'ssh_keys_only', 'on', { check: true });
     expect(check.blocked).toContain('ubuntu no tiene llave SSH');
@@ -84,30 +100,34 @@ describe('medidas de seguridad (D-112)', () => {
     expect(await readFile(env.sys.paths.serverYml, 'utf8')).not.toContain('security');
   });
 
-  it('auto con llave del admin y root con contraseña: se mantiene el acceso de root (D-105)', async () => {
-    env = await server({ adminKeys: true });
-    await applySecurity(env.sys, (await loadConfig(env.sys.paths)).server);
-    const text = await dropin(env);
-    expect(text).toContain('PermitRootLogin yes');
-    expect(text).not.toContain('PasswordAuthentication');
-    expect(text).toContain('MaxAuthTries 3');
-    expect(env.logs.join('\n')).toContain('root entra hoy por SSH con contraseña');
-    expect(env.runner.commands()).toContain('sshd -t');
-    expect(env.runner.commands()).toContain('systemctl reload ssh');
+  it('lo que activas está activo en el servidor; las activas sin elegir no se recomiendan', async () => {
+    env = await server({ root: 'no', password: 'no' });
+    const st = await listSecurity(env.sys);
+    expect(st.measures.find((m) => m.id === 'firewall')).toMatchObject({ active: true, setting: 'default', recommended: false, command: 'sudo hangar security set firewall off' });
+    expect(st.measures.find((m) => m.id === 'ssh_max_tries')).toMatchObject({ active: false, recommended: true });
   });
 
-  it('auto con llave y nadie que dependa de la contraseña: solo con llave y root sin contraseña', async () => {
-    env = await server({ adminKeys: true, root: 'without-password', password: 'yes' });
+  it('el 01-hangar.conf de una versión anterior se conserva en lo que no se eligió', async () => {
+    const old = '# Generado por hangar: no editar.\nPermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nMaxAuthTries 3\n';
+    env = await server({ adminKeys: true, root: 'no', password: 'no', dropin: old });
+    env.runner.on('sshd -T', { stdout: 'port 22\npermitrootlogin no\npasswordauthentication no\nmaxauthtries 3\n' });
     await applySecurity(env.sys, (await loadConfig(env.sys.paths)).server);
-    const text = await dropin(env);
+    const kept = (await dropin(env))!;
+    expect(kept).toContain('PermitRootLogin no');
+    expect(kept).toContain('PasswordAuthentication no');
+    expect(kept).toContain('MaxAuthTries 3');
+
+    const r = await setSecurity(env.sys, 'ssh_max_tries', 'off', { yes: true });
+    expect(r.active_after).toBe(false);
+    const text = (await dropin(env))!;
     expect(text).toContain('PermitRootLogin no');
     expect(text).toContain('PasswordAuthentication no');
+    expect(text).not.toContain('MaxAuthTries');
   });
 
-  it('cuentas que entran con contraseña: auto no la apaga y on avisa y pide confirmar', async () => {
+  it('cuentas que entran con contraseña: activar solo con llave avisa y pide confirmar', async () => {
     env = await server({ adminKeys: true, root: 'no', others: ['legacy'] });
-    await applySecurity(env.sys, (await loadConfig(env.sys.paths)).server);
-    expect(await dropin(env)).not.toContain('PasswordAuthentication');
+    expect((await listSecurity(env.sys)).measures.find((m) => m.id === 'ssh_keys_only')!.note).toContain('legacy');
     const check = await setSecurity(env.sys, 'ssh_keys_only', 'on', { check: true });
     expect(check.warnings.join(' ')).toContain('legacy');
     expect(check.warnings.join(' ')).toContain('WinSCP');
@@ -115,9 +135,13 @@ describe('medidas de seguridad (D-112)', () => {
     await expect(setSecurity(env.sys, 'ssh_keys_only', 'on')).rejects.toThrow(/Confirma con --yes/);
     const r = await setSecurity(env.sys, 'ssh_keys_only', 'on', { yes: true });
     expect(r).toMatchObject({ applied: true, active_after: true });
-    expect(await dropin(env)).toContain('PasswordAuthentication no');
+    const text = await dropin(env);
+    expect(text).toContain('PasswordAuthentication no');
+    expect(text).not.toContain('PermitRootLogin');
     expect(await readFile(env.sys.paths.serverYml, 'utf8')).toMatch(/security:\n {2}ssh_keys_only: true/);
     expect((await readAudit(env.sys, { command: 'security set' })).map((a) => a.args)).toEqual([{ measure: 'ssh_keys_only', value: 'on' }]);
+    expect(env.runner.commands()).toContain('sshd -t');
+    expect(env.runner.commands()).toContain('systemctl reload ssh');
   });
 
   it('activar root sin contraseña avisa que root deja de entrar; con root como admin sin llave no se puede', async () => {
@@ -136,7 +160,7 @@ describe('medidas de seguridad (D-112)', () => {
     env = await server({ adminKeys: true, root: 'no', password: 'no' });
     env.runner.on('sshd -t', { exitCode: 255, stderr: 'línea inválida' });
     const before = await readFile(env.sys.paths.serverYml, 'utf8');
-    await expect(setSecurity(env.sys, 'ssh_max_tries', 'off', { yes: true })).rejects.toThrow(/sshd -t rechazó/);
+    await expect(setSecurity(env.sys, 'ssh_max_tries', 'on', { yes: true })).rejects.toThrow(/sshd -t rechazó/);
     expect(await dropin(env)).toBeUndefined();
     expect(await readFile(env.sys.paths.serverYml, 'utf8')).toBe(before);
     expect(env.runner.commands()).not.toContain('systemctl reload ssh');
@@ -162,28 +186,52 @@ describe('medidas de seguridad (D-112)', () => {
     expect(env.runner.commands()).toContain('ufw disable');
     env.runner.on('ufw status', { stdout: 'Status: inactive\n' });
     const doctor = await runDoctor(env.sys, [installChecks]);
-    expect(doctor.checks.find((c) => c.id === 'ufw')).toMatchObject({ level: 'ok', message: 'firewall apagado (elegido en Seguridad)' });
+    const sec = doctor.checks.find((c) => c.id === 'security')!;
+    expect(sec.message).toContain('Apagadas a propósito: firewall (ufw)');
+    expect(sec.message).not.toMatch(/activar[^.]*firewall/);
   });
 
-  it('fail2ban y actualizaciones automáticas se apagan y vuelven a lo recomendado', async () => {
+  it('fail2ban y actualizaciones automáticas: activarlas instala el paquete si falta', async () => {
+    env = await server({ packages: false });
+    env.runner.on('systemctl is-active --quiet fail2ban', { exitCode: 3 });
+    env.runner.on('systemctl is-enabled --quiet fail2ban', { exitCode: 1 });
+    const check = await setSecurity(env.sys, 'fail2ban', 'on', { check: true });
+    expect(check.actions[0]).toContain('Instala fail2ban');
+    await setSecurity(env.sys, 'fail2ban', 'on');
+    await setSecurity(env.sys, 'auto_updates', 'on');
+    expect(env.runner.commands()).toEqual(
+      expect.arrayContaining([
+        'apt-get install -y --no-install-recommends fail2ban',
+        'systemctl enable fail2ban',
+        'systemctl restart fail2ban',
+        'apt-get install -y --no-install-recommends unattended-upgrades',
+      ]),
+    );
+    expect(await readFile(env.sys.paths.autoUpgrades, 'utf8')).toContain('Unattended-Upgrade "1"');
+    await env.cleanup();
+
     env = await server();
     await setSecurity(env.sys, 'fail2ban', 'off', { yes: true });
     expect(env.runner.commands()).toContain('systemctl disable --now fail2ban');
     await setSecurity(env.sys, 'auto_updates', 'off', { yes: true });
     expect(await readFile(env.sys.paths.autoUpgrades, 'utf8')).toContain('Unattended-Upgrade "0"');
-    await setSecurity(env.sys, 'auto_updates', 'auto');
-    expect(await readFile(env.sys.paths.autoUpgrades, 'utf8')).toContain('Unattended-Upgrade "1"');
-    const yml = await readFile(env.sys.paths.serverYml, 'utf8');
-    expect(yml).toContain('fail2ban: false');
-    expect(yml).not.toContain('auto_updates');
-    await setSecurity(env.sys, 'fail2ban', 'auto');
-    expect(await readFile(env.sys.paths.serverYml, 'utf8')).not.toContain('security');
+    expect(await readFile(env.sys.paths.serverYml, 'utf8')).toMatch(/fail2ban: false\n {2}auto_updates: false/);
+  });
+
+  it('doctor: recomienda las inactivas sin elegir y marca error si una activada no funciona', async () => {
+    env = await server({ ufw: false, extra: 'security:\n  firewall: true\n' });
+    const doctor = await runDoctor(env.sys, [installChecks]);
+    expect(doctor.checks.find((c) => c.id === 'security-firewall')).toMatchObject({ level: 'error' });
+    const sec = doctor.checks.find((c) => c.id === 'security')!;
+    expect(sec.level).toBe('warning');
+    expect(sec.message).toContain('se recomienda activar entrar por ssh solo con llave');
+    expect(sec.message).toContain('sudo hangar security');
   });
 
   it('valida medida y valor, y --dry-run no escribe', async () => {
-    env = await server({ adminKeys: true, root: 'no' });
+    env = await server({ adminKeys: true, root: 'no', extra: 'security:\n  ssh_keys_only: true\n' });
     await expect(setSecurity(env.sys, 'ssh', 'on')).rejects.toThrow(/medida desconocida/);
-    await expect(setSecurity(env.sys, 'firewall', 'si')).rejects.toThrow(/on, off o auto/);
+    await expect(setSecurity(env.sys, 'firewall', 'auto')).rejects.toThrow(/on u off/);
     const dry = { ...env.sys, dryRun: true };
     await applySecurity(dry, (await loadConfig(env.sys.paths)).server);
     expect(await dropin(env)).toBeUndefined();

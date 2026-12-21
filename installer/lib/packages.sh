@@ -5,9 +5,10 @@
 ensure_base_packages() {
   step "Paquetes del sistema"
   apt_env
-  # No se hace apt upgrade: actualizaría (y reiniciaría) programas que usan otras apps. Las
-  # actualizaciones de seguridad las instala unattended-upgrades (si no se apagó en server.yml).
-  ensure_packages unattended-upgrades fail2ban ufw jq git curl ca-certificates xz-utils openssl acl rsync gzip
+  # No se hace apt upgrade: actualizaría (y reiniciaría) programas que usan otras apps.
+  # fail2ban y unattended-upgrades no se instalan aquí: se instalan al activarlos con hangar
+  # security (D-113). ufw sí, porque instalarlo no lo enciende.
+  ensure_packages ufw jq git curl ca-certificates xz-utils openssl acl rsync gzip
   ensure_command nginx nginx
   ensure_command certbot certbot
   ensure_command rclone rclone
@@ -20,7 +21,6 @@ ensure_base_packages() {
       MYSQL_NEW=1
     fi
   fi
-  # fail2ban y las actualizaciones automáticas se activan o no según server.yml (ensure_security, D-112).
   if ! systemctl is-enabled --quiet nginx 2>/dev/null; then run systemctl enable nginx; fi
   if ! systemctl is-active --quiet nginx; then run systemctl start nginx; fi
 }

@@ -912,3 +912,17 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
   - `doctor` muestra lo apagado a propósito como bien; `report` agrega la sección `== Seguridad ==`;
   - no sube `schema_version`: la sección es opcional y nueva antes de publicar la 1.0.0 (como `panel.access`, D-098).
 - Alternativas descartadas: dejar la lógica en bash y repetirla en TypeScript para el panel (dos versiones de reglas que pueden dejar a alguien fuera terminarían distintas); permitir apagar la contraseña sin llave del admin con `--force` (es la única forma de quedar fuera del servidor y se arregla agregando la llave); guardar lo elegido fuera de `server.yml` (no pasaría por el repo infra ni por la recuperación del servidor).
+
+## D-113 – Medidas de seguridad apagadas por defecto: hangar recomienda y el usuario activa
+- Fecha: 2026-12-21
+- Hito: M9
+- Contexto: con D-112, sin elegir nada (auto) hangar seguía activando lo recomendado: firewall, fail2ban, actualizaciones y, si se podía, SSH endurecido. El usuario pidió que por defecto venga todo desactivado, que hangar recomiende activarlo y que todo se pueda hacer por comandos.
+- Decisión:
+  - sin elegir (sin la clave en `security`), hangar no toca la medida: queda como la tenga el servidor. Si no está activa, se recomienda (`recommended` en `security list`) con el comando que la activa (`command`). Desaparece el valor `auto`: `hangar security set <medida> on|off`;
+  - el instalador ya no instala fail2ban ni unattended-upgrades (instalar fail2ban lo enciende solo). Activarlos con `security set` instala el paquete si falta. ufw se sigue instalando porque instalarlo no lo enciende;
+  - hangar no apaga lo que el servidor ya traía activo (Ubuntu suele traer las actualizaciones automáticas): "por defecto desactivado" es que hangar no activa nada, no que apague lo del sistema;
+  - un servidor instalado con una versión anterior conserva lo que ya tenía: las líneas del `01-hangar.conf` anterior se mantienen en lo no elegido, y el firewall, fail2ban y las actualizaciones no se tocan. Así, actualizar no baja la seguridad ni corta nada;
+  - `server.ssh_port` distinto de 22 se sigue escribiendo en `01-hangar.conf`, porque se eligió en `server.yml`;
+  - `doctor`: una medida activada que no funciona es error; las recomendadas sin activar, un solo aviso (`seguridad: se recomienda activar …`); las apagadas a propósito, nada. Por eso, tras instalar, `doctor` termina con "Todo funciona, con avisos que revisar." hasta que se activen o se apaguen a propósito;
+  - el panel muestra en cada medida la etiqueta "Recomendada" y el comando para copiar, y quita "Volver a lo recomendado".
+- Alternativas descartadas: apagar activamente lo que el sistema trae (bajaría la seguridad de un servidor sin que nadie lo pida); mantener `auto` como tercer valor (con todo apagado por defecto, sería igual a no elegir); dejar fuera de `doctor` las recomendaciones (el usuario pidió que se recomienden, y `doctor` es lo que se corre para revisar el servidor).

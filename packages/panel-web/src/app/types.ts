@@ -197,8 +197,8 @@ export interface NewAppInput {
   migrationsCommand?: string;
 }
 
-/** Medidas de seguridad del servidor (D-112). */
-export type MeasureSetting = 'auto' | 'on' | 'off';
+/** Medidas de seguridad del servidor (D-112). default: sin elegir, hangar no la toca (D-113). */
+export type MeasureSetting = 'default' | 'on' | 'off';
 
 export interface SecurityMeasure {
   id: string;
@@ -209,6 +209,10 @@ export interface SecurityMeasure {
   caution: string;
   setting: MeasureSetting;
   active: boolean;
+  /** Inactiva y sin elegir: se recomienda activarla. */
+  recommended: boolean;
+  /** El comando que la cambia. */
+  command: string;
   note?: string;
 }
 

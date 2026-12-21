@@ -3,8 +3,8 @@
  * límite de intentos de SSH, firewall, fail2ban y actualizaciones automáticas.
  *
  * Cada una se elige en `server.yml` (`security.<medida>: true | false`) con `hangar security set`
- * o desde el panel. Sin valor, hangar hace lo recomendado sin dejar a nadie fuera (D-099, D-105):
- * es lo que hacía siempre el instalador. Lo usan el instalador (`internal security`), la CLI y el panel.
+ * o desde el panel. Sin elegir, hangar no la toca: el servidor queda como estaba y hangar recomienda
+ * activarla (D-113). Lo usan el instalador (`internal security`), la CLI y el panel.
  *
  * Nunca se aplica un cambio que deje al admin sin poder entrar por SSH.
  */
@@ -18,11 +18,14 @@ import { commitEtc } from './gitconfig';
 import { APPS_USER, DEPLOY_USER } from './naming';
 import { readServerDoc, writeServerDoc } from './registry';
 import { mutate, mutateOk, query, type Sys } from './sys';
+import { writeFail2banJail } from './system';
 
 export const MEASURES = ['ssh_keys_only', 'ssh_root_key_only', 'ssh_max_tries', 'firewall', 'fail2ban', 'auto_updates'] as const;
 export type MeasureId = (typeof MEASURES)[number];
-export type MeasureSetting = 'auto' | 'on' | 'off';
-export const MEASURE_SETTINGS: readonly MeasureSetting[] = ['on', 'off', 'auto'];
+/** default: sin elegir, hangar no la toca (D-113). */
+export type MeasureSetting = 'default' | 'on' | 'off';
+/** Lo que se elige con `hangar security set`. */
+export const MEASURE_VALUES = ['on', 'off'] as const;
 type SshId = 'ssh_keys_only' | 'ssh_root_key_only' | 'ssh_max_tries';
 const SSH_IDS: readonly MeasureId[] = ['ssh_keys_only', 'ssh_root_key_only', 'ssh_max_tries'];
 
@@ -88,11 +91,15 @@ export const MEASURE_TEXT: Record<MeasureId, MeasureText> = {
 
 export interface MeasureInfo extends MeasureText {
   id: MeasureId;
-  /** Lo elegido en server.yml: auto es lo recomendado sin dejar a nadie fuera. */
+  /** Lo elegido en server.yml; default: sin elegir (hangar no la toca). */
   setting: MeasureSetting;
   /** Si hoy está funcionando en el servidor. */
   active: boolean;
-  /** Por qué no está activa, o lo que falta para activarla. */
+  /** Inactiva y sin elegir: hangar recomienda activarla. */
+  recommended: boolean;
+  /** El comando que la cambia (activarla si está inactiva, apagarla si está activa). */
+  command: string;
+  /** Lo que falta para activarla, o por qué el servidor no coincide con lo elegido. */
   note?: string;
 }
 
@@ -124,13 +131,17 @@ export function assertMeasure(id: string): asserts id is MeasureId {
   if (!(MEASURES as readonly string[]).includes(id)) throw new InvalidInputError(`medida desconocida: "${id}" (son: ${MEASURES.join(', ')})`);
 }
 
-export function assertSetting(v: string): asserts v is MeasureSetting {
-  if (!(MEASURE_SETTINGS as readonly string[]).includes(v)) throw new InvalidInputError(`valor inválido: "${v}" (on, off o auto)`);
+export function assertValue(v: string): asserts v is 'on' | 'off' {
+  if (!(MEASURE_VALUES as readonly string[]).includes(v)) throw new InvalidInputError(`valor inválido: "${v}" (on u off)`);
 }
 
 export function settingOf(server: ServerConfig, id: MeasureId): MeasureSetting {
   const v = server.security?.[id];
-  return v === true ? 'on' : v === false ? 'off' : 'auto';
+  return v === true ? 'on' : v === false ? 'off' : 'default';
+}
+
+export function measureCommand(id: MeasureId, value: 'on' | 'off'): string {
+  return `sudo hangar security set ${id} ${value}`;
 }
 
 type Settings = Record<MeasureId, MeasureSetting>;
@@ -162,6 +173,9 @@ export interface SecurityFacts {
   fail2banActive: boolean;
   fail2banEnabled: boolean;
   autoUpdates: boolean;
+  unattendedInstalled: boolean;
+  /** Líneas del 01-hangar.conf actual (o del nombre anterior), sin comentarios. */
+  sshDropinLines: string[];
 }
 
 interface Account {
@@ -235,6 +249,7 @@ export async function securityFacts(sys: Sys, server: ServerConfig): Promise<Sec
   const sshdT = await query(sys, 'sshd', ['-T']);
   const ufw = await query(sys, 'ufw', ['status']);
   const auto = (await readText(sys.paths.autoUpgrades)) ?? '';
+  const dropin = [await readText(sys.paths.sshDropin), await readText(sys.paths.sshDropinOld)].find((t) => t?.includes('Generado por hangar')) ?? '';
   return {
     admin,
     ...(adminHome ? { adminHome } : {}),
@@ -251,6 +266,11 @@ export async function securityFacts(sys: Sys, server: ServerConfig): Promise<Sec
     fail2banActive: await serviceState(sys, 'is-active', 'fail2ban'),
     fail2banEnabled: await serviceState(sys, 'is-enabled', 'fail2ban'),
     autoUpdates: /Unattended-Upgrade\s+"1"/.test(auto),
+    unattendedInstalled: await exists(sys.paths.join('usr/bin/unattended-upgrade')),
+    sshDropinLines: dropin
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#')),
   };
 }
 
@@ -259,15 +279,15 @@ export async function securityFacts(sys: Sys, server: ServerConfig): Promise<Sec
 // ---------------------------------------------------------------------------
 
 export interface SshPlan {
-  /** false: no se toca la configuración de SSH (todo en auto y el admin sin llaves). */
+  /** false: no se toca la configuración de SSH (nada elegido y sin 01-hangar.conf). */
   touch: boolean;
   root?: string;
   password?: 'yes' | 'no';
   maxTries?: number;
+  /** El 01-hangar.conf actual tenía MaxAuthTries y el nuevo no. */
+  dropsMaxTries: boolean;
   /** Contenido de 01-hangar.conf; null: sin archivo. */
   dropin: string | null;
-  /** Avisos como los que daba el instalador. */
-  notes: string[];
 }
 
 interface SshState {
@@ -282,58 +302,45 @@ function rootUsesPassword(f: SecurityFacts): boolean {
   return f.rootPassword && f.sshd.permitrootlogin === 'yes' && f.sshd.passwordauthentication === 'yes';
 }
 
-/** Las reglas de siempre del instalador para auto (D-099, D-105) y lo elegido para on y off. */
+function dropinValue(f: SecurityFacts, key: string): string | undefined {
+  const line = f.sshDropinLines.find((l) => l.toLowerCase().startsWith(`${key.toLowerCase()} `));
+  return line?.split(/\s+/)[1];
+}
+
+/**
+ * Lo elegido para on y off. Lo que no se eligió queda como está: si el 01-hangar.conf de una versión
+ * anterior ya lo tenía, se conserva (D-113).
+ */
 export function planSsh(f: SecurityFacts, s: Pick<Settings, SshId>): SshPlan {
-  const notes: string[] = [];
-  const allAuto = SSH_IDS.every((id) => s[id as SshId] === 'auto');
-  const keysFile = `${f.adminHome ?? `/home/${f.admin}`}/.ssh/authorized_keys`;
-  if (allAuto && !f.adminHasKeys) {
-    notes.push(
-      `el usuario ${f.admin} no tiene llaves SSH en ${keysFile}: no se endurece SSH para no dejarte sin acceso. Agrega tu llave pública (server.admin_keys en server.yml) y vuelve a correr el instalador, o actívalo en Seguridad.`,
-    );
-    return { touch: false, dropin: null, notes };
-  }
   let root: string | undefined;
   if (s.ssh_root_key_only === 'on') root = 'prohibit-password';
   else if (s.ssh_root_key_only === 'off') root = 'yes';
-  else if (f.adminHasKeys) {
-    if (f.admin === 'root') root = 'prohibit-password';
-    else if (f.rootHasKeys) {
-      root = 'prohibit-password';
-      notes.push('root tiene llaves SSH: puede seguir entrando con llave (no con contraseña). Si nada lo usa, borra /root/.ssh/authorized_keys y vuelve a correr el instalador para cerrarlo.');
-    } else if (rootUsesPassword(f)) {
-      root = 'yes';
-      notes.push(
-        `root entra hoy por SSH con contraseña y no tiene llaves: se mantiene así para no dejarlo fuera. Para cerrarlo, entra con ${f.admin} y usa sudo, o agrega una llave a root, y actívalo en Seguridad.`,
-      );
-    } else root = 'no';
-  }
-  const rootKeepsPassword = root === 'yes' && f.rootPassword && !f.rootHasKeys;
+  else root = dropinValue(f, 'PermitRootLogin');
   let password: 'yes' | 'no' | undefined;
   if (s.ssh_keys_only === 'on') password = 'no';
   else if (s.ssh_keys_only === 'off') password = 'yes';
-  else if (f.adminHasKeys) {
-    if (f.passwordOnlyUsers.length > 0) {
-      notes.push(
-        `estas cuentas entran con contraseña y no tienen llave SSH: ${f.passwordOnlyUsers.join(' ')}. Se mantiene el acceso con contraseña para no dejarlas fuera; cuando tengan llave, actívalo en Seguridad o vuelve a correr el instalador.`,
-      );
-    } else if (!rootKeepsPassword) password = 'no';
+  else {
+    const prev = dropinValue(f, 'PasswordAuthentication');
+    if (prev === 'yes' || prev === 'no') password = prev;
   }
   let maxTries: number | undefined;
-  if (s.ssh_max_tries === 'on' || (s.ssh_max_tries === 'auto' && f.adminHasKeys)) maxTries = 3;
+  const prevTries = dropinValue(f, 'MaxAuthTries');
+  if (s.ssh_max_tries === 'on') maxTries = 3;
+  else if (s.ssh_max_tries === 'default' && prevTries) maxTries = Number(prevTries);
   const lines: string[] = [];
-  if (f.sshPort !== 22) lines.push(`Port ${f.sshPort}`);
   if (root) lines.push(`PermitRootLogin ${root}`);
   if (password === 'no') lines.push('PasswordAuthentication no', 'KbdInteractiveAuthentication no');
   if (password === 'yes') lines.push('PasswordAuthentication yes');
   if (maxTries) lines.push(`MaxAuthTries ${maxTries}`);
+  // server.ssh_port se eligió en server.yml: se aplica siempre.
+  if (f.sshPort !== 22) lines.unshift(`Port ${f.sshPort}`);
   return {
-    touch: true,
+    touch: lines.length > 0 || f.sshDropinLines.length > 0,
     ...(root ? { root } : {}),
     ...(password ? { password } : {}),
     ...(maxTries ? { maxTries } : {}),
+    dropsMaxTries: Boolean(prevTries) && !maxTries,
     dropin: lines.length > 0 ? `# Generado por hangar: no editar a mano. Se elige con hangar security o en el panel.\n${lines.join('\n')}\n` : null,
-    notes,
   };
 }
 
@@ -344,7 +351,7 @@ function currentSsh(f: SecurityFacts): SshState {
 function finalSsh(f: SecurityFacts, plan: SshPlan): SshState {
   const cur = currentSsh(f);
   if (!plan.touch) return cur;
-  return { password: plan.password ?? cur.password, root: plan.root ?? cur.root, maxTries: plan.maxTries ?? (plan.dropin === null ? 6 : cur.maxTries) };
+  return { password: plan.password ?? cur.password, root: plan.root ?? cur.root, maxTries: plan.maxTries ?? (plan.dropsMaxTries ? 6 : cur.maxTries) };
 }
 
 /** Si el admin puede entrar por SSH con esa configuración. */
@@ -385,7 +392,6 @@ function sshActions(f: SecurityFacts, plan: SshPlan, sys: Sys): string[] {
 
 async function applySsh(sys: Sys, f: SecurityFacts, plan: SshPlan): Promise<boolean> {
   const p = sys.paths;
-  for (const n of plan.notes) sys.log.warn(n);
   if (!plan.touch) return false;
   const after = finalSsh(f, plan);
   if (adminCanEnter(f, currentSsh(f)) && !adminCanEnter(f, after)) {
@@ -523,23 +529,44 @@ async function applyFirewall(sys: Sys, f: SecurityFacts, plan: FirewallPlan): Pr
   return changed;
 }
 
-async function applyFail2ban(sys: Sys, f: SecurityFacts, desired: boolean): Promise<boolean> {
-  if (!f.fail2banInstalled) {
-    if (desired && !sys.dryRun) sys.log.warn('fail2ban no está instalado: vuelve a correr el instalador');
-    return false;
-  }
+const APT_ENV = { DEBIAN_FRONTEND: 'noninteractive', NEEDRESTART_MODE: 'a' };
+
+/** Instala un paquete del sistema si falta (fail2ban y unattended-upgrades no vienen con el instalador, D-113). */
+async function ensurePackage(sys: Sys, pkg: string): Promise<void> {
+  await mutateOk(sys, 'apt-get', ['install', '-y', '--no-install-recommends', pkg], { env: APT_ENV, timeoutMs: 600_000 });
+}
+
+async function applyFail2ban(sys: Sys, f: SecurityFacts, server: ServerConfig, desired: boolean): Promise<boolean> {
   if (desired) {
-    if (!f.fail2banEnabled) await mutateOk(sys, 'systemctl', ['enable', 'fail2ban']);
-    if (!f.fail2banActive) await mutateOk(sys, 'systemctl', ['start', 'fail2ban']);
-    return !f.fail2banEnabled || !f.fail2banActive;
+    let changed = false;
+    if (!f.fail2banInstalled) {
+      await ensurePackage(sys, 'fail2ban');
+      changed = true;
+    }
+    // En el dry-run no está instalado todavía: la carpeta no existe y no se escribe nada.
+    changed = (await writeFail2banJail(sys, server)) || changed;
+    const installedNow = changed && !f.fail2banInstalled;
+    if (installedNow || !f.fail2banEnabled) await mutateOk(sys, 'systemctl', ['enable', 'fail2ban']);
+    if (installedNow) await mutateOk(sys, 'systemctl', ['restart', 'fail2ban']);
+    else if (!f.fail2banActive) await mutateOk(sys, 'systemctl', ['start', 'fail2ban']);
+    return changed || !f.fail2banEnabled || !f.fail2banActive;
   }
-  if (!f.fail2banEnabled && !f.fail2banActive) return false;
+  if (!f.fail2banInstalled || (!f.fail2banEnabled && !f.fail2banActive)) return false;
   await mutateOk(sys, 'systemctl', ['disable', '--now', 'fail2ban']);
   return true;
 }
 
 function autoUpgradesText(on: boolean): string {
   return `APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "${on ? 1 : 0}";\n`;
+}
+
+async function applyAutoUpdates(sys: Sys, f: SecurityFacts, desired: boolean): Promise<boolean> {
+  let changed = false;
+  if (desired && !f.unattendedInstalled) {
+    await ensurePackage(sys, 'unattended-upgrades');
+    changed = true;
+  }
+  return (await writeFile(sys, sys.paths.autoUpgrades, autoUpgradesText(desired), { mode: 0o644 })) || changed;
 }
 
 // ---------------------------------------------------------------------------
@@ -553,19 +580,27 @@ function activeOf(f: SecurityFacts, id: MeasureId): boolean {
   return f.autoUpdates;
 }
 
+function keysFileOf(f: SecurityFacts): string {
+  return `${f.adminHome ?? `/home/${f.admin}`}/.ssh/authorized_keys`;
+}
+
 function noteFor(f: SecurityFacts, s: Settings, id: MeasureId, active: boolean): string | undefined {
   const setting = s[id];
-  if (setting === 'off') return active ? 'Apagada en la configuración, pero el servidor la tiene activa: se apaga al aplicarla.' : undefined;
+  if (setting === 'off') return active ? 'Apagada en la configuración, pero el servidor la tiene activa: se apaga con sudo hangar security apply.' : undefined;
+  if (setting === 'on' && !active) return 'Activada en la configuración, pero el servidor no la tiene: se aplica con sudo hangar security apply.';
   if (active) return undefined;
-  const keysFile = `${f.adminHome ?? `/home/${f.admin}`}/.ssh/authorized_keys`;
-  if (SSH_IDS.includes(id) && !f.adminHasKeys) return `${f.admin} no tiene llave SSH en ${keysFile}: hangar no lo activa solo para no dejarte sin acceso. Agrega tu llave pública primero.`;
-  if (id === 'ssh_keys_only' && setting === 'auto') {
-    if (f.passwordOnlyUsers.length > 0) return `Estas cuentas entran con contraseña y no tienen llave: ${f.passwordOnlyUsers.join(', ')}. Por eso no se activa sola.`;
-    if (rootUsesPassword(f) && !f.rootHasKeys) return 'root entra hoy por SSH con contraseña: por eso no se activa sola.';
+  if (id === 'ssh_keys_only') {
+    if (!f.adminHasKeys) return `Antes de activarla, agrega tu llave pública en ${keysFileOf(f)}: sin llave, ${f.admin} no podría entrar.`;
+    if (f.passwordOnlyUsers.length > 0) return `Estas cuentas entran solo con contraseña: ${f.passwordOnlyUsers.join(', ')}. Agrégales una llave antes de activarla, o dejarán de poder entrar.`;
+    if (rootUsesPassword(f) && !f.rootHasKeys) return `root entra hoy por SSH con contraseña y dejaría de poder hacerlo: entra con ${f.admin} y usa sudo.`;
   }
-  if (id === 'ssh_root_key_only' && setting === 'auto' && rootUsesPassword(f)) return 'root entra hoy por SSH con contraseña: por eso no se activa sola.';
-  if (id === 'fail2ban' && !f.fail2banInstalled) return 'fail2ban no está instalado: vuelve a correr el instalador.';
-  return setting === 'on' ? 'Activada en la configuración, pero el servidor no la tiene: vuelve a aplicarla.' : 'Se activa al aplicarla o al volver a correr el instalador.';
+  if (id === 'ssh_root_key_only') {
+    if (f.admin === 'root' && !f.rootHasKeys) return `Antes de activarla, agrega una llave a root en ${keysFileOf(f)}: root es el admin.`;
+    if (rootUsesPassword(f) && !f.rootHasKeys) return `root entra hoy por SSH con contraseña y dejaría de poder hacerlo: entra con ${f.admin} y usa sudo.`;
+  }
+  if (id === 'fail2ban' && !f.fail2banInstalled) return 'Al activarla se instala fail2ban.';
+  if (id === 'auto_updates' && !f.unattendedInstalled) return 'Al activarla se instala unattended-upgrades.';
+  return undefined;
 }
 
 export async function listSecurity(sys: Sys): Promise<SecurityStatus> {
@@ -579,13 +614,15 @@ export async function listSecurity(sys: Sys): Promise<SecurityStatus> {
     measures: MEASURES.map((id) => {
       const active = activeOf(f, id);
       const note = noteFor(f, s, id, active);
-      return { id, ...MEASURE_TEXT[id], setting: s[id], active, ...(note ? { note } : {}) };
+      const recommended = !active && s[id] === 'default';
+      return { id, ...MEASURE_TEXT[id], setting: s[id], active, recommended, command: measureCommand(id, active ? 'off' : 'on'), ...(note ? { note } : {}) };
     }),
   };
 }
 
 async function previewChange(sys: Sys, f: SecurityFacts, server: ServerConfig, next: ServerConfig, id: MeasureId): Promise<Omit<SecurityChange, 'applied' | 'changed'> & { plan: unknown }> {
   const s = settingsOf(next);
+  const on = s[id] === 'on';
   const base = { measure: id, setting: s[id], active_before: activeOf(f, id) };
   let r: { active_after: boolean; actions: string[]; warnings: string[]; blocked?: string; plan: unknown };
   if (SSH_IDS.includes(id)) {
@@ -596,27 +633,32 @@ async function previewChange(sys: Sys, f: SecurityFacts, server: ServerConfig, n
       adminCanEnter(f, before) && !adminCanEnter(f, after)
         ? f.admin === 'root'
           ? 'root es el admin y no tiene llave SSH: así nadie podría entrar a administrar. Agrégale una llave primero.'
-          : `${f.admin} no tiene llave SSH en ${f.adminHome ?? `/home/${f.admin}`}/.ssh/authorized_keys: si se apaga la contraseña nadie podría entrar a administrar. Agrega tu llave pública primero.`
+          : `${f.admin} no tiene llave SSH en ${keysFileOf(f)}: si se apaga la contraseña nadie podría entrar a administrar. Agrega tu llave pública primero.`
         : undefined;
     r = { active_after: sshActive(id, after), actions: sshActions(f, plan, sys), warnings: sshWarnings(f, before, after), ...(blocked ? { blocked } : {}), plan };
   } else if (id === 'firewall') {
-    const plan = await planFirewall(sys, f, s.firewall !== 'off');
-    r = { active_after: s.firewall !== 'off', actions: firewallActions(f, plan), warnings: plan.warnings, plan };
+    const plan = await planFirewall(sys, f, on);
+    r = { active_after: on, actions: firewallActions(f, plan), warnings: plan.warnings, plan };
   } else if (id === 'fail2ban') {
-    const on = s.fail2ban !== 'off';
-    const blocked = on && !f.fail2banInstalled ? 'fail2ban no está instalado: vuelve a correr el instalador.' : undefined;
+    const actions = on
+      ? [
+          ...(f.fail2banInstalled ? [] : ['Instala fail2ban (apt-get install fail2ban).']),
+          f.fail2banActive ? 'fail2ban ya está activo.' : 'Activa fail2ban con las reglas de hangar (SSH y límite de Nginx) y lo deja encendido al reiniciar.',
+        ]
+      : [f.fail2banActive || f.fail2banEnabled ? 'Apaga fail2ban y lo deja apagado al reiniciar.' : 'fail2ban ya está apagado.'];
     r = {
-      active_after: on && f.fail2banInstalled,
-      actions: [on ? (f.fail2banActive ? 'fail2ban ya está activo.' : 'Activa fail2ban y lo deja encendido al reiniciar.') : 'Apaga fail2ban y lo deja apagado al reiniciar.'],
+      active_after: on,
+      actions,
       warnings: !on && f.fail2banActive ? ['Las IPs que prueban contraseñas o abusan de Nginx dejan de bloquearse.'] : [],
-      ...(blocked ? { blocked } : {}),
       plan: on,
     };
   } else {
-    const on = s.auto_updates !== 'off';
     r = {
       active_after: on,
-      actions: [`Escribe ${sys.paths.autoUpgrades}: ${on ? 'Ubuntu instala solo las actualizaciones de seguridad cada día' : 'Ubuntu deja de instalar solo las actualizaciones'}.`],
+      actions: [
+        ...(on && !f.unattendedInstalled ? ['Instala unattended-upgrades (apt-get install unattended-upgrades).'] : []),
+        `Escribe ${sys.paths.autoUpgrades}: ${on ? 'Ubuntu instala solo las actualizaciones de seguridad cada día' : 'Ubuntu deja de instalar solo las actualizaciones'}.`,
+      ],
       warnings: !on && f.autoUpdates ? ['Las actualizaciones de seguridad dejan de instalarse solas: tendrás que correr sudo apt upgrade de vez en cuando.'] : [],
       plan: on,
     };
@@ -624,15 +666,12 @@ async function previewChange(sys: Sys, f: SecurityFacts, server: ServerConfig, n
   return { ...base, ...r, ...(r.warnings.length > 0 ? { confirm: server.server.name } : {}) };
 }
 
-/** Lo que haría `security set` (para la CLI con --check y el panel antes de confirmar). */
+/** Activa (on) o apaga (off) una medida y la aplica. Con check, solo dice lo que haría (CLI con --check y panel). */
 export async function setSecurity(sys: Sys, id: string, value: string, opts: { yes?: boolean; check?: boolean } = {}): Promise<SecurityChange> {
   assertMeasure(id);
-  assertSetting(value);
+  assertValue(value);
   const server = (await loadConfig(sys.paths)).server;
-  const security = { ...server.security };
-  if (value === 'auto') delete security[id];
-  else security[id] = value === 'on';
-  const next: ServerConfig = { ...server, security };
+  const next: ServerConfig = { ...server, security: { ...server.security, [id]: value === 'on' } };
   const f = await securityFacts(sys, server);
   const { plan, ...preview } = await previewChange(sys, f, server, next, id);
   if (opts.check) return { ...preview, applied: false, changed: false };
@@ -641,15 +680,11 @@ export async function setSecurity(sys: Sys, id: string, value: string, opts: { y
   return audited(sys, 'security set', { measure: id, value }, async () => {
     const doc = await readServerDoc(sys);
     const before = String(doc);
-    if (value === 'auto') {
-      doc.deleteIn(['security', id]);
-      const rest = doc.getIn(['security']) as { items?: unknown[] } | undefined;
-      if (rest && Array.isArray(rest.items) && rest.items.length === 0) doc.deleteIn(['security']);
-    } else doc.setIn(['security', id], value === 'on');
+    doc.setIn(['security', id], value === 'on');
     const yml = await writeServerDoc(sys, doc);
     let changed: boolean;
     try {
-      changed = await applyMeasure(sys, f, id, plan);
+      changed = await applyMeasure(sys, f, next, id, plan);
     } catch (e) {
       if (yml && !sys.dryRun) await writeFile(sys, sys.paths.serverYml, before, { mode: 0o644 });
       throw e;
@@ -659,29 +694,42 @@ export async function setSecurity(sys: Sys, id: string, value: string, opts: { y
   });
 }
 
-async function applyMeasure(sys: Sys, f: SecurityFacts, id: MeasureId, plan: unknown): Promise<boolean> {
+async function applyMeasure(sys: Sys, f: SecurityFacts, server: ServerConfig, id: MeasureId, plan: unknown): Promise<boolean> {
   if (SSH_IDS.includes(id)) return applySsh(sys, f, plan as SshPlan);
   if (id === 'firewall') return applyFirewall(sys, f, plan as FirewallPlan);
-  if (id === 'fail2ban') return applyFail2ban(sys, f, plan as boolean);
-  return writeFile(sys, sys.paths.autoUpgrades, autoUpgradesText(plan as boolean), { mode: 0o644 });
+  if (id === 'fail2ban') return applyFail2ban(sys, f, server, plan as boolean);
+  return applyAutoUpdates(sys, f, plan as boolean);
 }
 
 /**
- * Aplica todas las medidas según server.yml (instalador y `hangar security apply`). Lo que está en
- * auto se hace sin dejar a nadie fuera; lo que dejaría al admin sin acceso no se aplica.
+ * Aplica lo elegido en server.yml (instalador y `hangar security apply`). Lo que no se eligió no se
+ * toca (D-113) y al final se recomienda; lo que dejaría al admin sin acceso no se aplica.
  */
 export async function applySecurity(sys: Sys, server: ServerConfig): Promise<{ changed: boolean }> {
   const f = await securityFacts(sys, server);
   const s = settingsOf(server);
   let changed = false;
-  sys.log.step('SSH');
-  changed = (await applySsh(sys, f, planSsh(f, s))) || changed;
-  sys.log.step('Firewall (ufw)');
-  changed = (await applyFirewall(sys, f, await planFirewall(sys, f, s.firewall !== 'off'))) || changed;
-  sys.log.step('fail2ban');
-  changed = (await applyFail2ban(sys, f, s.fail2ban !== 'off')) || changed;
-  sys.log.step('Actualizaciones de seguridad');
-  changed = (await writeFile(sys, sys.paths.autoUpgrades, autoUpgradesText(s.auto_updates !== 'off'), { mode: 0o644 })) || changed;
+  if (SSH_IDS.some((id) => s[id] !== 'default') || f.sshDropinLines.length > 0 || f.sshPort !== 22) {
+    sys.log.step('SSH');
+    changed = (await applySsh(sys, f, planSsh(f, s))) || changed;
+  }
+  if (s.firewall !== 'default') {
+    sys.log.step('Firewall (ufw)');
+    changed = (await applyFirewall(sys, f, await planFirewall(sys, f, s.firewall === 'on'))) || changed;
+  }
+  if (s.fail2ban !== 'default') {
+    sys.log.step('fail2ban');
+    changed = (await applyFail2ban(sys, f, server, s.fail2ban === 'on')) || changed;
+  }
+  if (s.auto_updates !== 'default') {
+    sys.log.step('Actualizaciones de seguridad');
+    changed = (await applyAutoUpdates(sys, f, s.auto_updates === 'on')) || changed;
+  }
+  const pending = MEASURES.filter((id) => s[id] === 'default' && !activeOf(f, id));
+  if (pending.length > 0) {
+    sys.log.info(`Medidas de seguridad recomendadas sin activar: ${pending.map((id) => MEASURE_TEXT[id].title.toLowerCase()).join('; ')}.`);
+    sys.log.info('hangar no las activa solo. Míralas con sudo hangar security o en la página Seguridad del panel.');
+  }
   return { changed };
 }
 

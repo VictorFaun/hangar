@@ -218,7 +218,7 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     expect(audit).not.toContain('PRIVATE KEY');
   }, 120_000);
 
-  it('seguridad por sudo: list, set --check y set --yes; nada más (D-112)', async () => {
+  it('seguridad por sudo: list, set --check y set --yes; nada más (D-112, D-113)', async () => {
     const list = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security list --json`);
     expect(list.code, list.err).toBe(0);
     expect((JSON.parse(list.out) as { measures: unknown[] }).measures).toHaveLength(6);
@@ -229,7 +229,8 @@ describe.skipIf(!hasTarget || !existsSync(keyFile(VM_NAME, 'standard')))('Panel 
     const set = await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates off --yes --json`);
     expect(set.code, set.err).toBe(0);
     expect((await vm.sh('cat /etc/apt/apt.conf.d/20auto-upgrades')).out).toContain('Unattended-Upgrade "0"');
-    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates auto --yes --json`)).code).toBe(0);
+    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates on --yes --json`)).code).toBe(0);
+    expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} security set auto_updates auto --check --json`)).code).not.toBe(0);
     for (const forbidden of ['security apply --json', 'security set firewall off --json', 'security set firewall off --yes']) {
       expect((await vm.sh(`sudo -u hangar-panel sudo -n ${HANGAR} ${forbidden}`)).code, forbidden).not.toBe(0);
     }

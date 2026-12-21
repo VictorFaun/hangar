@@ -117,13 +117,7 @@ export async function writeSystemFiles(sys: Sys, server: ServerConfig, apps: Ite
   const cron = await render(sys, 'cron/hangar', { timezone: server.server.timezone, systemTimezone: systemTz ?? server.server.timezone, server: server.server.name, backup, reset });
   changed = (await writeFile(sys, p.cronFile, cron, { mode: 0o644 })) || changed;
 
-  if (await exists(p.join('etc/fail2ban'))) {
-    const jail = await render(sys, 'fail2ban/hangar.conf', { sshPort: server.server.ssh_port ?? 22 });
-    if (await writeFile(sys, p.fail2banJail, jail, { mode: 0o644 })) {
-      changed = true;
-      await mutate(sys, 'systemctl', ['reload-or-restart', 'fail2ban']);
-    }
-  }
+  changed = (await writeFail2banJail(sys, server)) || changed;
   if (await exists(p.join('etc/logrotate.d'))) {
     changed = (await writeFile(sys, p.logrotateFile, await render(sys, 'logrotate/hangar', {}), { mode: 0o644 })) || changed;
   }
@@ -179,6 +173,19 @@ export interface DefaultSiteDecision {
 }
 
 /** ¿Se puede instalar el servidor por defecto de hangar sin tocar uno del usuario? */
+/**
+ * Reglas de fail2ban de hangar (SSH y límite de Nginx), si fail2ban está instalado. Recarga
+ * fail2ban solo si está corriendo: si se apagó en Seguridad (D-112) no se enciende.
+ */
+export async function writeFail2banJail(sys: Sys, server: ServerConfig): Promise<boolean> {
+  const p = sys.paths;
+  if (!(await exists(p.join('etc/fail2ban')))) return false;
+  const jail = await render(sys, 'fail2ban/hangar.conf', { sshPort: server.server.ssh_port ?? 22 });
+  if (!(await writeFile(sys, p.fail2banJail, jail, { mode: 0o644 }))) return false;
+  await mutate(sys, 'systemctl', ['try-reload-or-restart', 'fail2ban']);
+  return true;
+}
+
 export async function defaultSiteDecision(sys: Sys): Promise<DefaultSiteDecision> {
   const stockLink = sys.paths.join('etc/nginx/sites-enabled/default');
   const removeStock = (await exists(stockLink)) && (await isStockDefault(sys, stockLink));

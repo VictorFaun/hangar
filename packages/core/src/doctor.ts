@@ -17,7 +17,7 @@ import { pm2List } from './pm2';
 import { readState, type UnitState } from './state';
 import { activeVersion, latestVersion, updateSource } from './updates';
 import { compareVersions, isValidVersion } from './version';
-import { chosenOff, listSecurity, type MeasureId } from './security';
+import { listSecurity, type SecurityStatus } from './security';
 import { query, type Sys } from './sys';
 
 export type CheckLevel = 'ok' | 'warning' | 'error';
@@ -108,24 +108,11 @@ export const installChecks: DoctorCheck = async (sys, ctx) => {
 
   out.push((await exists(p.sudoersFile)) ? ok('sudoers', 'regla de sudoers de ci-gate') : err('sudoers', `falta ${p.sudoersFile}`));
   out.push((await exists(p.cronFile)) ? ok('cron', 'tareas programadas') : err('cron', `falta ${p.cronFile}`));
-  out.push(...(await sshChecks(sys, ctx.model?.server, admin)));
-
   const server = ctx.model?.server;
   const services = ['nginx', `pm2-${APPS_USER}`];
-  if (!chosenOff(server, 'fail2ban')) services.splice(1, 0, 'fail2ban');
   if (server?.modules?.mysql !== false) services.push('mysql');
   for (const s of services) out.push((await serviceActive(sys, s)) ? ok(`svc-${s}`, `${s} activo`) : err(`svc-${s}`, `${s} no está activo`));
-  if (chosenOff(server, 'fail2ban')) out.push(ok('svc-fail2ban', 'fail2ban apagado (elegido en Seguridad)'));
-
-  const ufw = await query(sys, 'ufw', ['status']);
-  const ufwOn = /Status: active/.test(ufw.stdout);
-  out.push(
-    ufwOn
-      ? ok('ufw', 'firewall activo')
-      : chosenOff(server, 'firewall')
-        ? ok('ufw', 'firewall apagado (elegido en Seguridad)')
-        : err('ufw', 'el firewall (ufw) no está activo: actívalo en Seguridad o con hangar security set firewall on'),
-  );
+  if (server) out.push(...(await securityChecks(sys)));
 
   const t = await nginxTest(sys);
   out.push(t.ok ? ok('nginx-config', 'nginx -t correcto') : err('nginx-config', `nginx -t falló: ${t.output}`));
@@ -428,22 +415,31 @@ export async function runDoctor(sys: Sys, checks: DoctorCheck[] = DOCTOR_CHECKS,
 }
 
 /**
- * SSH: la contraseña y root (D-112). Si una medida se apagó a propósito no es un aviso; si está en
- * auto y no está activa, se explica por qué (sin llave del admin, hangar no la activa: no deja a nadie fuera).
+ * Medidas de seguridad (D-112, D-113): una activada que no funciona es un error; las que nadie eligió
+ * y no están activas son una recomendación; las apagadas a propósito no son un aviso.
  */
-async function sshChecks(sys: Sys, server: ServerConfig | undefined, admin: string | undefined): Promise<CheckResult[]> {
-  if (!server || !admin) return [];
-  const r = await query(sys, 'sshd', ['-T']);
-  if (r.exitCode !== 0) {
-    const hardened = (await exists(sys.paths.sshDropin)) || (await exists(sys.paths.sshDropinOld));
-    return [hardened ? ok('ssh', 'SSH endurecido') : warn('ssh', 'SSH sin endurecer (falta 01-hangar.conf): revísalo en Seguridad o con hangar security')];
+async function securityChecks(sys: Sys): Promise<CheckResult[]> {
+  let st: SecurityStatus;
+  try {
+    st = await listSecurity(sys);
+  } catch (e) {
+    return [warn('security', `no se pudo revisar la seguridad: ${(e as Error).message}`)];
   }
-  const st = await listSecurity(sys);
-  const pick = (id: MeasureId) => st.measures.find((m) => m.id === id)!;
-  const pending = [pick('ssh_keys_only'), pick('ssh_root_key_only')].filter((m) => !m.active && m.setting !== 'off');
-  if (pending.length === 0) {
-    const chosen = [pick('ssh_keys_only'), pick('ssh_root_key_only')].filter((m) => !m.active).map((m) => m.title.toLowerCase());
-    return [ok('ssh', chosen.length > 0 ? `SSH: apagado a propósito en Seguridad: ${chosen.join(' y ')}` : 'SSH endurecido: solo con llave y root sin contraseña')];
+  const out: CheckResult[] = [];
+  for (const m of st.measures) {
+    if (m.setting === 'on' && !m.active) out.push(err(`security-${m.id}`, `${m.title}: activada en Seguridad, pero no está funcionando. Se aplica con sudo hangar security apply.`));
   }
-  return [warn('ssh', `SSH sin endurecer (${pending.map((m) => m.title.toLowerCase()).join('; ')}). ${pending[0]!.note ?? ''} Se elige en Seguridad o con hangar security.`.replace(/\s+/g, ' ').trim())];
+  const pending = st.measures.filter((m) => m.recommended);
+  const active = st.measures.filter((m) => m.active).length;
+  const off = st.measures.filter((m) => m.setting === 'off' && !m.active).map((m) => m.title.toLowerCase());
+  const offText = off.length > 0 ? ` Apagadas a propósito: ${off.join('; ')}.` : '';
+  if (pending.length === 0) out.push(ok('security', `seguridad: ${active} de ${st.measures.length} medidas activas.${offText}`));
+  else
+    out.push(
+      warn(
+        'security',
+        `seguridad: se recomienda activar ${pending.map((m) => m.title.toLowerCase()).join('; ')}. Míralas con sudo hangar security o en la página Seguridad del panel.${offText}`,
+      ),
+    );
+  return out;
 }

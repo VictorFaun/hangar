@@ -308,61 +308,73 @@ export class DemoHangarRunner implements HangarRunner {
   }
 
   /**
-   * Seguridad simulada (D-112), como un VPS de Hostinger después de agregar la llave de ubuntu:
-   * root sigue entrando con contraseña, así que lo de SSH no se activa solo.
+   * Seguridad simulada (D-112, D-113), como un VPS de Hostinger recién instalado: hangar no activó
+   * nada; Ubuntu trae las actualizaciones automáticas. ubuntu ya tiene llave y root entra con contraseña.
    */
   private readonly sec: Record<MeasureId, { setting: MeasureSetting; active: boolean }> = {
-    ssh_keys_only: { setting: 'auto', active: false },
-    ssh_root_key_only: { setting: 'auto', active: false },
-    ssh_max_tries: { setting: 'auto', active: true },
-    firewall: { setting: 'auto', active: true },
-    fail2ban: { setting: 'auto', active: true },
-    auto_updates: { setting: 'auto', active: true },
+    ssh_keys_only: { setting: 'default', active: false },
+    ssh_root_key_only: { setting: 'default', active: false },
+    ssh_max_tries: { setting: 'default', active: false },
+    firewall: { setting: 'default', active: false },
+    fail2ban: { setting: 'default', active: false },
+    auto_updates: { setting: 'default', active: true },
   };
 
   private securityStatus(): SecurityStatus {
-    const rootNote = 'root entra hoy por SSH con contraseña: por eso no se activa sola.';
+    const rootNote = 'root entra hoy por SSH con contraseña y dejaría de poder hacerlo: entra con ubuntu y usa sudo.';
     return {
       server: 'hostinger1',
       admin: 'ubuntu',
       admin_has_keys: true,
       measures: MEASURES.map((id) => {
         const { setting, active } = this.sec[id];
-        const note = !active && setting === 'auto' && id.startsWith('ssh_') ? rootNote : undefined;
-        return { id, ...MEASURE_TEXT[id], setting, active, ...(note ? { note } : {}) };
+        let note: string | undefined;
+        if (!active && (id === 'ssh_keys_only' || id === 'ssh_root_key_only') && !this.sec.ssh_root_key_only.active) note = rootNote;
+        if (!active && id === 'fail2ban') note = 'Al activarla se instala fail2ban.';
+        return {
+          id,
+          ...MEASURE_TEXT[id],
+          setting,
+          active,
+          recommended: !active && setting === 'default',
+          command: `sudo hangar security set ${id} ${active ? 'off' : 'on'}`,
+          ...(note ? { note } : {}),
+        };
       }),
     };
   }
 
   private securityChange(args: string[], actor: PanelActor): SecurityChange {
-    const [, , id, value] = args as [string, string, MeasureId, MeasureSetting];
+    const [, , id, value] = args as [string, string, MeasureId, 'on' | 'off'];
     if (!(MEASURES as readonly string[]).includes(id)) throw new HangarCallError(`medida desconocida: "${id}"`, 2);
-    if (!['on', 'off', 'auto'].includes(value)) throw new HangarCallError(`valor inválido: "${value}" (on, off o auto)`, 2);
+    if (!['on', 'off'].includes(value)) throw new HangarCallError(`valor inválido: "${value}" (on u off)`, 2);
     const before = this.sec[id].active;
-    const recommended = id.startsWith('ssh_') && id !== 'ssh_max_tries' ? false : true;
-    const after = value === 'on' ? true : value === 'off' ? false : recommended;
+    const after = value === 'on';
     const warnings: string[] = [];
     const actions: string[] = [];
+    const root = () => (this.sec.ssh_root_key_only.active ? 'prohibit-password' : 'yes');
     if (id === 'ssh_keys_only') {
-      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PermitRootLogin ${this.sec.ssh_root_key_only.active ? 'prohibit-password' : 'yes'}, PasswordAuthentication ${after ? 'no' : 'yes'}, MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
-      if (after && !before)
+      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PasswordAuthentication ${after ? 'no, KbdInteractiveAuthentication no' : 'yes'}.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+      if (after && !before) {
         warnings.push(
           'Comprueba antes, en otra ventana, que entras con tu llave: las sesiones abiertas siguen, pero las nuevas ya no aceptan contraseña.',
           'ubuntu deja de entrar con contraseña, también desde programas como WinSCP: solo con su llave.',
-          'root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.',
         );
+        if (root() === 'yes') warnings.push('root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.');
+      }
       if (!after && before) warnings.push('SSH vuelve a aceptar contraseñas: los robots pueden volver a probarlas (fail2ban los frena, pero no del todo).');
     } else if (id === 'ssh_root_key_only') {
-      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PermitRootLogin ${after ? 'prohibit-password' : 'yes'}, MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
-      if (after && !before) warnings.push('root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.');
+      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: PermitRootLogin ${after ? 'prohibit-password' : 'yes'}.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+      if (after && !before && !this.sec.ssh_keys_only.active) warnings.push('root entra hoy por SSH con contraseña: dejará de poder hacerlo. Para administrar, entra con ubuntu y usa sudo.');
       if (!after && before) warnings.push('root puede volver a entrar por SSH con contraseña, y es el usuario que todos prueban.');
     } else if (id === 'ssh_max_tries') {
-      actions.push(`Escribe /etc/ssh/sshd_config.d/01-hangar.conf con${after ? '' : 'sin'} MaxAuthTries 3.`, 'Recarga SSH. Las sesiones abiertas no se cortan.');
+      actions.push(after ? 'Escribe /etc/ssh/sshd_config.d/01-hangar.conf con: MaxAuthTries 3.' : 'Quita MaxAuthTries de /etc/ssh/sshd_config.d/01-hangar.conf: vuelven los 6 intentos.', 'Recarga SSH. Las sesiones abiertas no se cortan.');
     } else if (id === 'firewall') {
       actions.push(after ? (before ? 'El firewall ya está activo con 22, 80 y 443 abiertos.' : 'Activa ufw: bloquea lo que llega desde internet salvo 22/tcp, 80/tcp, 443/tcp.') : 'Apaga ufw: deja de filtrar las conexiones que llegan.');
       if (!after && before) warnings.push('Todo lo que escucha fuera del servidor queda expuesto a internet, MySQL incluido si escucha en todas las interfaces.');
     } else if (id === 'fail2ban') {
-      actions.push(after ? (before ? 'fail2ban ya está activo.' : 'Activa fail2ban y lo deja encendido al reiniciar.') : 'Apaga fail2ban y lo deja apagado al reiniciar.');
+      if (after && !before) actions.push('Instala fail2ban (apt-get install fail2ban).');
+      actions.push(after ? (before ? 'fail2ban ya está activo.' : 'Activa fail2ban con las reglas de hangar (SSH y límite de Nginx) y lo deja encendido al reiniciar.') : 'Apaga fail2ban y lo deja apagado al reiniciar.');
       if (!after && before) warnings.push('Las IPs que prueban contraseñas o abusan de Nginx dejan de bloquearse.');
     } else {
       actions.push(`Escribe /etc/apt/apt.conf.d/20auto-upgrades: ${after ? 'Ubuntu instala solo las actualizaciones de seguridad cada día' : 'Ubuntu deja de instalar solo las actualizaciones'}.`);
@@ -371,9 +383,21 @@ export class DemoHangarRunner implements HangarRunner {
     const r: SecurityChange = { measure: id, setting: value, active_before: before, active_after: after, actions, warnings, ...(warnings.length > 0 ? { confirm: 'hostinger1' } : {}), applied: false, changed: false };
     if (args.includes('--check')) return r;
     this.sec[id] = { setting: value, active: after };
-    if (id === 'ssh_keys_only' && after) this.sec.ssh_root_key_only.active = true;
     this.record(actor, 'security set', { measure: id, value });
-    return { ...r, applied: true, changed: before !== after || value !== 'auto' };
+    return { ...r, applied: true, changed: before !== after };
+  }
+
+  private securityCheck(): CheckResult {
+    const st = this.securityStatus();
+    const pending = st.measures.filter((m) => m.recommended);
+    const active = st.measures.filter((m) => m.active).length;
+    return pending.length === 0
+      ? { id: 'security', level: 'ok', message: `seguridad: ${active} de ${st.measures.length} medidas activas.` }
+      : {
+          id: 'security',
+          level: 'warning',
+          message: `seguridad: se recomienda activar ${pending.map((m) => m.title.toLowerCase()).join('; ')}. Míralas con sudo hangar security o en la página Seguridad del panel.`,
+        };
   }
 
   /** report simulado: datos del demo con el mismo formato de texto que el real. */
@@ -384,13 +408,9 @@ export class DemoHangarRunner implements HangarRunner {
       ok('config', 'configuración válida'),
       ok('dirs', 'carpetas y permisos'),
       ok('deploy-keys', 'llaves de deploy standard y protected'),
-      this.sec.ssh_keys_only.active || this.sec.ssh_keys_only.setting === 'off'
-        ? ok('ssh', 'SSH endurecido: solo con llave y root sin contraseña')
-        : { id: 'ssh', level: 'warning', message: 'SSH sin endurecer (entrar por ssh solo con llave; root no entra por ssh con contraseña). root entra hoy por SSH con contraseña: por eso no se activa sola. Se elige en Seguridad o con hangar security.' },
       ok('svc-nginx', 'nginx activo'),
-      ok('svc-fail2ban', this.sec.fail2ban.active ? 'fail2ban activo' : 'fail2ban apagado (elegido en Seguridad)'),
       ok('svc-mysql', 'mysql activo'),
-      ok('ufw', this.sec.firewall.active ? 'firewall activo' : 'firewall apagado (elegido en Seguridad)'),
+      this.securityCheck(),
       ok('nginx-config', 'nginx -t correcto'),
       ok('certs', 'certificados vigentes'),
       ok('disk', 'disco bajo 70 %'),

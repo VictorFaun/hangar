@@ -19,7 +19,7 @@ Para nombrar un entorno se escribe `<app>@<entorno>`, por ejemplo `api-tienda@qa
 ### Lo que necesitas
 
 - Ubuntu 22.04 o 24.04 con acceso root.
-- Un usuario administrador con tu llave SSH. El instalador desactiva el acceso por contraseña y el de root, así que comprueba antes que entras con tu llave.
+- Un usuario administrador, mejor con tu llave SSH. El instalador no cambia cómo se entra por SSH: las medidas de seguridad las activas tú después (ver "Seguridad").
 - Los DNS de tus dominios apuntando al servidor (para los certificados de Let's Encrypt).
 
 ### `server.yml`
@@ -30,7 +30,7 @@ Lo propio de cada servidor. Un ejemplo mínimo:
 schema_version: 1
 server:
   name: hostinger1           # minúsculas y guiones; da nombre a los secrets de GitHub
-  admin_user: admin          # tu usuario; SSH solo lo permitirá a él y a deploy
+  admin_user: admin          # tu usuario administrador
   ssh_port: 22
   email: tu@correo.cl        # Let's Encrypt y alertas
   timezone: America/Santiago
@@ -83,8 +83,7 @@ Hangar revisa qué hay instalado, instala solo lo que falta y crea solo lo suyo.
 | Puertos en uso | Hangar asigna a sus APIs puertos libres del rango `ports.range` (por defecto 3001–3999). Para tus apps fuera de hangar usa puertos fuera de ese rango. |
 | Usuarios del sistema `hangar-apps`, `hangar-deploy` o `hangar-panel` que no son de hangar | El instalador (o el módulo del panel) se detiene antes de cambiar nada: tomarlos cortaría lo que corre con ellos. Renómbralos o bórralos si no se usan. |
 | La zona horaria del sistema | No se cambia: la usan tus otras apps. Las horas de hangar (backups, reset) se convierten a la zona del sistema. |
-| Firewall | Si UFW no estaba activo, lo activa dejando abiertos los puertos públicos que ya se usan (salvo MySQL, que avisa) más 22, 80 y 443. Una app nueva fuera de hangar que necesite un puerto público: `sudo ufw allow <puerto>/tcp`. Se puede apagar (ver "Seguridad"). |
-| SSH | Solo endurece lo que no deja a nadie fuera: no limita qué usuarios entran; si root tiene llaves, sigue entrando con llave (no con contraseña); el acceso con contraseña se apaga solo si ninguna otra cuenta depende de él. Lo que no se aplicó lo dice en un aviso, y se puede activar después (ver "Seguridad"). |
+| Firewall, SSH, fail2ban y actualizaciones automáticas | El instalador no los toca: quedan como estaban. Al final te recomienda las medidas que faltan, y las activas tú cuando quieras (ver "Seguridad"). |
 | Hangar ya instalado | Volver a correr el instalador revisa la instalación y agrega lo que falte; conserva `/etc/hangar/server.yml` (un `--config` distinto se ignora con un aviso). Un servidor tiene un solo hangar, que maneja todas las apps y entornos. |
 
 El instalador es idempotente: si se corta o lo corres dos veces, no rompe nada. Al final muestra **una sola vez** las dos llaves privadas de deploy (`standard` y `protected`): cópialas a GitHub (ver "Conectar el repo") y no las guardes en otro lado. Si se pierden, `hangar ci rotate-keys` genera otras.
@@ -392,7 +391,7 @@ hangar alert test                     # prueba el canal de alertas
 
 ### Seguridad
 
-Hangar aplica seis medidas de seguridad. Todas son opcionales: se ven y se cambian en la página **Seguridad** del panel o con `hangar security`.
+Hangar ofrece seis medidas de seguridad. Todas son opcionales y hangar no activa ninguna si no se lo pides: te recomienda las que faltan, y tú las activas en la página **Seguridad** del panel o con `hangar security`.
 
 | Medida | Qué hace |
 | --- | --- |
@@ -407,11 +406,13 @@ Hangar aplica seis medidas de seguridad. Todas son opcionales: se ven y se cambi
 sudo hangar security                              # cada medida, si está activa y por qué
 sudo hangar security set ssh_keys_only on --check # qué haría y a quién afecta, sin cambiar nada
 sudo hangar security set ssh_keys_only on         # la activa (pregunta si hay avisos)
-sudo hangar security set firewall off             # la apaga
-sudo hangar security set firewall auto            # vuelve a lo recomendado
+sudo hangar security set firewall on              # activa el firewall
+sudo hangar security set firewall off             # lo apaga
 ```
 
-Sin elegir nada (`auto`), hangar hace lo recomendado sin dejar a nadie fuera. Por eso, en un VPS donde tu usuario todavía no tiene llave SSH, lo de SSH queda apagado y `doctor` lo avisa. Para activarlo:
+Lo que nadie eligió y no está activo, `doctor` lo muestra como recomendación (`seguridad: se recomienda activar …`). Lo que apagas a propósito deja de recomendarse. Activar fail2ban o las actualizaciones automáticas instala el paquete si falta.
+
+"Entrar por SSH solo con llave" necesita que tu usuario tenga una llave SSH. Para agregarla y activarla:
 
 1. En tu PC, crea una llave: `ssh-keygen -t ed25519` (Enter en todas las preguntas).
 2. Cópiala al servidor. En Windows (PowerShell): `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh <usuario>@<ip> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"`. En Mac o Linux: `ssh-copy-id <usuario>@<ip>`.

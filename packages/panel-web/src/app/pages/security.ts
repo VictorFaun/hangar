@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal, type OnInit } from '@angular/core';
 import { Api, errorText, Session } from '../api';
-import type { MeasureSetting, SecurityMeasure, SecurityStatus } from '../types';
+import type { SecurityMeasure, SecurityStatus } from '../types';
 import { copyText } from '../ui/clipboard';
 import { Dialogs } from '../ui/dialogs';
 import { Icon } from '../ui/icon';
@@ -12,12 +12,11 @@ const GROUPS: { id: SecurityMeasure['group']; title: string; hint: string }[] = 
   { id: 'system', title: 'Sistema', hint: 'Parches de seguridad de Ubuntu' },
 ];
 
-const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 'Activada por ti', off: 'Apagada por ti' };
-
 /**
- * Seguridad del servidor (D-112): cada medida con lo que hace, por qué se recomienda y lo que
- * conviene saber, y un interruptor para activarla o apagarla (admin, con TOTP). Antes de cambiar
- * se muestra lo que va a pasar; si algo puede dejar a alguien fuera, se escribe el nombre del servidor.
+ * Seguridad del servidor (D-112, D-113): cada medida con lo que hace, por qué se recomienda, lo que
+ * conviene saber, el comando que la cambia y un interruptor (admin, con TOTP). hangar no activa
+ * ninguna sola: las inactivas se recomiendan. Antes de cambiar se muestra lo que va a pasar; si algo
+ * puede dejar a alguien fuera, se escribe el nombre del servidor.
  */
 @Component({
   selector: 'hangar-security',
@@ -26,7 +25,7 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
     <header class="topbar">
       <div class="titles">
         <h1>Seguridad</h1>
-        <div class="sub">Cada medida se activa o se apaga por separado. Sin elegir nada, hangar deja activo lo recomendado, salvo lo que dejaría a alguien sin poder entrar.</div>
+        <div class="sub">hangar no activa ninguna medida si no se lo pides. Actívalas una por una cuando estés listo, aquí o con el comando de cada una.</div>
       </div>
       <button (click)="load()" [disabled]="loading()">
         @if (loading()) {<span class="spinner"></span>} @else {<hangar-icon name="refresh" [size]="15" />}
@@ -44,6 +43,9 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
             <strong>{{ activeCount() }} de {{ s.measures.length }}</strong>
             <span class="muted">medidas activas</span>
           </div>
+          @if (pendingCount() > 0) {
+            <span class="rec-count"><hangar-icon name="shield" [size]="15" />Se recomienda activar {{ pendingCount() === 1 ? 'la que falta' : 'las ' + pendingCount() + ' que faltan' }}</span>
+          }
           <div class="bar" role="img" [attr.aria-label]="activeCount() + ' de ' + s.measures.length + ' activas'">
             @for (m of s.measures; track m.id) {
               <span [class.on]="m.active" [title]="m.title + (m.active ? ': activa' : ': inactiva')"></span>
@@ -58,7 +60,7 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
           <section class="notice keys">
             <hangar-icon name="key" [size]="17" />
             <div class="k-body">
-              <strong>{{ s.admin }} no tiene llave SSH, así que lo de SSH no se puede activar todavía.</strong>
+              <strong>{{ s.admin }} no tiene llave SSH, así que "Entrar por SSH solo con llave" no se puede activar todavía.</strong>
               <span>Sin llave, apagar la contraseña te dejaría fuera. Agrégala así y vuelve a esta página:</span>
               <button class="ghost sm how" (click)="showHow.set(!showHow())" [attr.aria-expanded]="showHow()">
                 <hangar-icon name="chevron" [size]="12" [class.open]="showHow()" />{{ showHow() ? 'Ocultar los pasos' : 'Ver cómo agregar tu llave' }}
@@ -97,7 +99,11 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
                     <div class="m-head">
                       <h3>{{ m.title }}</h3>
                       <span class="pill" [class.ok]="m.active" [class.plain]="!m.active">{{ m.active ? 'Activa' : 'Inactiva' }}</span>
-                      <span class="tag set" [class.chosen]="m.setting !== 'auto'">{{ settingText[m.setting] }}</span>
+                      @if (m.recommended) {
+                        <span class="tag rec">Recomendada</span>
+                      } @else if (m.setting !== 'default') {
+                        <span class="tag set">{{ m.setting === 'on' ? 'Activada por ti' : 'Apagada por ti' }}</span>
+                      }
                     </div>
                     <p class="what">{{ m.what }}</p>
                     <p class="why"><span class="lbl">Por qué</span>{{ m.why }}</p>
@@ -105,6 +111,15 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
                     @if (m.note) {
                       <p class="note"><hangar-icon name="alert" [size]="14" /><span>{{ m.note }}</span></p>
                     }
+                    <div class="cmd">
+                      <span class="lbl">{{ m.active ? 'Apagar' : 'Activar' }} por comando</span>
+                      <span class="cmdline">
+                        <code>{{ m.command }}</code>
+                        <button class="ghost sm" (click)="copy(m.id, m.command)" [attr.aria-label]="'Copiar: ' + m.command">
+                          <hangar-icon [name]="copied() === m.id ? 'check' : 'copy'" [size]="14" />
+                        </button>
+                      </span>
+                    </div>
                   </div>
                   <div class="m-ctl">
                     <button
@@ -123,9 +138,6 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
                       </span>
                     </button>
                     <span class="sw-label">{{ m.active ? 'Activa' : 'Apagada' }}</span>
-                    @if (canEdit && m.setting !== 'auto') {
-                      <button class="ghost sm reset" [disabled]="!!busy()" (click)="change(m, 'auto')">Volver a lo recomendado</button>
-                    }
                   </div>
                 </li>
               }
@@ -133,7 +145,7 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
           </section>
         }
         <p class="foot muted">
-          Lo mismo desde la terminal: <span class="mono">sudo hangar security</span> para verlas y <span class="mono">sudo hangar security set &lt;medida&gt; on | off | auto</span> para cambiarlas.
+          Todo esto también se hace por comando: <span class="mono">sudo hangar security</span> las muestra, <span class="mono">sudo hangar security set &lt;medida&gt; on | off</span> las cambia y con <span class="mono">--check</span> ves lo que haría sin cambiar nada.
         </p>
       } @else if (!error()) {
         <div class="skeleton" style="height: 120px"></div>
@@ -161,7 +173,8 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
     .steps { margin: 2px 0 0; padding-left: 20px; display: grid; gap: 10px; }
     .steps li { display: grid; gap: 4px; color: var(--text-2); }
     .cmdline { display: flex; align-items: center; gap: 4px; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px 2px 2px 10px; }
-    .cmdline code { flex: 1; min-width: 0; font: 12.5px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+    .cmdline code { flex: 1; min-width: 0; font: 12.5px/1.5 var(--mono); color: var(--text); white-space: normal; overflow-wrap: anywhere; }
+    .cmdline button { flex: none; }
 
     .measures { list-style: none; margin: 0; padding: 0; }
     .m { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; padding: 16px 18px; }
@@ -169,8 +182,11 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
     .m-main { display: grid; gap: 6px; min-width: 0; }
     .m-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .m-head h3 { font-size: 15px; font-weight: 620; margin: 0; }
-    .tag.set { font-family: var(--sans); color: var(--muted); }
-    .tag.set.chosen { color: var(--text-2); border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+    .tag.set { font-family: var(--sans); color: var(--text-2); }
+    .tag.rec { font-family: var(--sans); color: var(--accent-ink); border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+    .rec-count { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 13.5px; font-weight: 560; }
+    .cmd { display: grid; gap: 4px; margin-top: 4px; max-width: 72ch; }
+    .cmd .lbl { font-size: 12.5px; }
     .m p { margin: 0; max-width: 72ch; line-height: 1.5; }
     .what { color: var(--text); }
     .why, .caution { color: var(--text-2); font-size: 13.5px; }
@@ -187,7 +203,6 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
     .switch:disabled { opacity: 0.6; cursor: default; }
     .switch .spinner { width: 12px; height: 12px; }
     .sw-label { font-size: 12.5px; color: var(--muted); }
-    .reset { color: var(--accent-ink); padding: 3px 6px; margin-right: -6px; }
     .m.busy { background: var(--surface-2); }
     .foot { font-size: 13px; margin: 0; }
     @media (prefers-reduced-motion: reduce) {
@@ -200,7 +215,6 @@ const SETTING_TEXT: Record<MeasureSetting, string> = { auto: 'Recomendado', on: 
       .switch .knob { width: 24px; height: 24px; }
       .switch[aria-checked='true'] .knob { transform: translateX(22px); }
       .m-ctl { grid-auto-flow: column; justify-content: start; justify-items: start; align-items: center; min-width: 0; }
-      .reset { margin-left: auto; }
       .bar { max-width: none; }
       .ro { margin-left: 0; width: 100%; }
     }
@@ -212,7 +226,6 @@ export class SecurityPage implements OnInit {
   private readonly toasts = inject(Toasts);
   protected readonly canEdit = inject(Session).can('admin');
   protected readonly groups = GROUPS;
-  protected readonly settingText = SETTING_TEXT;
 
   protected readonly status = signal<SecurityStatus | null>(null);
   protected readonly error = signal('');
@@ -223,6 +236,7 @@ export class SecurityPage implements OnInit {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly activeCount = computed(() => this.status()?.measures.filter((m) => m.active).length ?? 0);
+  protected readonly pendingCount = computed(() => this.status()?.measures.filter((m) => m.recommended).length ?? 0);
   protected readonly byGroup = computed(() => {
     const out: Record<string, SecurityMeasure[]> = { ssh: [], network: [], system: [] };
     for (const m of this.status()?.measures ?? []) out[m.group]!.push(m);
@@ -256,9 +270,9 @@ export class SecurityPage implements OnInit {
     }
   }
 
-  async change(m: SecurityMeasure, value: MeasureSetting): Promise<void> {
+  async change(m: SecurityMeasure, value: 'on' | 'off'): Promise<void> {
     if (!this.canEdit || this.busy()) return;
-    const verb = value === 'on' ? 'Activar' : value === 'off' ? 'Apagar' : 'Volver a lo recomendado';
+    const verb = value === 'on' ? 'Activar' : 'Apagar';
     this.busy.set(m.id);
     try {
       const c = await this.api.securityCheck(m.id, value);
@@ -267,15 +281,10 @@ export class SecurityPage implements OnInit {
         return;
       }
       const ok = await this.dialogs.confirm({
-        title: value === 'auto' ? `${m.title}: volver a lo recomendado` : `${verb}: ${m.title}`,
-        body:
-          value === 'auto'
-            ? `hangar decide como en la instalación: la deja ${c.active_after ? 'activa' : 'apagada'} según lo que sea seguro en este servidor.`
-            : c.warnings.length > 0
-              ? 'Esto es lo que va a pasar. Lee los avisos antes de seguir.'
-              : 'Esto es lo que va a pasar:',
+        title: `${verb}: ${m.title}`,
+        body: c.warnings.length > 0 ? 'Esto es lo que va a pasar. Lee los avisos antes de seguir.' : 'Esto es lo que va a pasar:',
         points: [...c.actions.map((text) => ({ text })), ...c.warnings.map((text) => ({ text, warn: true }))],
-        detail: `hangar security set ${m.id} ${value}`,
+        detail: `sudo hangar security set ${m.id} ${value}`,
         confirmText: verb,
         danger: c.warnings.length > 0,
         ...(c.confirm ? { typeToConfirm: c.confirm } : {}),

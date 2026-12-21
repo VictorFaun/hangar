@@ -505,7 +505,7 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   // Seguridad del servidor (D-112): la ve cualquier rol; activar o apagar es de admin, con TOTP
   // reciente y, si hay avisos, el nombre del servidor escrito. hangar nunca deja al admin sin SSH.
   type MeasureParams = { measure: string };
-  const securityBody = { type: 'object', required: ['value'], additionalProperties: false, properties: { value: { type: 'string', enum: ['on', 'off', 'auto'] }, confirm: str(64) } } as const;
+  const securityBody = { type: 'object', required: ['value'], additionalProperties: false, properties: { value: { type: 'string', enum: ['on', 'off'] }, confirm: str(64) } } as const;
   app.get('/api/security', async (req) => opts.hangar.security(actor(req)));
   app.post<{ Params: MeasureParams; Body: { value: string } }>('/api/security/:measure/check', { ...admin, schema: { body: securityBody } }, async (req) =>
     opts.hangar.securityCheck(actor(req), req.params.measure, req.body.value),

@@ -11,7 +11,7 @@ import type { BackupList, DeployHistory, SystemInfo } from '../insights';
 import type { StatusRow } from '../ops';
 import type { ReleaseRow } from '../deploy/release';
 import { assertServerSecret, cleanSecretValue, type SecretInfo } from '../secrets';
-import { assertMeasure, assertSetting, type SecurityChange, type SecurityStatus } from '../security';
+import { assertMeasure, assertValue, type SecurityChange, type SecurityStatus } from '../security';
 import type { AppKeys, CiSetup } from '../ci';
 import type { ServerReport } from '../report';
 
@@ -372,13 +372,13 @@ export class PanelHangar {
   /** Lo que haría activar o apagar una medida, sin cambiar nada. */
   securityCheck(a: PanelActor, measure: string, value: string): Promise<SecurityChange> {
     assertMeasure(measure);
-    assertSetting(value);
+    assertValue(value);
     return this.runner.json(['security', 'set', measure, value, '--check'], a);
   }
 
   securitySet(a: PanelActor, measure: string, value: string): Promise<SecurityChange> {
     assertMeasure(measure);
-    assertSetting(value);
+    assertValue(value);
     return this.runner.json(['security', 'set', measure, value, '--yes'], a);
   }
 

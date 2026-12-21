@@ -234,9 +234,9 @@ system_files() {
   if grep -q 'actualizados' <<<"$out"; then mark_changed; fi
 }
 
-# SSH, firewall, fail2ban y actualizaciones automáticas (plan 1.1, pasos 5 a 7; D-112): las decide
-# hangar con lo elegido en server.yml (security). Sin elegir nada, hace lo recomendado sin dejar a
-# nadie fuera (D-099, D-105). Nunca deja al admin sin poder entrar por SSH.
+# SSH, firewall, fail2ban y actualizaciones automáticas (plan 1.1, pasos 5 a 7; D-112, D-113): se
+# aplica solo lo elegido en server.yml (security). Lo que no se eligió no se toca y hangar recomienda
+# activarlo. Nunca deja al admin sin poder entrar por SSH.
 ensure_security() {
   step "Seguridad (SSH, firewall, fail2ban, actualizaciones)"
   local args=(internal security)
