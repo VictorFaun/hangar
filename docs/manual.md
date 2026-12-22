@@ -64,6 +64,8 @@ Corresponde a Hangar **1.0.0-rc.5**.
 
 ### Menú del panel
 
+![Inicio: estado del servidor y de cada entorno](img/panel/inicio.png "Inicio: estado del servidor y de cada entorno")
+
 | Página | Qué hay |
 | --- | --- |
 | **Inicio** | CPU, RAM y disco del servidor, y la lista de apps con su estado: todas, con problemas o en pausa. |
@@ -157,6 +159,8 @@ Con Tailscale, si todavía no está conectado, el comando te lo indica:
 
 ### Entrar
 
+![Entrada al panel: usuario y contraseña, después el código 2FA](img/panel/login.png "Entrada al panel: usuario y contraseña, después el código 2FA")
+
 1. Abre el dominio del panel (o `https://<servidor>.<tu-red>.ts.net` con Tailscale).
 2. Escribe tu usuario y tu contraseña, y luego el código de 6 dígitos de tu app de 2FA.
 
@@ -164,6 +168,8 @@ Con Tailscale, si todavía no está conectado, el comando te lo indica:
 - La sesión vence tras 30 minutos sin uso u 8 horas en total.
 
 ### Usuarios del panel
+
+![Página Usuarios](img/panel/usuarios.png "Página Usuarios")
 
 | Qué | Panel (**Usuarios**, admin) | Comando |
 | --- | --- | --- |
@@ -184,6 +190,8 @@ Con Tailscale, si todavía no está conectado, el comando te lo indica:
 ---
 
 ## 4. Estado del servidor
+
+![Página Estado: revisión del servidor e informe](img/panel/estado.png "Página Estado: revisión del servidor e informe")
 
 | Qué | Panel | Comando |
 | --- | --- | --- |
@@ -229,6 +237,8 @@ Cualquiera se puede correr a mano. Por ejemplo, `sudo hangar cleanup --dry-run` 
 
 ## 5. Seguridad del servidor
 
+![Página Seguridad: medidas opcionales](img/panel/seguridad.png "Página Seguridad: medidas opcionales")
+
 Seis medidas opcionales. **Hangar no activa ninguna si no se lo pides**: recomienda las que faltan y tú eliges.
 
 | Medida | Qué hace |
@@ -264,6 +274,8 @@ Los programas que entraban con contraseña (WinSCP, por ejemplo) necesitan la mi
 ---
 
 ## 6. Secretos del servidor
+
+![Página Servidor: versión, actualización y secretos](img/panel/servidor.png "Página Servidor: versión, actualización y secretos")
 
 Van en `/etc/hangar/secrets/`, que solo lee root, y nunca en git.
 
@@ -312,6 +324,8 @@ Van en `/etc/hangar/secrets/`, que solo lee root, y nunca en git.
 - **Proyecto web + API** (`project`): una web y su API, con entornos comunes. La web recibe la URL de la API.
 
 ### Crear
+
+![Nueva app](img/panel/nueva-app.png "Nueva app")
 
 | Panel (admin, computador) | Comando |
 | --- | --- |
@@ -379,6 +393,10 @@ Primero muestra los cambios y pide confirmación.
 
 ### Ver
 
+![Página Apps](img/panel/apps.png "Página Apps")
+
+![Detalle de una app: Resumen](img/panel/app-resumen.png "Detalle de una app: Resumen")
+
 | Qué | Panel | Comando |
 | --- | --- | --- |
 | Resumen de un entorno: release activa, último deploy, proceso (CPU, memoria, puerto y reinicios), tipo de deploy y rama | App → **Administrar** → **Resumen**. El selector de arriba elige el entorno. | `sudo hangar status <app>` |
@@ -386,6 +404,8 @@ Primero muestra los cambios y pide confirmación.
 | El registro tal como está escrito | **Configuración** → editor | `sudo hangar edit <app> --print` |
 
 ### Editar el registro
+
+![Pestaña Configuración: el registro de la app](img/panel/app-config.png "Pestaña Configuración: el registro de la app")
 
 El registro es el archivo `/etc/hangar/apps/<app>.yml`: dice cómo se sirve cada entorno. Sus campos están en la sección 24.
 
@@ -402,6 +422,8 @@ El registro es el archivo `/etc/hangar/apps/<app>.yml`: dice cómo se sirve cada
 ---
 
 ## 9. Conectar el repo de GitHub
+
+![Conectar repo](img/panel/conectar.png "Conectar repo")
 
 Cada push a la rama de un entorno compila en GitHub Actions y despliega en el servidor. Para eso, el repo necesita llaves de deploy, environments, secrets y un archivo de workflow.
 
@@ -463,6 +485,10 @@ Si algo falla, **la versión anterior sigue funcionando**.
 
 ### Acciones
 
+![Pestaña Releases](img/panel/app-releases.png "Pestaña Releases")
+
+![Pestaña Deploys](img/panel/app-deploys.png "Pestaña Deploys")
+
 | Qué | Panel | Comando |
 | --- | --- | --- |
 | Historial de deploys, promociones y rollbacks, con su resultado, rama, autor, duración y motivo si falló | **Deploys**, y **Resumen** → Deploys recientes | `sudo hangar deploys <app>@<entorno>` |
@@ -474,6 +500,8 @@ Si algo falla, **la versión anterior sigue funcionando**.
 ---
 
 ## 11. Operar un entorno: reiniciar, pausar y logs
+
+![Pestaña Logs](img/panel/app-logs.png "Pestaña Logs")
 
 | Qué | Panel (**Resumen** → Acciones) | Comando |
 | --- | --- | --- |
@@ -488,6 +516,8 @@ Si algo falla, **la versión anterior sigue funcionando**.
 ---
 
 ## 12. Variables de la API
+
+![Pestaña Variables](img/panel/app-vars.png "Pestaña Variables")
 
 Las variables secretas de una API están en su `.env`, que solo ve el usuario `hangar-apps`.
 
@@ -507,6 +537,8 @@ Hangar ya pone `NODE_ENV`, `APP_ENV`, `PORT`, `APP_URL`, `DB_HOST`, `DB_PORT`, `
 ---
 
 ## 13. Migraciones
+
+![Pestaña Migraciones](img/panel/app-migrations.png "Pestaña Migraciones")
 
 Se eligen al crear la app, o después en **Configuración**:
 
@@ -540,6 +572,8 @@ En un proyecto, va dentro de `components:` → `api:`.
 
 ## 14. Base de datos
 
+![Pestaña Base de datos: respaldos, restaurar y copiar datos](img/panel/app-database.png "Pestaña Base de datos: respaldos, restaurar y copiar datos")
+
 | Qué | Panel (**Base de datos**) | Comando |
 | --- | --- | --- |
 | Sacar un respaldo ahora | **Backup ahora**, aquí o en **Resumen** | `sudo hangar db backup <app>@<entorno>` |
@@ -557,6 +591,8 @@ En un proyecto, va dentro de `components:` → `api:`.
 ---
 
 ## 15. Backups
+
+![Página Backups](img/panel/backups.png "Página Backups")
 
 | Qué | Panel | Comando |
 | --- | --- | --- |
@@ -590,6 +626,8 @@ backups:
 ---
 
 ## 16. Entornos
+
+![Pestaña Entornos](img/panel/app-environments.png "Pestaña Entornos")
 
 Un **entorno** es una copia de la app con su dominio, su base, su `.env` y sus releases: `prod`, `qa`, `demo` o el nombre que quieras.
 
@@ -752,6 +790,10 @@ El panel no ofrece `--takeover` a propósito: cambia algo que Hangar no creó.
 ---
 
 ## 21. Auditoría y accesos
+
+![Página Auditoría](img/panel/auditoria.png "Página Auditoría")
+
+![Página Accesos](img/panel/accesos.png "Página Accesos")
 
 | Qué | Panel | Comando |
 | --- | --- | --- |
