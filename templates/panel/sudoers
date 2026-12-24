@@ -45,6 +45,7 @@ Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar secret list --json, \
   /opt/hangar/current/bin/hangar secret set * --stdin --json, \
   /opt/hangar/current/bin/hangar secret unset * --json, \
+  /opt/hangar/current/bin/hangar version --refresh --json, \
   /opt/hangar/current/bin/hangar self-update * --check --json, \
   /opt/hangar/current/bin/hangar self-update * --background --json, \
   /opt/hangar/current/bin/hangar vars set * --stdin --json, \

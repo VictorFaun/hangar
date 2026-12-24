@@ -15,7 +15,7 @@ import { outdatedWorkflows } from './workflows';
 import { nginxTest } from './nginx/apply';
 import { pm2List } from './pm2';
 import { readState, type UnitState } from './state';
-import { activeVersion, latestVersion, updateSource } from './updates';
+import { activeVersion, latestVersion, updateSource, type UpdateSource } from './updates';
 import { compareVersions, isValidVersion } from './version';
 import { listSecurity, type SecurityStatus } from './security';
 import { query, type Sys } from './sys';
@@ -44,7 +44,10 @@ export interface DoctorContext {
 export interface DoctorMemory {
   restarts?: Record<string, number>;
   alerted?: { ids: string[]; at: string };
+  /** Última consulta de versiones que funcionó. */
   version_check?: { at: string; latest?: string };
+  /** La consulta más nueva falló (D-125): se borra con la siguiente que funcione. */
+  version_error?: { at: string; error: string };
 }
 
 const ok = (id: string, message: string): CheckResult => ({ id, level: 'ok', message });
@@ -308,6 +311,20 @@ export const dnsChecks: DoctorCheck = async (sys, ctx) => {
   return failed.length === 0 ? [ok('dns', `${domains.length} dominio(s) apuntan al servidor`)] : failed.map((f) => warn(`dns-${f.domain}`, `${f.domain} no apunta a este servidor (${f.addresses.join(', ') || 'sin registros'})`));
 };
 
+/** Consulta la última versión y anota el resultado, también si falla (D-125). */
+export async function refreshVersionCheck(sys: Sys, source: UpdateSource, memory: DoctorMemory): Promise<string | undefined> {
+  const at = sys.now().toISOString();
+  try {
+    const latest = await latestVersion(sys, source);
+    memory.version_check = { at, ...(latest ? { latest } : {}) };
+    delete memory.version_error;
+    return latest;
+  } catch (e) {
+    memory.version_error = { at, error: (e as Error).message };
+    throw e;
+  }
+}
+
 /** Avisa si hay una versión nueva. Consulta el origen como máximo una vez al día. */
 export const versionCheck: DoctorCheck = async (sys, ctx) => {
   if (!ctx.model) return [];
@@ -317,8 +334,7 @@ export const versionCheck: DoctorCheck = async (sys, ctx) => {
   let latest = cached?.latest;
   if (!cached || sys.now().getTime() - new Date(cached.at).getTime() > 86_400_000) {
     try {
-      latest = await latestVersion(sys, source);
-      ctx.memory.version_check = { at: sys.now().toISOString(), ...(latest ? { latest } : {}) };
+      latest = await refreshVersionCheck(sys, source, ctx.memory);
     } catch {
       return [warn('version', 'no se pudo consultar la última versión de hangar')];
     }

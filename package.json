@@ -1,6 +1,6 @@
 {
   "name": "hangar-monorepo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Hangar (by The Difference): despliegue de webs y APIs en un VPS propio",
   "type": "module",

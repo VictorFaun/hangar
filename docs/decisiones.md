@@ -1014,3 +1014,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Decisión: `hangar backup delete <ref> <tipo> <archivo>` (`daily`, `weekly`, `snapshot`, `env`) y `hangar release delete <ref> <release>`, con su lógica en `core/delete.ts`. En el panel son de admin, piden TOTP reciente (vale 5 minutos, como las demás acciones) y, en un entorno protegido, el nombre de la app. Toman el candado del entorno. La release activa se rechaza siempre. Al borrar el diario más nuevo, `backups.json` pasa al anterior o queda sin ninguno, para que doctor avise. La copia externa es un espejo: pierde el archivo en el siguiente `backup run`, salvo que la carpeta local haya quedado vacía. El panel avisa de eso y de si es el único respaldo de la base.
 - También: `db restore` y `db clone` hacia un entorno protegido aceptan `--confirm <app>` sin `--yes`, como dice la especificación 11; el panel ya lo mandaba así y fallaba.
 - Alternativas descartadas: impedir borrar el último respaldo (es decisión del usuario; se avisa); una papelera (no libera espacio, que es la razón habitual para borrar); borrar de inmediato en la copia externa (necesita red y puede dejar el borrado a medias).
+
+## D-125 – Buscar versiones nuevas a pedido
+- Fecha: 2026-12-24
+- Hito: M9
+- Contexto: doctor consulta las versiones una vez al día y guarda el resultado. El usuario publicó la 1.0.0 después de la consulta del día, y el panel siguió diciendo "al día". También lo decía cuando la consulta fallaba (repo privado sin token).
+- Decisión: `hangar version --refresh` consulta siempre y guarda el resultado en `doctor.json`; el botón **Buscar ahora** de Servidor (admin, sin TOTP porque no cambia nada) lo llama. Un fallo queda en `version_error` sin borrar la última consulta buena, y el panel lo muestra. La búsqueda automática sigue siendo diaria, por decisión del usuario: con el botón basta.
+- Alternativas descartadas: consultar más seguido (el usuario no lo quiso); consultar al abrir la página (la haría lenta y gastaría el límite de GitHub sin token).

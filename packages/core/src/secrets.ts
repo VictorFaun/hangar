@@ -57,8 +57,9 @@ export async function listSecrets(sys: Sys): Promise<SecretInfo[]> {
 async function forgetVersionCheck(sys: Sys, name: ServerSecret): Promise<void> {
   if (name !== 'github.token' || sys.dryRun) return;
   const memory = await readDoctorMemory(sys);
-  if (!memory.version_check) return;
+  if (!memory.version_check && !memory.version_error) return;
   delete memory.version_check;
+  delete memory.version_error;
   await writeDoctorMemory(sys, memory);
 }
 

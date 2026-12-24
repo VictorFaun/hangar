@@ -3,6 +3,13 @@
 Formato: una sección por versión, de la más nueva a la más antigua. `hangar self-update --check`
 muestra las secciones entre la versión activa y la nueva.
 
+## 1.0.1 – 2026-12-24
+
+- Botón **Buscar ahora** en Servidor: consulta en el momento si hay una versión nueva, sin esperar la
+  búsqueda diaria. Por comando: `hangar version --refresh` (D-125).
+- Servidor muestra cuándo fue la última búsqueda y, si falló, el motivo, en vez de decir que hangar
+  está al día.
+
 ## 1.0.0 – 2026-12-24
 
 - Eliminar respaldos y releases guardadas desde el panel (admin, con código TOTP; en prod, también el

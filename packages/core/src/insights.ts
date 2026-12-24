@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readAudit, type AuditEntry } from './audit';
 import { findUnit, getApp, loadConfig, type ConfigModel } from './config/load';
-import { updateNotice, type UpdateNotice } from './selfupdate';
+import { updateLookup, updateNotice, type UpdateLookup, type UpdateNotice } from './selfupdate';
 import { outdatedWorkflows } from './workflows';
 import { listDir } from './fsx';
 import { RE, type Ref } from './naming';
@@ -87,6 +87,8 @@ export interface SystemInfo {
   versions: { hangar: string; node_tool: string; nginx?: string; os?: string };
   /** Versión nueva de hangar según la última consulta diaria de doctor (D-109). */
   update?: UpdateNotice;
+  /** Cuándo se buscó por última vez y si falló (D-125). */
+  update_check?: UpdateLookup;
   /** Apps que despliegan con un workflow antiguo (D-107). */
   workflows_outdated?: string[];
 }
@@ -110,6 +112,7 @@ export async function systemInfo(sys: Sys): Promise<SystemInfo> {
   const release = await fs.readFile(path.join(sys.paths.root, 'etc', 'os-release'), 'utf8').catch(() => '');
   const osName = /^PRETTY_NAME="?([^"\n]+)"?/m.exec(release)?.[1];
   const update = await updateNotice(sys).catch(() => undefined);
+  const lookup = await updateLookup(sys).catch(() => ({}));
   const outdated = await outdatedApps(sys);
   return {
     hostname: os.hostname(),
@@ -120,6 +123,7 @@ export async function systemInfo(sys: Sys): Promise<SystemInfo> {
     ...(disk ? { disk } : {}),
     versions: { hangar: VERSION, node_tool: process.versions.node, ...(nginxVersion ? { nginx: nginxVersion } : {}), ...(osName ? { os: osName } : {}) },
     ...(update ? { update } : {}),
+    update_check: lookup,
     ...(outdated.length > 0 ? { workflows_outdated: outdated } : {}),
   };
 }

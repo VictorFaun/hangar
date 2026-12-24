@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { exampleMigration } from '../../../migrations/900-ejemplo-puertos';
 import { loadConfig } from '../src/config/load';
 import { migrateConfigFiles, migrateYamlText, pendingConfigMigrations } from '../src/confmigrate';
+import { readDoctorMemory } from '../src/doctor';
 import type { FakeCall } from '../src/exec';
 import { exists, readLink, symlinkAtomic } from '../src/fsx';
 import { configPush, configRestore, INFRA_REPO } from '../src/infra';
 import { listModules, setModule } from '../src/modules';
-import { panelUpdateBlock, readToolState, selfRollback, selfUpdate, startBackgroundUpdate, updateNotice } from '../src/selfupdate';
+import { panelUpdateBlock, readToolState, selfRollback, selfUpdate, startBackgroundUpdate, updateLookup, updateNotice, versionInfo } from '../src/selfupdate';
 import { readState, updateState } from '../src/state';
 import {
   changelogBetween,
@@ -426,6 +427,31 @@ describe('actualizar desde el panel (D-109)', () => {
     expect(await updateNotice(env.sys)).toEqual({ latest: '1.2.0', checked_at: '2026-12-19T10:00:00Z' });
     await env.put('var/lib/hangar/doctor.json', JSON.stringify({ version_check: { at: '2026-12-19T10:00:00Z', latest: '2.0.0' } }));
     expect((await updateNotice(env.sys))?.blocked).toMatch(/versión mayor/);
+  });
+
+  it('version --refresh consulta en el momento aunque la consulta del día ya esté hecha, y anota si falla (D-125)', async () => {
+    env = await testEnv();
+    await symlinkAtomic(env.sys, '1.0.0', env.sys.paths.optCurrent);
+    await env.put('etc/hangar/server.yml', SERVER('updates:\n  source: github:org/hangar\n'));
+    const model = await loadConfig(env.sys.paths);
+    const before = env.sys.now().toISOString();
+    await env.put('var/lib/hangar/doctor.json', JSON.stringify({ restarts: { x: 1 }, version_check: { at: before } }));
+    let status = 200;
+    const fetch = (async () => new Response(JSON.stringify([{ tag_name: 'v1.0.1', prerelease: false, draft: false, assets: [{ name: 'hangar-1.0.1.tar.gz' }, { name: 'SHA256SUMS' }] }]), { status })) as unknown as typeof globalThis.fetch;
+    const sys = { ...env.sys, net: { ...env.sys.net, fetch } };
+    // Sin --refresh no se guarda nada.
+    expect(await versionInfo(sys, model)).toMatchObject({ latest: '1.0.1' });
+    expect(await updateNotice(sys)).toBeUndefined();
+    expect(await versionInfo(sys, model, { remember: true })).toMatchObject({ latest: '1.0.1', update_available: true });
+    expect((await updateNotice(sys))?.latest).toBe('1.0.1');
+    status = 404;
+    expect((await versionInfo(sys, model, { remember: true })).error).toMatch(/404/);
+    expect(await updateLookup(sys)).toMatchObject({ checked_at: expect.any(String), error: expect.stringMatching(/404/) });
+    expect((await updateNotice(sys))?.latest).toBe('1.0.1');
+    status = 200;
+    await versionInfo(sys, model, { remember: true });
+    expect((await updateLookup(sys)).error).toBeUndefined();
+    expect((await readDoctorMemory(sys)).restarts).toEqual({ x: 1 });
   });
 
   it('--background lanza una unidad aparte a nombre de quien la pidió y no deja dos a la vez', async () => {

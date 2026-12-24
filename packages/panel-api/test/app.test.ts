@@ -363,6 +363,8 @@ describe('panel-api', () => {
       expect((await get(app, op, '/api/update/check?version=1.1.0')).statusCode).toBe(403);
       expect((await send(app, op, 'POST', '/api/update', { version: '1.1.0', confirm: '1.1.0' })).statusCode).toBe(403);
       const ana = await login(app, 'ana');
+      expect((await send(app, ana, 'POST', '/api/update/search')).json()).toMatchObject({ latest: '1.1.0', update_available: true });
+      expect(runner.calls.at(-1)!.args).toEqual(['version', '--refresh']);
       const check = (await get(app, ana, '/api/update/check?version=1.1.0')).json() as { check: { changelog: string } };
       expect(check.check.changelog).toContain('1.1.0');
       expect(runner.calls.at(-1)!.args).toEqual(['self-update', '1.1.0', '--check']);

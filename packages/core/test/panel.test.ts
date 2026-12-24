@@ -238,6 +238,7 @@ describe('regla de sudoers del panel', () => {
     await h.envRemove(a, 'tienda', 'prod', 'tienda');
     await h.removeApp(a, 'tienda');
     await h.updateCheck(a, '1.1.0');
+    await h.updateSearch(a);
     await h.updateStart(a, '1.1.0');
     for (const v of ['1.1.0-rc.1', '1.1', 'v1.1.0', '1.1.0 --rollback', '--rollback']) expect(() => h.updateStart(a, v)).toThrow(/versión inválida/);
     await h.secrets(a);

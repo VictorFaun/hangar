@@ -16,6 +16,7 @@ import { assertMeasure, assertValue, type SecurityChange, type SecurityStatus } 
 import type { AppKeys, CiSetup } from '../ci';
 import type { CiConfigInput, CiConfigResult } from '../ciconfig';
 import type { ServerReport } from '../report';
+import type { VersionInfo } from '../selfupdate';
 
 /** Quién hace la petición, para la auditoría de hangar. */
 export interface PanelActor {
@@ -376,6 +377,11 @@ export class PanelHangar {
   /** Changelog, migraciones y vhosts de una versión, sin aplicarla (D-109). Descarga el paquete. */
   updateCheck(a: PanelActor, version: string): Promise<unknown> {
     return this.runner.json(['self-update', panelVersion(version), '--check'], a);
+  }
+
+  /** Consulta ahora si hay una versión nueva y guarda el resultado (D-125). */
+  updateSearch(a: PanelActor): Promise<VersionInfo> {
+    return this.runner.json(['version', '--refresh'], a);
   }
 
   /** Lanza la actualización aparte (systemd-run) y vuelve enseguida: el panel se reinicia al final. */

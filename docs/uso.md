@@ -497,7 +497,7 @@ Una actualización cambia la herramienta, nunca las apps: no las redespliega, no
 
 Si el panel está activo, la actualización también renueva su regla de sudoers y su servicio, y lo reinicia con la versión nueva.
 
-Desde el panel: cuando hay una versión nueva, Inicio lo avisa y **Servidor** muestra los cambios y el botón **Actualizar**. Pide escribir la versión y tu código TOTP, y solo instala versiones finales de la misma mayor; una candidata o un cambio de versión mayor se hacen con la CLI. hangar busca versiones nuevas una vez al día (con `github.token` si el repo es privado). El panel se reinicia al terminar y la página se actualiza sola; si algo falla, hangar vuelve a la versión anterior y el panel lo muestra.
+Desde el panel: cuando hay una versión nueva (se busca una vez al día, o al momento con **Servidor** → **Buscar ahora**), Inicio lo avisa y **Servidor** muestra los cambios y el botón **Actualizar**. Pide escribir la versión y tu código TOTP, y solo instala versiones finales de la misma mayor; una candidata o un cambio de versión mayor se hacen con la CLI. hangar busca versiones nuevas una vez al día (con `github.token` si el repo es privado). El panel se reinicia al terminar y la página se actualiza sola; si algo falla, hangar vuelve a la versión anterior y el panel lo muestra.
 
 Para volver atrás a mano: `hangar self-update --rollback`. Si la actualización había migrado la configuración, el rollback la deja como estaba antes de actualizar. Eso deshace también los cambios de configuración que hiciste después, así que te los muestra y pide `--yes`.
 

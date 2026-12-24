@@ -98,6 +98,7 @@ export class DemoHangarRunner implements HangarRunner {
   /** Secretos del servidor cargados en el demo: solo los nombres, como el real. */
   private readonly secretsSet = new Set<string>(['smtp.password']);
   private hangarVersion = '1.0.0';
+  private searchedAt?: string;
   /** Apps con llaves de deploy propias (D-110). */
   private readonly keyed = new Set<string>(['api-tienda', 'web-tienda']);
   private keyCount = 0;
@@ -200,6 +201,10 @@ export class DemoHangarRunner implements HangarRunner {
       });
   }
 
+  private lastSearch(): string {
+    return this.searchedAt ?? new Date(this.t0.getTime() - 3 * 3600_000).toISOString();
+  }
+
   private system(): SystemInfo {
     return {
       hostname: 'hostinger1',
@@ -209,7 +214,8 @@ export class DemoHangarRunner implements HangarRunner {
       memory: { total_mb: 7_940, used_mb: 3_210, percent: 40 },
       disk: { total_gb: 98.3, used_gb: 41.7, percent: 42 },
       versions: { hangar: this.hangarVersion, node_tool: '26.15.0', nginx: '1.24.0', os: 'Ubuntu 24.04.3 LTS' },
-      ...(this.hangarVersion === '1.0.0' ? { update: { latest: DEMO_LATEST, checked_at: new Date(this.t0.getTime() - 3 * 3600_000).toISOString() } } : {}),
+      ...(this.hangarVersion === '1.0.0' ? { update: { latest: DEMO_LATEST, checked_at: this.lastSearch() } } : {}),
+      update_check: { checked_at: this.lastSearch() },
       workflows_outdated: ['landing'],
     };
   }
@@ -1020,6 +1026,9 @@ export class DemoHangarRunner implements HangarRunner {
       switch (cmd) {
         case 'system':
           return this.system();
+        case 'version':
+          this.searchedAt = this.now().toISOString();
+          return { active: this.hangarVersion, installed: [this.hangarVersion], source: 'github:org/hangar', latest: DEMO_LATEST, update_available: this.hangarVersion !== DEMO_LATEST };
         case 'report':
           return this.report();
         case 'security':

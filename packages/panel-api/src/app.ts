@@ -531,6 +531,8 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
 
   // Actualizar hangar (D-109): admin; aplicar pide TOTP reciente y la versión escrita a mano.
   app.get<{ Querystring: { version?: string } }>('/api/update/check', admin, async (req) => opts.hangar.updateCheck(actor(req), req.query.version ?? ''));
+  // Buscar ahora (D-125): solo consulta GitHub y anota el resultado; no instala nada, así que no pide TOTP.
+  app.post('/api/update/search', admin, async (req) => opts.hangar.updateSearch(actor(req)));
   const updateBody = { type: 'object', required: ['version', 'confirm'], additionalProperties: false, properties: { version: str(20), confirm: str(20) } } as const;
   app.post<{ Body: { version: string; confirm: string } }>('/api/update', { ...admin, schema: { body: updateBody } }, async (req, reply) => {
     if (req.body.confirm.trim() !== req.body.version) return reply.code(400).send({ error: `escribe la versión (${req.body.version}) para confirmar` });

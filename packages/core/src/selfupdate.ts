@@ -13,7 +13,7 @@ import { audited } from './audit';
 import { loadConfig, type ConfigModel } from './config/load';
 import type { ResolvedEnv } from './config/types';
 import { migrateConfigFiles, pendingConfigMigrations, type FileMigration } from './confmigrate';
-import { readDoctorMemory, runDoctor, type DoctorReport } from './doctor';
+import { readDoctorMemory, refreshVersionCheck, runDoctor, writeDoctorMemory, type DoctorReport } from './doctor';
 import { ForbiddenError, HangarError, NotFoundError, RevertedError } from './errors';
 import { ensureDir, exists, listDir, readLink, readText, symlinkAtomic, unifiedDiff, writeFile } from './fsx';
 import { commitEtc, etcCommitsSince, etcHead, restoreEtc } from './gitconfig';
@@ -369,8 +369,8 @@ export interface VersionInfo {
   error?: string;
 }
 
-/** `hangar version`. */
-export async function versionInfo(sys: Sys, model: ConfigModel | undefined): Promise<VersionInfo> {
+/** `hangar version`: siempre consulta el origen. Con `remember` (--refresh) guarda el resultado, que es lo que muestra el panel (D-125). */
+export async function versionInfo(sys: Sys, model: ConfigModel | undefined, opts: { remember?: boolean } = {}): Promise<VersionInfo> {
   const active = await activeVersion(sys);
   const installed = await installedVersions(sys);
   const previous = (await readToolState(sys)).previous;
@@ -378,8 +378,9 @@ export async function versionInfo(sys: Sys, model: ConfigModel | undefined): Pro
   const source = model ? await updateSource(sys, model).catch(() => undefined) : undefined;
   if (!source) return { ...base, update_available: false };
   const sourceText = source.kind === 'github' ? `github:${source.repo}` : `dir:${source.dir}`;
+  const memory = await readDoctorMemory(sys);
   try {
-    const latest = await latestVersion(sys, source);
+    const latest = opts.remember ? await refreshVersionCheck(sys, source, memory).finally(() => writeDoctorMemory(sys, memory)) : await latestVersion(sys, source);
     return { ...base, source: sourceText, ...(latest ? { latest } : {}), update_available: Boolean(latest && isValidVersion(active) && compareVersions(latest, active) > 0) };
   } catch (e) {
     return { ...base, source: sourceText, update_available: false, error: (e as Error).message };
@@ -406,6 +407,20 @@ export interface UpdateNotice {
   checked_at: string;
   /** Motivo por el que el panel no la aplica: una mayor o una candidata. */
   blocked?: string;
+}
+
+export interface UpdateLookup {
+  /** Última consulta que funcionó. */
+  checked_at?: string;
+  /** La consulta más nueva falló. */
+  error?: string;
+  error_at?: string;
+}
+
+/** Cuándo se buscó una versión nueva por última vez y si falló (D-125). No consulta la red. */
+export async function updateLookup(sys: Sys): Promise<UpdateLookup> {
+  const { version_check: check, version_error: fail } = await readDoctorMemory(sys);
+  return { ...(check ? { checked_at: check.at } : {}), ...(fail ? { error: fail.error, error_at: fail.at } : {}) };
 }
 
 /** Aviso de versión nueva según la última consulta de doctor (una vez al día). No consulta la red. */

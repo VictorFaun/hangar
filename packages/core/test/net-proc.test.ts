@@ -11,15 +11,15 @@ describe('IP locales desde /proc, sin netlink (D-115)', () => {
       '     +-- 127.0.0.0/8 2 0 2',
       '        |-- 127.0.0.1',
       '           /32 host LOCAL',
-      '     |-- 177.7.42.0',
+      '     |-- 203.0.113.0',
       '        /24 link UNICAST',
-      '     |-- 177.7.42.192',
+      '     |-- 203.0.113.192',
       '        /32 host LOCAL',
       'Local:',
-      '     |-- 177.7.42.192',
+      '     |-- 203.0.113.192',
       '        /32 host LOCAL',
     ].join('\n');
-    expect(procIpv4(trie)).toEqual(['177.7.42.192']);
+    expect(procIpv4(trie)).toEqual(['203.0.113.192']);
   });
 
   it('if_inet6: solo las globales, en forma corta', () => {

@@ -109,8 +109,21 @@ interface Running {
                 </div>
               }
             } @else {
-              <p class="ok-line"><span class="pill ok" aria-hidden="true"></span>hangar está al día. Busca versiones nuevas una vez al día.</p>
+              @if (s.update_check?.error; as e) {
+                <div class="error-box">No se pudo buscar versiones nuevas ({{ ago(s.update_check?.error_at) }}): {{ e }}</div>
+              } @else if (s.update_check?.checked_at; as at) {
+                <p class="ok-line"><span class="pill ok" aria-hidden="true"></span><span>hangar está al día. <span class="faint" [title]="when(at)">Última búsqueda: {{ ago(at) }}.</span></span></p>
+              } @else {
+                <p class="ok-line muted">Todavía no se han buscado versiones nuevas.</p>
+              }
             }
+            <div class="search">
+              <button class="sm" (click)="search()" [disabled]="searching()">
+                @if (searching()) {<span class="spinner"></span>} @else {<hangar-icon name="search" [size]="14" />}
+                Buscar ahora
+              </button>
+              <span class="faint">hangar también busca solo, una vez al día.</span>
+            </div>
             @if (lastFailure(); as f) {
               <div class="error-box">La última actualización falló ({{ ago(f.ts) }}): {{ f.error }}. hangar volvió solo a la versión anterior.</div>
             }
@@ -212,6 +225,7 @@ interface Running {
     .changelog { margin: 0; max-height: 320px; overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }
     .facts { margin: 10px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13px; display: grid; gap: 4px; }
     .ok-line { display: flex; align-items: center; gap: 10px; margin: 0; }
+    .search { display: flex; align-items: center; gap: 12px; font-size: 13px; }
     .progress { display: flex; gap: 14px; align-items: flex-start; }
     .progress .spinner { margin-top: 3px; }
     .progress p { margin: 4px 0 0; color: var(--text-2); }
@@ -245,6 +259,7 @@ export class ServerPage implements OnInit, OnDestroy {
   protected readonly error = signal('');
   protected readonly check = signal<UpdateCheck | null>(null);
   protected readonly checking = signal(false);
+  protected readonly searching = signal(false);
   protected readonly running = signal<Running | null>(null);
   protected readonly lastFailure = signal<{ ts: string; error: string } | null>(null);
   protected readonly busy = signal(false);
@@ -290,6 +305,25 @@ export class ServerPage implements OnInit, OnDestroy {
 
   protected migrationsText(c: UpdateCheck): string {
     return c.check.migrations.map((m) => `${m.file} (${m.applied.join(', ')})`).join('; ');
+  }
+
+  /** Consulta GitHub en el momento (D-125). */
+  async search(): Promise<void> {
+    this.searching.set(true);
+    try {
+      const r = await this.api.act<{ latest?: string; update_available: boolean; error?: string; source?: string }>('/api/update/search');
+      this.check.set(null);
+      this.sys.set(await this.api.system());
+      document.dispatchEvent(new Event('hangar-system'));
+      if (r?.error) this.toasts.show('bad', 'No se pudo buscar', r.error);
+      else if (r?.update_available) this.toasts.show('ok', `Hay una versión nueva: ${r.latest}`, '');
+      else if (r && !r.source) this.toasts.show('info', 'Sin origen de actualizaciones', 'server.yml no tiene updates.source.');
+      else this.toasts.show('ok', 'hangar está al día', '');
+    } catch (e) {
+      this.toasts.show('bad', 'No se pudo buscar', errorText(e));
+    } finally {
+      this.searching.set(false);
+    }
   }
 
   async loadCheck(version: string): Promise<void> {

@@ -37,6 +37,8 @@ export interface SystemInfo {
   versions: { hangar: string; node_tool: string; nginx?: string; os?: string };
   /** Versión nueva de hangar (última consulta diaria de doctor). blocked: por qué el panel no la instala. */
   update?: { latest: string; checked_at: string; blocked?: string };
+  /** Última búsqueda que funcionó y, si la más nueva falló, el motivo. */
+  update_check?: { checked_at?: string; error?: string; error_at?: string };
   /** Apps que despliegan con un workflow antiguo. */
   workflows_outdated?: string[];
 }

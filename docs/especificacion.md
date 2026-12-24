@@ -385,7 +385,7 @@ updates:
 8. Cambia `current` y corre `hangar doctor`.
 9. Si algo falla: vuelve `current`, revierte el commit de configuración y recarga.
 
-`hangar self-update --rollback` vuelve a la versión anterior. `hangar version` muestra la versión activa y la última disponible. `doctor` avisa si hay una versión nueva; consulta el origen a lo más una vez al día y guarda el resultado en `doctor.json` (`version_check`).
+`hangar self-update --rollback` vuelve a la versión anterior. `hangar version` muestra la versión activa y la última disponible; con `--refresh` guarda el resultado para el aviso del panel (D-125). `doctor` avisa si hay una versión nueva; consulta el origen a lo más una vez al día y guarda el resultado en `doctor.json` (`version_check`).
 
 **Desde el panel** (D-109): `hangar system --json` trae `update` (`latest`, `checked_at` y `blocked` si el panel no puede instalarla) a partir de esa consulta diaria, sin ir a la red. El panel solo instala versiones finales, más nuevas y de la misma mayor; una candidata o una mayor se instala con la CLI. `hangar self-update <versión> --check` muestra los cambios. `hangar self-update <versión> --background` revisa esas reglas, no deja dos a la vez y lanza `systemd-run --unit=hangar-self-update-<AAAAMMDDhhmmss> --collect` con `HANGAR_ORIGIN=panel` y el usuario del panel, para que `audit.log` registre quién la pidió. Vuelve enseguida, porque la actualización reinicia el panel al terminar. El resultado queda en `audit.log` (`self-update start` y `self-update`, también si la descarga falla). Desde el panel, `self-update` solo acepta `--check` o `--background`, nunca `--rollback`.
 

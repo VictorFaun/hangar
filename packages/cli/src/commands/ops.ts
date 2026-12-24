@@ -246,10 +246,12 @@ export function registerOpsCommands(program: Command): void {
   program
     .command('version')
     .description('Versión activa y última disponible')
+    .option('--refresh', 'guarda el resultado para el aviso del panel (el botón Buscar ahora)')
     .action(
       action(async (_o: unknown, cmd: Command) => {
-        const { sys, out } = cliSys(cmd.optsWithGlobals<GlobalOptions>());
-        const r = await versionInfo(sys, await loadOptional(sys));
+        const g = cmd.optsWithGlobals<GlobalOptions & { refresh?: boolean }>();
+        const { sys, out } = cliSys(g);
+        const r = await versionInfo(sys, await loadOptional(sys), { remember: Boolean(g.refresh) });
         out.result(r, () =>
           [
             `hangar ${r.active}`,

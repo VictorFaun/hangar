@@ -122,6 +122,7 @@ const ACTIONS: { role: 'operador' | 'admin'; method: string; url: string; body?:
   { role: 'admin', method: 'PUT', url: '/api/apps/api-tienda/qa/vars/API_KEY', body: { value: 'x' } },
   { role: 'admin', method: 'DELETE', url: '/api/apps/api-tienda/qa/vars/API_KEY' },
   { role: 'admin', method: 'POST', url: '/api/apps/api-tienda/qa/db/restore', body: { snapshot: 'manual-2026.sql.gz' } },
+  { role: 'admin', method: 'POST', url: '/api/update/search' },
   { role: 'admin', method: 'DELETE', url: '/api/backups/api-tienda/qa', body: { kind: 'snapshot', file: 'manual-2026.sql.gz' } },
   { role: 'admin', method: 'DELETE', url: '/api/apps/api-tienda/qa/releases/20261216-120000-abc1234', body: {} },
   { role: 'admin', method: 'POST', url: '/api/apps/api-tienda/db/clone', body: { from: 'prod', to: 'qa' } },
