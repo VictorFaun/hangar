@@ -462,6 +462,32 @@ describe('panel-api', () => {
       expect(runner.calls.at(-1)!.args).toEqual(['db', 'clone', 'api-tienda', '--from', 'prod', '--to', 'qa', '--yes']);
     });
 
+    it('eliminar respaldos y releases pide TOTP, y en prod el nombre de la app; la release activa no se borra', async () => {
+      const { app, runner } = await setup();
+      const ana = await login(app, 'ana');
+      type Files = { files: { ref: string; kind: string; file: string }[] };
+      const list = async () => ((await get(app, ana, '/api/backups')).json() as Files).files.filter((f) => f.ref === 'api-tienda@prod' && f.kind === 'daily');
+      const { kind, file } = (await list())[0]!;
+      const n = (await list()).length;
+      expect((await send(app, ana, 'DELETE', '/api/backups/api-tienda/prod', { kind, file })).statusCode).toBe(400);
+      expect((await send(app, ana, 'DELETE', '/api/backups/api-tienda/prod', { kind, file, confirm: 'api-tienda' })).statusCode).toBe(428);
+      type Rel = { releases: { release: string; current: boolean }[] };
+      const rels = async () => ((await get(app, ana, '/api/apps/api-tienda/qa')).json() as Rel).releases;
+      const old = (await rels()).find((r) => !r.current)!.release;
+      const active = (await rels()).find((r) => r.current)!.release;
+      expect((await send(app, ana, 'DELETE', `/api/apps/api-tienda/qa/releases/${old}`, {})).statusCode).toBe(428);
+      expect(runner.calls.some((c) => c.args[1] === 'delete')).toBe(false);
+      await reauth(app, ana, 'ana');
+      expect((await send(app, ana, 'DELETE', '/api/backups/api-tienda/prod', { kind, file, confirm: 'api-tienda' })).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['backup', 'delete', 'api-tienda@prod', kind, file, '--confirm', 'api-tienda']);
+      expect(await list()).toHaveLength(n - 1);
+      expect((await send(app, ana, 'DELETE', '/api/backups/api-tienda/prod', { kind, file, confirm: 'api-tienda' })).statusCode).toBe(404);
+      expect((await send(app, ana, 'DELETE', `/api/apps/api-tienda/qa/releases/${old}`, {})).statusCode).toBe(200);
+      expect(runner.calls.at(-1)!.args).toEqual(['release', 'delete', 'api-tienda@qa', old, '--yes']);
+      expect((await rels()).map((r) => r.release)).not.toContain(old);
+      expect((await send(app, ana, 'DELETE', `/api/apps/api-tienda/qa/releases/${active}`, {})).statusCode).toBe(403);
+    });
+
     it('asistente: vista previa sin cambios, crear pide TOTP, y editar pide TOTP solo si toca dominios', async () => {
       const { app, runner } = await setup();
       const ana = await login(app, 'ana');

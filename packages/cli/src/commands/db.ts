@@ -26,8 +26,8 @@ interface Opts extends GlobalOptions {
   confirm?: string;
 }
 
-/** Confirmación de comandos que reemplazan datos: --yes (más --confirm <app> si es protegido), o interactiva. */
-async function confirmData(g: Opts, app: string, question: string, isProtected: () => Promise<boolean>): Promise<ConfirmData> {
+/** Confirmación de comandos que reemplazan o borran datos: --yes (más --confirm <app> si es protegido), o interactiva. */
+export async function confirmData(g: Opts, app: string, question: string, isProtected: () => Promise<boolean>): Promise<ConfirmData> {
   if (g.yes) return { yes: true, ...(g.confirm ? { confirm: g.confirm } : {}) };
   if (g.json || !isInteractive()) return g.confirm ? { confirm: g.confirm } : {};
   if (!(await confirm(question))) return {};

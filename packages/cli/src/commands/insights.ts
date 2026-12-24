@@ -1,7 +1,8 @@
 import type { Command } from 'commander';
-import { auditQuery, backupList, deployHistory, InvalidInputError, loadConfig, parseRef, systemInfo } from '@hangar/core';
+import { auditQuery, backupDelete, backupList, deployHistory, InvalidInputError, loadConfig, parseEnvRef, parseRef, systemInfo } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { action } from '../run';
+import { confirmData } from './db';
 
 const kb = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -89,6 +90,27 @@ export function registerInsightCommands(program: Command): void {
 
   const backup = program.commands.find((c) => c.name() === 'backup');
   if (!backup) throw new Error('registerInsightCommands va después de registerOpsCommands');
+  backup
+    .command('delete')
+    .description('Elimina un respaldo local (los nombres salen de hangar backup list)')
+    .argument('<ref>', '<app>@<entorno> o <proyecto>/<componente>@<entorno>')
+    .argument('<tipo>', 'daily, weekly, snapshot o env')
+    .argument('<archivo>', 'nombre del archivo')
+    .option('-y, --yes', 'no pide confirmación')
+    .option('--confirm <app>', 'confirmación para entornos protegidos')
+    .option('--dry-run', 'muestra lo que haría sin cambiar nada')
+    .action(
+      action(async (refText: string, kind: string, file: string, _o: unknown, cmd: Command) => {
+        const g = cmd.optsWithGlobals<GlobalOptions & { dryRun?: boolean; yes?: boolean; confirm?: string }>();
+        const { sys, out } = cliSys(g);
+        const model = await loadConfig(sys.paths);
+        const ref = parseEnvRef(refText);
+        const c = g.dryRun ? {} : await confirmData(g, ref.app, `¿Eliminar el respaldo ${file} de ${refText}? No se puede deshacer.`, async () => model.apps.get(ref.app)?.units.some((u) => u.env === ref.env && u.protected) ?? false);
+        const r = await backupDelete(sys, model, ref, kind, file, c);
+        out.result(r, () => `${g.dryRun ? 'Se eliminaría' : 'Eliminado'} ${r.file} (${r.kind}) de ${r.ref}.`);
+        return 0;
+      }),
+    );
   backup
     .command('list')
     .description('Respaldos locales por entorno y el resultado del último backup')

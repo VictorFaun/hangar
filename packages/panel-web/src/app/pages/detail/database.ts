@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { Api, errorText, Session, unitPath } from '../../api';
 import { ago, bytes, when } from '../../format';
 import type { BackupFile } from '../../types';
+import { DeleteBackup } from '../../ui/delete-backup';
 import { Dialogs } from '../../ui/dialogs';
 import { Icon } from '../../ui/icon';
 import { Viewport } from '../../ui/viewport';
@@ -31,7 +32,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
         <table class="grid">
           <thead><tr><th>Respaldo</th><th>Tipo</th><th>Cuándo</th><th class="r">Tamaño</th><th class="r"></th></tr></thead>
           <tbody>
-            @for (f of files(); track f.file) {
+            @for (f of files(); track f.kind + f.file) {
               <tr [class.marked]="f.file === highlight()" [attr.id]="f.file === highlight() ? 'marked-backup' : null">
                 <td class="mono nowrap">{{ f.file }}</td>
                 <td><span class="tag">{{ kindText[f.kind] ?? f.kind }}</span></td>
@@ -39,10 +40,17 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
                 <td class="r num">{{ bytes(f.size) }}</td>
                 <td class="r">
                   @if (session.can('admin') && !viewport.mobile()) {
-                    <button class="sm" (click)="restore(f)" [disabled]="!!busy()">
-                      @if (busy() === 'restore:' + f.file) {<span class="spinner"></span>} @else {<hangar-icon name="restore" [size]="14" />}
-                      Restaurar
-                    </button>
+                    <span class="row-actions">
+                      @if (f.file.endsWith('.sql.gz')) {
+                        <button class="sm" (click)="restore(f)" [disabled]="!!busy()">
+                          @if (busy() === 'restore:' + f.file) {<span class="spinner"></span>} @else {<hangar-icon name="restore" [size]="14" />}
+                          Restaurar
+                        </button>
+                      }
+                      <button class="sm danger-ghost" (click)="remove(f)" [disabled]="!!busy()" title="Eliminar este respaldo" [attr.aria-label]="'Eliminar ' + f.file">
+                        @if (busy() === 'delete:' + f.kind + '/' + f.file) {<span class="spinner"></span>} @else {<hangar-icon name="trash" [size]="14" />}
+                      </button>
+                    </span>
                   }
                 </td>
               </tr>
@@ -84,6 +92,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
     .cols:has(> .card:only-child) { grid-template-columns: 1fr; }
     .card-head h2 { margin-bottom: 2px; }
     tr.marked td { background: var(--primary-soft); border-top: 1px solid var(--primary); border-bottom: 1px solid var(--primary); }
+    .row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
     .clone-body { padding: 16px 20px 20px; display: grid; gap: 14px; }
     .clone-body p { margin: 0; font-size: 13px; }
     .flow { display: flex; align-items: center; gap: 8px; color: var(--faint); }
@@ -93,6 +102,7 @@ const KIND_TEXT: Record<string, string> = { daily: 'diario', weekly: 'semanal', 
 export class DatabasePanel {
   private readonly api = inject(Api);
   private readonly dialogs = inject(Dialogs);
+  private readonly deleteBackup = inject(DeleteBackup);
   private readonly toasts = inject(Toasts);
   protected readonly session = inject(Session);
   protected readonly viewport = inject(Viewport);
@@ -177,6 +187,10 @@ export class DatabasePanel {
       'Base restaurada',
       `${this.ref()} ← ${f.file}`,
     );
+  }
+
+  async remove(f: BackupFile): Promise<void> {
+    await this.run(`delete:${f.kind}/${f.file}`, async () => ((await this.deleteBackup.run(f, this.all())) ? {} : undefined), 'Respaldo eliminado', f.file);
   }
 
   async clone(): Promise<void> {

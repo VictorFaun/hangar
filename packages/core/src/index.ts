@@ -51,6 +51,7 @@ export * from './selfupdate';
 export * from './modules';
 export * from './infra';
 export * from './backups';
+export * from './delete';
 export * from './ops';
 export * from './newapp';
 export * from './ownership';

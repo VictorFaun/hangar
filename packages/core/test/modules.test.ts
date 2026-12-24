@@ -154,6 +154,8 @@ describe('pm2', () => {
     const u = { ref: 'a@prod', app: 'a', env: 'prod', vhost: 'a-prod', instances: 2, memory_limit: '300M' } as ResolvedEnv;
     const text = renderEcosystem(env.sys, { unit: u, interpreter: '/n/node', script: 'index.js', env: { PORT: '3001' } });
     expect(text).toContain('"exec_mode": "cluster"');
+    // Espera creciente entre reinicios (D-123): sin ella, PM2 deja la app detenida si MySQL tarda.
+    expect(text).toContain('"exp_backoff_restart_delay": 100');
     expect(text).toContain(JSON.stringify(env.sys.paths.currentLink({ app: 'a', env: 'prod' })));
     expect(text).toContain('"PORT": "3001"');
   });

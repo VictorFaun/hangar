@@ -263,6 +263,7 @@ Las llaves privadas de deploy (`standard` y `protected`) **no** se guardan en el
   # --- tus variables ---
   ```
 - `hangar` arma el `ecosystem.config.cjs` con: el `.env` completo + `vars` del registro (con referencias resueltas). Si una clave aparece en ambos, gana `vars`, y `hangar validate` lo advierte.
+- El ecosystem lleva `exp_backoff_restart_delay: 100`: si la app se cae al arrancar, PM2 espera 0,1 s, ×1,5 en cada caída, con tope de 15 s (D-123).
 - PM2 recibe las variables desde el ecosystem; las apps no necesitan `dotenv`, aunque pueden usarlo sin conflicto.
 - `.env.migrate` tiene `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER=<base>_mig` y `DB_PASSWORD`. El comando de migración recibe el `.env` del entorno con esas claves reemplazadas.
 - Webs: `public_config` se escribe en `public_config_path` dentro de la release (por defecto `assets/config.json`; configurable para Angular 17+ con carpeta `public/`).
@@ -297,6 +298,7 @@ Las horas usan `server.timezone`. Los registros de `audit.log` y los nombres de 
 - Todas las salidas para personas en español. `--json` da una salida estable para el panel y los scripts.
 - Códigos de salida: 0 éxito, 1 error inesperado, 2 uso o configuración inválida, 3 recurso inexistente, 4 operación prohibida, 5 operación fallida y revertida.
 - Confirmaciones: los comandos destructivos piden confirmación interactiva. `--yes` la omite, salvo en entornos protegidos, que exigen `--confirm <nombre-de-la-app>`.
+- `hangar backup delete <ref> <daily|weekly|snapshot|env> <archivo>` y `hangar release delete <ref> <release>` borran un respaldo local o una release guardada (D-124). La release activa se rechaza con código 4.
 - Cada acción que cambia algo escribe una línea JSON en `audit.log`: fecha UTC, origen (`cli`, `ci`, `panel`, `cron`), usuario, comando, argumentos (sin secretos) y resultado.
 - `hangar` se ejecuta como root, salvo `deploy`, `promote`, `migrate` y `rollback`, que pueden correr como `hangar-apps`.
 

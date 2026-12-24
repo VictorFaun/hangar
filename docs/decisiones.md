@@ -999,3 +999,18 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: `install.sh --upgrade` no tocaba la regla de sudoers ni el servicio del panel. En el VPS del usuario, después de actualizar, el panel pedía comandos que su sudoers viejo no permitía hasta correr `hangar module enable panel` a mano.
 - Decisión: al actualizar, si el servicio del panel existe y la versión se activa, el instalador corre `hangar module enable panel` (idempotente): renueva sudoers y servicio y reinicia panel-api, que si no seguiría con el código anterior. No toca las apps. Si falla, la actualización sigue y queda un aviso con el comando.
 - Alternativas descartadas: copiar solo el sudoers desde `install.sh` (duplicaría la lógica del módulo, y el panel seguiría con el código viejo).
+
+## D-123 – Espera creciente entre reinicios de PM2
+- Fecha: 2026-12-24
+- Hito: M9
+- Contexto: en el VPS del usuario, una actualización automática de `libc6` reinició MySQL y PM2 a la vez. MySQL tardó 45 segundos y Mi Club se cayó al arrancar 19 veces hasta que volvió. Con los valores por defecto de PM2, una app que se cae en menos de un segundo agota 16 reintentos y queda detenida (`errored`) aunque MySQL vuelva.
+- Decisión: `exp_backoff_restart_delay: 100` en el ecosystem de todas las APIs: espera 0,1 s, ×1,5 en cada caída, con tope de 15 s. PM2 solo cuenta como inestables las caídas de los primeros 16 segundos, y con estas esperas caben unas 11 (menos que 16), así que sigue intentando. No es configurable. Cada API lo toma en su próximo deploy, `restart` o `apply`; actualizar hangar no reinicia nada.
+- Alternativas descartadas: subir `max_restarts` (reinicia sin pausa y llena los logs); `After=mysql.service` en el servicio de PM2 (detendría también las apps que no usan MySQL mientras MySQL se reinicia); un `restart_delay` fijo (retrasa todos los reinicios, también el primero).
+
+## D-124 – Eliminar respaldos y releases a mano
+- Fecha: 2026-12-24
+- Hito: M9
+- Contexto: el usuario pidió un botón para eliminar respaldos, y después lo mismo para releases, con confirmación por código.
+- Decisión: `hangar backup delete <ref> <tipo> <archivo>` (`daily`, `weekly`, `snapshot`, `env`) y `hangar release delete <ref> <release>`, con su lógica en `core/delete.ts`. En el panel son de admin, piden TOTP reciente (vale 5 minutos, como las demás acciones) y, en un entorno protegido, el nombre de la app. Toman el candado del entorno. La release activa se rechaza siempre. Al borrar el diario más nuevo, `backups.json` pasa al anterior o queda sin ninguno, para que doctor avise. La copia externa es un espejo: pierde el archivo en el siguiente `backup run`, salvo que la carpeta local haya quedado vacía. El panel avisa de eso y de si es el único respaldo de la base.
+- También: `db restore` y `db clone` hacia un entorno protegido aceptan `--confirm <app>` sin `--yes`, como dice la especificación 11; el panel ya lo mandaba así y fallaba.
+- Alternativas descartadas: impedir borrar el último respaldo (es decisión del usuario; se avisa); una papelera (no libera espacio, que es la razón habitual para borrar); borrar de inmediato en la copia externa (necesita red y puede dejar el borrado a medias).

@@ -3,7 +3,9 @@ import { RouterLink } from '@angular/router';
 import { Api, errorText, Session } from '../api';
 import { ago, bytes, when } from '../format';
 import type { BackupFile, BackupList } from '../types';
+import { DeleteBackup } from '../ui/delete-backup';
 import { Icon } from '../ui/icon';
+import { Toasts } from '../ui/toasts';
 
 const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', env: '.env cifrado' } as const;
 
@@ -69,7 +71,7 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
               </tr>
             </thead>
             <tbody>
-              @for (f of files(); track f.ref + f.file) {
+              @for (f of files(); track f.ref + f.kind + f.file) {
                 <tr>
                   <td><strong>{{ f.ref }}</strong></td>
                   <td><span class="tag k-{{ f.kind }}">{{ kindText[f.kind] }}</span></td>
@@ -78,11 +80,16 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
                   <td class="nowrap" [title]="when(f.at)">{{ ago(f.at) }}</td>
                   @if (isAdmin) {
                     <td class="r desk">
+                      <span class="row-actions">
                       @if (target(f); as t) {
                         <a class="btn sm" [routerLink]="['/apps', t.app]" [queryParams]="t.query" title="Abre la base de datos de {{ f.ref }} con este respaldo marcado">
                           <hangar-icon name="restore" [size]="14" /> Restaurar
                         </a>
                       }
+                      <button class="sm danger-ghost" (click)="remove(f)" [disabled]="!!busy()" title="Eliminar este respaldo" [attr.aria-label]="'Eliminar ' + f.file">
+                        @if (busy() === 'delete:' + f.kind + '/' + f.file) {<span class="spinner"></span>} @else {<hangar-icon name="trash" [size]="14" />}
+                      </button>
+                      </span>
                     </td>
                   }
                 </tr>
@@ -93,10 +100,10 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
           </table>
         </div>
         <p class="faint hint">
-          <span class="phone">Restaurar un respaldo se hace desde un computador.</span>
+          <span class="phone">Restaurar o eliminar un respaldo se hace desde un computador.</span>
           <span class="desk">
             @if (isAdmin) {
-              Restaurar te lleva a la base de datos del entorno con el respaldo marcado; ahí se confirma con tu código TOTP. Los .env cifrados se recuperan desde el servidor.
+              Restaurar te lleva a la base de datos del entorno con el respaldo marcado; ahí se confirma con tu código TOTP. Eliminar también lo pide y no se puede deshacer. Los .env cifrados se recuperan desde el servidor.
             } @else {
               Restaurar un respaldo lo hace un administrador desde la base de datos del entorno, o con <span class="mono">hangar db restore</span>.
             }
@@ -123,12 +130,16 @@ const KIND_TEXT = { daily: 'Diario', weekly: 'Semanal', snapshot: 'Snapshot', en
     .k-weekly, .k-snapshot, .k-env { font-family: var(--sans); }
     .k-snapshot { color: var(--data); border-color: color-mix(in srgb, var(--data) 45%, var(--border-strong)); }
     p.hint { margin: 10px 2px 0; font-size: 12.5px; }
+    .row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
     a.btn.sm { padding: 4px 10px; font-size: 13px; border-radius: var(--radius-sm); gap: 6px; text-decoration: none; }
     a.btn.sm:hover { background: var(--surface-hover); border-color: color-mix(in srgb, var(--text) 22%, var(--border-strong)); color: var(--text); }
   `,
 })
 export class BackupsPage implements OnInit {
   private readonly api = inject(Api);
+  private readonly deleteBackup = inject(DeleteBackup);
+  private readonly toasts = inject(Toasts);
+  protected readonly busy = signal<string | null>(null);
   protected readonly isAdmin = inject(Session).can('admin');
   protected readonly data = signal<BackupList | null>(null);
   protected readonly error = signal('');
@@ -151,13 +162,26 @@ export class BackupsPage implements OnInit {
 
   /** Destino del enlace Restaurar: `<app>[/<comp>]@<env>` → pestaña Base de datos con el archivo marcado. */
   protected target(f: BackupFile): { app: string; query: Record<string, string> } | null {
-    if (f.kind === 'env') return null;
+    if (f.kind === 'env' || !f.file.endsWith('.sql.gz')) return null;
     const m = /^([a-z][a-z0-9-]*)(?:\/([a-z][a-z0-9]*))?@([a-z][a-z0-9-]*)$/.exec(f.ref);
     if (!m) return null;
     return { app: m[1]!, query: { env: m[3]!, ...(m[2] ? { unit: m[2] } : {}), tab: 'database', snapshot: f.file } };
   }
   protected readonly when = when;
   protected readonly bytes = bytes;
+
+  async remove(f: BackupFile): Promise<void> {
+    this.busy.set(`delete:${f.kind}/${f.file}`);
+    try {
+      if (!(await this.deleteBackup.run(f, this.data()?.files ?? []))) return;
+      this.toasts.show('ok', 'Respaldo eliminado', `${f.ref} · ${f.file}`);
+      this.data.set(await this.api.backups());
+    } catch (e) {
+      this.toasts.show('bad', 'No se pudo eliminar', errorText(e));
+    } finally {
+      this.busy.set(null);
+    }
+  }
 
   ngOnInit(): void {
     this.api.backups().then(

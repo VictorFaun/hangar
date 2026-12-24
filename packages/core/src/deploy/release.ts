@@ -314,14 +314,17 @@ export async function cleanupReleases(sys: Sys, u: ResolvedEnv): Promise<string[
     await remove(sys, sys.paths.releaseDir(id, r), { recursive: true });
     removed.push(r);
   }
-  if (removed.length > 0) {
-    await updateState(sys, (s) => {
-      const x = unitState(s, u.vhost);
-      for (const r of removed) delete x.releases?.[r];
-      x.previous = (x.previous ?? []).filter((r) => !removed.includes(r));
-    });
-  }
+  if (removed.length > 0) await forgetReleases(sys, u, removed);
   return removed;
+}
+
+/** Quita de state.json las releases que ya no están en el disco. */
+export async function forgetReleases(sys: Sys, u: ResolvedEnv, removed: string[]): Promise<void> {
+  await updateState(sys, (s) => {
+    const x = unitState(s, u.vhost);
+    for (const r of removed) delete x.releases?.[r];
+    x.previous = (x.previous ?? []).filter((r) => !removed.includes(r));
+  });
 }
 
 // ---------------------------------------------------------------------------

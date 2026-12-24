@@ -122,7 +122,7 @@ export interface ConfirmData {
 
 function assertCanOverwrite(u: ResolvedEnv, opts: ConfirmData, what: string): void {
   if (u.protected) {
-    if (!opts.yes || opts.confirm !== u.app) throw new ForbiddenError(`${what} reemplaza los datos de ${u.ref}, que es protegido: confirma con --yes --confirm ${u.app}`);
+    if (opts.confirm !== u.app) throw new ForbiddenError(`${what} reemplaza los datos de ${u.ref}, que es protegido: confirma con --confirm ${u.app}`);
   } else if (!opts.yes && opts.confirm !== u.app) {
     throw new ForbiddenError(`${what} reemplaza los datos de ${u.ref}: responde la pregunta o usa --yes`);
   }

@@ -5,7 +5,8 @@
  */
 import { execa } from 'execa';
 import { HangarError, InvalidInputError } from '../errors';
-import { RE, type Ref } from '../naming';
+import { assertRelease, RE, type Ref } from '../naming';
+import { assertBackupFile } from '../delete';
 import type { AuditEntry } from '../audit';
 import type { BackupList, DeployHistory, SystemInfo } from '../insights';
 import type { StatusRow } from '../ops';
@@ -158,12 +159,18 @@ export function assertEnvKey(key: string): void {
 export function assertBackupName(file: string): void {
   if (!BACKUP_NAME.test(file)) throw new InvalidInputError(`nombre de respaldo inválido: "${file}"`);
 }
+
 /** Tope del registro que manda el panel (un registro real pesa unos pocos KB). */
 const MAX_REGISTRY = 64 * 1024;
 
 function domain(s: string): string {
   if (!RE.hostname.test(s)) throw new InvalidInputError(`dominio inválido: "${s}"`);
   return s;
+}
+
+/** En un entorno protegido, el nombre de la app; en los demás basta --yes. */
+function confirmArgs(confirmApp: string | undefined): string[] {
+  return confirmApp !== undefined ? ['--confirm', name(confirmApp, 'app')] : ['--yes'];
 }
 
 /** Valida el formulario del asistente y arma los argumentos de `hangar new` (sin el modo). */
@@ -337,6 +344,17 @@ export class PanelHangar {
   }
 
   // -------------------------------------------------------------------------- nivel 3 (admin)
+
+  /** Borra un respaldo local (D-124). En un entorno protegido hay que repetir el nombre de la app. */
+  backupDelete(a: PanelActor, ref: EnvRef, kind: string, file: string, confirmApp?: string): Promise<unknown> {
+    assertBackupFile(kind, file);
+    return this.runner.json(['backup', 'delete', panelRef(ref.app, ref.env, ref.component), kind, file, ...confirmArgs(confirmApp)], a);
+  }
+
+  /** Borra una release guardada (D-124). hangar rechaza la activa. */
+  releaseDelete(a: PanelActor, ref: EnvRef, release: string, confirmApp?: string): Promise<unknown> {
+    return this.runner.json(['release', 'delete', panelRef(ref.app, ref.env, ref.component), assertRelease(release), ...confirmArgs(confirmApp)], a);
+  }
 
   /** Claves del .env con los valores ocultos (hangar nunca devuelve valores secretos). */
   varsList(a: PanelActor, ref: EnvRef): Promise<unknown> {

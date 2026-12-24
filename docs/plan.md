@@ -418,6 +418,8 @@ El comando `hangar` es un programa en Node.js que queda en `/opt/hangar/current/
 | `hangar promote <app> --from <a> --to <b>` | Activa en `b` exactamente la release que corre en `a`, sin recompilar | Tú |
 | `hangar rollback <app>@<entorno> [release]` | Vuelve a la release anterior o a la indicada | Tú |
 | `hangar releases <app>@<entorno>` | Lista las releases guardadas con fecha y commit | Tú |
+| `hangar release delete <app>@<entorno> <release>` | Elimina una release guardada, nunca la activa | Tú |
+| `hangar backup delete <app>@<entorno> <tipo> <archivo>` | Elimina un respaldo local | Tú |
 | `hangar restart \| pause \| resume <app>@<entorno>` | Recarga, detiene con página de mantenimiento, o reactiva | Tú |
 | `hangar remove <app>` | Respalda bases y `.env` de todos los entornos y borra la app. Pide escribir el nombre | Tú |
 | `hangar vars list\|set\|unset\|edit <app>@<entorno>` | Maneja el `.env` del entorno. `list` oculta los valores | Tú |

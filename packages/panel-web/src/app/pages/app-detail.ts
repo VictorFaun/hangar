@@ -160,7 +160,7 @@ const CONFIG_TEXT: Record<string, string> = {
                       @if (isApi()) {
                         <button [class.primary]="pendingCount() > 0" (click)="migrate()" [disabled]="!!busy() || !pendingCount()" (mouseenter)="cmd.set('hangar migrate ' + ref())" (focus)="cmd.set('hangar migrate ' + ref())">
                           @if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" [size]="16" />}
-                          {{ pendingCount() ? 'Migrar ' + pendingCount() + ' pendiente' + (pendingCount() === 1 ? '' : 's') : 'Migraciones al día' }}
+                          {{ pendingCount() ? 'Migrar ' + pendingCount() + ' pendiente' + (pendingCount() === 1 ? '' : 's') : migs()?.unknown ? 'Migra en cada deploy' : 'Migraciones al día' }}
                         </button>
                         <button (click)="backup()" [disabled]="!!busy()" (mouseenter)="cmd.set('hangar db backup ' + ref())" (focus)="cmd.set('hangar db backup ' + ref())">
                           @if (busy() === 'backup') {<span class="spinner"></span>} @else {<hangar-icon name="save" [size]="16" />}Backup ahora
@@ -233,6 +233,11 @@ const CONFIG_TEXT: Record<string, string> = {
                                 Volver a esta
                               </button>
                             }
+                            @if (!r.current && session.can('admin')) {
+                              <button class="sm danger-ghost desk del" (click)="deleteRelease(r.release)" [disabled]="!!busy()" title="Eliminar esta release" [attr.aria-label]="'Eliminar la release ' + r.release">
+                                @if (busy() === 'delete:' + r.release) {<span class="spinner"></span>} @else {<hangar-icon name="trash" [size]="14" />}
+                              </button>
+                            }
                           </td>
                         </tr>
                       } @empty {
@@ -256,18 +261,18 @@ const CONFIG_TEXT: Record<string, string> = {
                       @for (p of m.pending; track p) {
                         <div class="mig pending"><span class="dot warn"></span><span class="mono">{{ p }}</span></div>
                       } @empty {
-                        <div class="empty small">{{ m.unknown ? (m.output ?? 'La herramienta no informa su estado.') : 'Sin migraciones pendientes.' }}</div>
+                        <div class="empty small">{{ m.unknown ? (m.output ?? 'Esta app migra con su propio comando, que corre en cada deploy. hangar no puede ver qué migraciones faltan.') : 'Sin migraciones pendientes.' }}</div>
                       }
                       @if (m.pending.length && session.can('operador')) {
                         <div class="mig-act"><button class="primary" (click)="migrate()" [disabled]="!!busy()">@if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" />} Aplicar {{ m.pending.length }}</button></div>
                       }
                     </div>
                     <div class="card">
-                      <div class="card-head"><h2>Aplicadas</h2><span class="hint">{{ m.applied.length }}</span></div>
+                      <div class="card-head"><h2>Aplicadas</h2>@if (!m.unknown) {<span class="hint">{{ m.applied.length }}</span>}</div>
                       @for (x of m.applied.slice().reverse(); track x.name) {
                         <div class="mig"><hangar-icon name="check" [size]="14" class="ok-ic" /><span class="mono">{{ x.name }}</span><span class="faint">{{ when(x.applied_at) }}</span></div>
                       } @empty {
-                        <div class="empty small">Ninguna todavía.</div>
+                        <div class="empty small">{{ m.unknown ? 'hangar no lleva esta lista: la guarda la herramienta de migraciones de la app.' : 'Ninguna todavía.' }}</div>
                       }
                     </div>
                   </div>
@@ -347,6 +352,7 @@ const CONFIG_TEXT: Record<string, string> = {
     </ng-template>
   `,
   styles: `
+    .del { margin-left: 6px; }
     .head { padding: 20px 32px 16px; border-bottom: 1px solid var(--border); }
     .head-row { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
     .head-text { display: grid; gap: 6px; min-width: 0; flex: 1; }
@@ -724,6 +730,31 @@ export class AppDetailPage {
       { release },
       `Release ${p.sha} activa`,
     );
+  }
+
+  async deleteRelease(release: string): Promise<void> {
+    const p = releaseParts(release);
+    const ok = await this.dialogs.confirm({
+      title: `Eliminar la release ${p.sha}`,
+      body: `Borra del servidor la release del ${p.date} de ${this.ref()}. La activa sigue igual, pero ya no podrás volver a esta sin desplegarla de nuevo. Pide tu código TOTP.`,
+      detail: `hangar release delete ${this.ref()} ${release}`,
+      confirmText: 'Eliminar',
+      danger: true,
+      icon: 'trash',
+      ...(this.isProtected() ? { typeToConfirm: this.app() } : {}),
+    });
+    if (!ok) return;
+    this.busy.set(`delete:${release}`);
+    try {
+      const r = await this.api.send('DELETE', this.url(`releases/${encodeURIComponent(release)}`), this.isProtected() ? { confirm: this.app() } : {}, `Eliminar una release de ${this.ref()} necesita tu código TOTP.`);
+      if (r === undefined) return;
+      this.toasts.show('ok', `Release ${p.sha} eliminada`, this.ref());
+      this.reload();
+    } catch (e) {
+      this.toasts.show('bad', 'No se pudo eliminar', errorText(e));
+    } finally {
+      this.busy.set(null);
+    }
   }
 
   promote(to: string): void {

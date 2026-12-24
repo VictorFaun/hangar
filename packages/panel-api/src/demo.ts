@@ -160,13 +160,16 @@ export class DemoHangarRunner implements HangarRunner {
     return [...this.ch(u.ref).records, ...this.baseDeploys(u)];
   }
 
+  /** Respaldos y releases borrados: `<ref> <tipo>/<archivo>` o `<ref> <release>`. */
+  private readonly deleted = new Set<string>();
+
   private releases(ref: string): ReleaseRow[] {
     const u = this.unit(ref);
     const list = this.baseDeploys(u)
       .filter((d) => d.result === 'ok' || d.result === 'reverted')
       .slice(0, 5);
     const current = this.ch(u.ref).current ?? (list[0]?.result === 'reverted' ? list[1]?.release : list[0]?.release);
-    return list.map((d) => ({
+    return list.filter((d) => !this.deleted.has(`${u.ref} ${d.release}`)).map((d) => ({
       release: d.release,
       date: `${d.at.slice(0, 10)} ${d.at.slice(11, 19)} UTC`,
       commit: d.commit!,
@@ -559,8 +562,8 @@ export class DemoHangarRunner implements HangarRunner {
       files.push({ ref: u.ref, kind: 'weekly', file: '20261213.sql.gz', size: 18_100_000, at: iso(t, 60 * 24 * 3) });
       files.push({ ref: u.ref, kind: 'env', file: `${new Date(t.getTime() - DAY).toISOString().slice(0, 10).replaceAll('-', '')}T060000Z-daily.env.age`, size: 1_400, at: iso(t, 60 * 9) });
     }
-    files.sort((a, b) => b.at.localeCompare(a.at));
-    return { files, last_run: { at: iso(t, 60 * 9), ok: true, remote_ok: true } };
+    const left = files.filter((f) => !this.deleted.has(`${f.ref} ${f.kind}/${f.file}`)).sort((a, b) => b.at.localeCompare(a.at));
+    return { files: left, last_run: { at: iso(t, 60 * 9), ok: true, remote_ok: true } };
   }
 
   private audit(args: string[]): AuditEntry[] {
@@ -670,6 +673,26 @@ export class DemoHangarRunner implements HangarRunner {
         if (ran.length) this.snapshots.unshift({ ref: this.unit(a1!).ref, kind: 'snapshot', file: `pre-${this.currentRelease(a1!)}.sql.gz`, size: 2_100_000, at: this.now().toISOString() });
         this.record(actor, 'migrate', { ref: a1 });
         return { ref: a1, ran, ...(ran.length ? { snapshot: 'pre-migración' } : {}) };
+      }
+      case 'backup':
+      case 'release': {
+        // backup delete <ref> <tipo> <archivo> | release delete <ref> <release>
+        const u = this.unit(a2!);
+        if (u.ref.endsWith('@prod') && !args.includes('--confirm')) throw new HangarCallError(`${u.ref} es protegido: confirma con --confirm`, 4);
+        if (cmd === 'backup') {
+          const [kind, file] = args.slice(3) as [string, string];
+          if (!this.backups().files.some((f) => f.ref === u.ref && f.kind === kind && f.file === file)) throw new HangarCallError(`no existe el respaldo ${file} (${kind}) de ${u.ref}`, 3);
+          this.deleted.add(`${u.ref} ${kind}/${file}`);
+          this.record(actor, 'backup delete', { ref: u.ref, kind, file });
+          return { ref: u.ref, kind, file };
+        }
+        const rel = args[3]!;
+        const row = this.releases(u.ref).find((r) => r.release === rel);
+        if (!row) throw new HangarCallError(`no existe la release ${rel} en ${u.ref}`, 3);
+        if (row.current) throw new HangarCallError(`${rel} es la release activa de ${u.ref}: no se puede eliminar`, 4);
+        this.deleted.add(`${u.ref} ${rel}`);
+        this.record(actor, 'release delete', { ref: u.ref, release: rel });
+        return { ref: u.ref, release: rel, remaining: this.releases(u.ref).length };
       }
       case 'db': {
         if (a1 === 'clone') {
@@ -1010,7 +1033,7 @@ export class DemoHangarRunner implements HangarRunner {
         case 'show':
           return this.show(a1!);
         case 'backup':
-          return this.backups(args[2]);
+          return a1 === 'delete' ? this.act(args, actor, input) : this.backups(args[2]);
         case 'audit':
           return this.audit(args);
         default:

@@ -193,6 +193,9 @@ export function renderEcosystem(sys: Sys, input: EcosystemInput): string {
     instances: u.instances,
     max_memory_restart: u.memory_limit,
     autorestart: true,
+    // Espera creciente entre reinicios (0,1 s, ×1,5, tope 15 s): si MySQL tarda en volver, PM2 sigue
+    // intentando en vez de agotar sus reintentos y dejar la app detenida (D-123).
+    exp_backoff_restart_delay: 100,
     kill_timeout: 5000,
     listen_timeout: 10000,
     time: true,

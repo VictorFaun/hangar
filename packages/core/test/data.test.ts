@@ -244,7 +244,8 @@ describe('datos entre entornos', () => {
     const model = await loadConfig(t.sys.paths);
     await expect(dbRestore(t.sys, model, { app: 'api', env: 'prod' }, 'manual-20261201-000000.sql.gz', { yes: true })).rejects.toThrow(/--confirm api/);
     await expect(dbRestore(t.sys, model, { app: 'api', env: 'prod' }, '../../etc/passwd', { yes: true, confirm: 'api' })).rejects.toThrow(/inválido/);
-    const r = await dbRestore(t.sys, model, { app: 'api', env: 'prod' }, 'manual-20261201-000000.sql.gz', { yes: true, confirm: 'api' });
+    // El panel manda solo --confirm <app>, sin --yes.
+    const r = await dbRestore(t.sys, model, { app: 'api', env: 'prod' }, 'manual-20261201-000000.sql.gz', { confirm: 'api' });
     expect(path.basename(r.safety)).toMatch(/^pre-restore-/);
     expect(t.runner.calls.some((c) => c.file === 'bash' && c.args[2] === 'hangar-restore' && c.args[3] === snap)).toBe(true);
   });

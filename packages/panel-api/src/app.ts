@@ -18,7 +18,9 @@ import {
   setPanelUserPassword,
   setPanelUserRole,
   type NewTotp,
+  assertBackupFile,
   assertBackupName,
+  assertRelease,
   type CiConfigInput,
   assertEnvKey,
   assertServerSecret,
@@ -548,6 +550,36 @@ export async function buildPanelApp(opts: PanelAppOptions): Promise<FastifyInsta
   };
   app.post<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>('/api/apps/:app/:env/db/restore', { ...admin, schema: { body: restoreBody } }, restoreH);
   app.post<{ Params: EnvParams; Body: { snapshot: string; confirm?: string } }>('/api/apps/:app/:env/:component/db/restore', { ...admin, schema: { body: restoreBody } }, restoreH);
+
+  // Borrar un respaldo o una release guardada (D-124): admin, TOTP reciente y, en un entorno
+  // protegido, el nombre de la app escrito. hangar nunca borra la release activa.
+  type DeleteBackupBody = { kind: string; file: string; confirm?: string };
+  const deleteBackupBody = { type: 'object', required: ['kind', 'file'], additionalProperties: false, properties: { kind: str(16), file: str(200), confirm: str(40) } } as const;
+  const deleteBackupH = async (req: FastifyRequest<{ Params: EnvParams; Body: DeleteBackupBody }>, reply: FastifyReply) => {
+    const { app: a, env, component } = req.params;
+    panelRef(a, env, component);
+    assertBackupFile(req.body.kind, req.body.file);
+    const prot = await isProtected(req, a, env, component);
+    if (prot && !typedName(req, reply, a)) return reply;
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.backupDelete(actor(req), refOf(req.params), req.body.kind, req.body.file, prot ? a : undefined) };
+  };
+  app.delete<{ Params: EnvParams; Body: DeleteBackupBody }>('/api/backups/:app/:env', { ...admin, schema: { body: deleteBackupBody } }, deleteBackupH);
+  app.delete<{ Params: EnvParams; Body: DeleteBackupBody }>('/api/backups/:app/:env/:component', { ...admin, schema: { body: deleteBackupBody } }, deleteBackupH);
+
+  type ReleaseParams = EnvParams & { release: string };
+  const deleteReleaseBody = { type: 'object', additionalProperties: false, properties: { confirm: str(40) } } as const;
+  const deleteReleaseH = async (req: FastifyRequest<{ Params: ReleaseParams; Body: { confirm?: string } }>, reply: FastifyReply) => {
+    const { app: a, env, component, release } = req.params;
+    panelRef(a, env, component);
+    assertRelease(release);
+    const prot = await isProtected(req, a, env, component);
+    if (prot && !typedName(req, reply, a)) return reply;
+    if (needsReauth(req, reply)) return reply;
+    return { ok: true, result: await opts.hangar.releaseDelete(actor(req), refOf(req.params), release, prot ? a : undefined) };
+  };
+  app.delete<{ Params: ReleaseParams; Body: { confirm?: string } }>('/api/apps/:app/:env/releases/:release', { ...admin, schema: { body: deleteReleaseBody } }, deleteReleaseH);
+  app.delete<{ Params: ReleaseParams; Body: { confirm?: string } }>('/api/apps/:app/:env/:component/releases/:release', { ...admin, schema: { body: deleteReleaseBody } }, deleteReleaseH);
 
   app.post<{ Params: { app: string }; Body: { from: string; to: string; component?: string; confirm?: string } }>(
     '/api/apps/:app/db/clone',

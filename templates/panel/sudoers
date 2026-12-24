@@ -49,6 +49,8 @@ Cmnd_Alias HANGAR_PANEL_ADMIN = \
   /opt/hangar/current/bin/hangar self-update * --background --json, \
   /opt/hangar/current/bin/hangar vars set * --stdin --json, \
   /opt/hangar/current/bin/hangar vars unset * --json, \
+  /opt/hangar/current/bin/hangar backup delete * * * --json, \
+  /opt/hangar/current/bin/hangar release delete * * --json, \
   /opt/hangar/current/bin/hangar db restore * --snapshot * --json, \
   /opt/hangar/current/bin/hangar db clone * --from * --to * --json, \
   /opt/hangar/current/bin/hangar new * --preview --json, \

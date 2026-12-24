@@ -211,6 +211,14 @@ describe('regla de sudoers del panel', () => {
     await h.dbRestore(a, r, 'pre-migrate-20261215-101500.sql.gz');
     await h.dbRestore(a, { app: 'tienda', env: 'prod' }, 'tienda_prod-20261216.sql.gz', 'tienda');
     await h.dbClone(a, 'tienda', 'prod', 'qa');
+    await h.backupDelete(a, r, 'daily', '20261216.files.tar.gz');
+    await h.backupDelete(a, { app: 'tienda', env: 'prod' }, 'env', '20261216T060000Z-daily.env.age', 'tienda');
+    expect(calls.at(-1)).toBe(`${BIN} backup delete tienda@prod env 20261216T060000Z-daily.env.age --confirm tienda --json`);
+    await h.releaseDelete(a, r, '20261213-180000-abc1234');
+    await h.releaseDelete(a, { app: 'tienda', env: 'prod' }, '20261213-180000-abc1234', 'tienda');
+    for (const f of ['../x.sql.gz', '/etc/shadow', '--yes', '.', '..', 'a b']) expect(() => h.backupDelete(a, r, 'daily', f)).toThrow(/respaldo inválido/);
+    expect(() => h.backupDelete(a, r, '_system', 'x.sql.gz')).toThrow(/tipo de respaldo inválido/);
+    expect(() => h.releaseDelete(a, r, '../../prod')).toThrow(/release inválida/);
     await h.dbClone(a, 'clinica', 'qa', 'prod', 'api', 'clinica');
     const spec = { name: 'tienda', type: 'api' as const, repo: 'org/tienda-api', environments: [{ name: 'prod', domain: 'api.tienda.cl', branch: 'main' }, { name: 'qa', domain: 'qa-api.tienda.cl' }], migrations: 'command' as const, migrationsCommand: 'npm run migrate' };
     await h.previewNewApp(a, spec);
@@ -268,7 +276,7 @@ describe('regla de sudoers del panel', () => {
     expect(() => h.promote(a, 'clinica', 'qa', 'qa')).toThrow(/mismo entorno/);
     const patterns = await sudoersPatterns();
     for (const c of calls) expect(patterns.some((p) => p.test(c)), c).toBe(true);
-    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`, `${BIN} secret set github.token valor --json`, `${BIN} secret edit x --json`, `${BIN} self-update 1.1.0 --yes --json`, `${BIN} self-update --rollback --json`, `${BIN} ci rotate-keys --yes --json`, `${BIN} ci keys tienda --json`, `${BIN} doctor --alert --json`, `${BIN} security apply --json`, `${BIN} security set firewall off --json`]) {
+    for (const bad of [`${BIN} vars set tienda@prod A=1 --json`, `${BIN} vars edit tienda@prod --json`, `${BIN} module enable panel --json`, `${BIN} panel user add x --json`, `${BIN} config push --json`, '/bin/sh -c id', `${BIN} db restore tienda@prod --json`, `${BIN} backup restore --all --yes --json`, `${BIN} backup delete tienda@prod --json`, `${BIN} release delete tienda@prod --json`, `${BIN} edit tienda --json`, `${BIN} new tienda --json`, `${BIN} secret set github.token valor --json`, `${BIN} secret edit x --json`, `${BIN} self-update 1.1.0 --yes --json`, `${BIN} self-update --rollback --json`, `${BIN} ci rotate-keys --yes --json`, `${BIN} ci keys tienda --json`, `${BIN} doctor --alert --json`, `${BIN} security apply --json`, `${BIN} security set firewall off --json`]) {
       expect(patterns.some((p) => p.test(bad)), bad).toBe(false);
     }
   });

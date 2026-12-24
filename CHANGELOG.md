@@ -5,6 +5,15 @@ muestra las secciones entre la versión activa y la nueva.
 
 ## 1.0.0 – sin publicar
 
+- Eliminar respaldos y releases guardadas desde el panel (admin, con código TOTP; en prod, también el
+  nombre de la app) o con `hangar backup delete` y `hangar release delete`. La release activa nunca
+  se borra (D-124).
+- PM2 espera cada vez más entre reinicios de una app que se cae al arrancar, hasta 15 segundos. Si
+  MySQL tarda en volver, la app ya no se queda detenida. Se aplica a cada API en su próximo deploy,
+  `restart` o `apply` (D-123).
+- Corrige restaurar y copiar datos hacia un entorno protegido desde el panel: fallaba pidiendo
+  `--yes` aunque se hubiera escrito el nombre de la app.
+- La pestaña Migraciones explica que, con un comando propio, hangar no ve cuáles se aplicaron.
 - `shared_dirs` en APIs: carpetas que se conservan entre deploys (los archivos que sube la app).
   Viven en `shared/`, cada release las enlaza antes de instalar y migrar, y entran en el backup
   diario (D-117).

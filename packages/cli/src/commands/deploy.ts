@@ -1,8 +1,9 @@
 import type { Command } from 'commander';
-import { deployCommand, InvalidInputError, listReleases, migrationHook, loadConfig, parseEnvRef, parseRef, promote, reexecAsApps, rollback, shouldReexecAsApps, type DeployResult } from '@hangar/core';
+import { deployCommand, InvalidInputError, listReleases, migrationHook, loadConfig, parseEnvRef, parseRef, promote, reexecAsApps, releaseDelete, rollback, shouldReexecAsApps, type DeployResult } from '@hangar/core';
 import { cliSys, type GlobalOptions } from '../context';
 import { confirm, isInteractive } from '../prompt';
 import { action } from '../run';
+import { confirmData } from './db';
 
 interface Opts extends GlobalOptions {
   dryRun?: boolean;
@@ -64,6 +65,29 @@ export function registerDeployCommands(program: Command): void {
             ],
           ),
         );
+        return 0;
+      }),
+    );
+
+  program
+    .command('release')
+    .description('Maneja una release guardada')
+    .command('delete')
+    .description('Elimina una release guardada (nunca la activa)')
+    .argument('<ref>', '<app>@<entorno> o <proyecto>/<componente>@<entorno>')
+    .argument('<release>', 'YYYYMMDD-HHMMSS-<sha7>')
+    .option('-y, --yes', 'no pide confirmación')
+    .option('--confirm <app>', 'confirmación para entornos protegidos')
+    .option('--dry-run', 'muestra lo que haría sin cambiar nada')
+    .action(
+      action(async (refText: string, release: string, _o: unknown, cmd: Command) => {
+        const g = cmd.optsWithGlobals<Opts & { confirm?: string }>();
+        const { sys, out } = cliSys(g);
+        const model = await loadConfig(sys.paths);
+        const ref = parseEnvRef(refText);
+        const c = g.dryRun ? {} : await confirmData(g, ref.app, `¿Eliminar la release ${release} de ${refText}? No se podrá volver a ella.`, async () => model.apps.get(ref.app)?.units.some((u) => u.env === ref.env && u.protected) ?? false);
+        const r = await releaseDelete(sys, model, ref, release, c);
+        out.result(r, () => `${g.dryRun ? 'Se eliminaría' : 'Eliminada'} la release ${r.release} de ${r.ref}. Quedan ${r.remaining}.`);
         return 0;
       }),
     );

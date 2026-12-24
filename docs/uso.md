@@ -322,6 +322,7 @@ Cada deploy de una API instala dependencias, aplica las migraciones (con un back
 hangar releases api-tienda@prod          # releases guardadas, con fecha y commit
 hangar rollback api-tienda@prod          # vuelve a la anterior
 hangar rollback api-tienda@prod 20261210-153000-a1b2c3d
+hangar release delete api-tienda@prod 20261210-153000-a1b2c3d   # nunca la activa
 ```
 
 Los entornos protegidos (`prod`) piden confirmación; en scripts se usa `--confirm <app>`.
@@ -346,6 +347,7 @@ hangar migrate api-tienda@qa --status      # migraciones pendientes
 hangar migrate api-tienda@qa               # aplica, con backup previo
 hangar db backup api-tienda@prod           # dump inmediato (queda en snapshots/)
 hangar db restore api-tienda@qa --snapshot <nombre>
+hangar backup delete api-tienda@qa snapshot <nombre>   # tipos: daily, weekly, snapshot, env
 hangar db clone api-tienda --from prod --to qa   # copia y anonimiza con data.sanitize
 hangar db reset api-tienda@demo            # vacía, migra y carga los datos de ejemplo
 ```

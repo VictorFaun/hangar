@@ -71,6 +71,20 @@ async function writeBackupStatus(sys: Sys, s: BackupStatus): Promise<void> {
   await writeFile(sys, sys.paths.backupStatusFile, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o640 });
 }
 
+/**
+ * Un respaldo diario borrado a mano deja de contar como el último correcto: queda el más nuevo que
+ * exista, o ninguno, para que doctor avise si el entorno se quedó sin respaldo reciente (D-124).
+ */
+export async function forgetBackup(sys: Sys, u: ResolvedEnv, file: string): Promise<void> {
+  const status = await readBackupStatus(sys);
+  if (status.units[u.vhost]?.file !== file || sys.dryRun) return;
+  const dir = sys.paths.backupDailyDir(idOf(u));
+  const newest = (await dated(dir, '.sql.gz')).map((n) => path.join(dir, n)).filter((f) => f !== file).at(-1);
+  if (newest) status.units[u.vhost] = { at: (await fs.stat(newest)).mtime.toISOString(), file: newest };
+  else delete status.units[u.vhost];
+  await writeBackupStatus(sys, status);
+}
+
 // ---------------------------------------------------------------------------
 // backup run
 // ---------------------------------------------------------------------------

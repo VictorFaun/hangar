@@ -494,6 +494,7 @@ Si algo falla, **la versión anterior sigue funcionando**.
 | Historial de deploys, promociones y rollbacks, con su resultado, rama, autor, duración y motivo si falló | **Deploys**, y **Resumen** → Deploys recientes | `sudo hangar deploys <app>@<entorno>` |
 | Releases guardadas, con fecha y commit | **Releases** | `sudo hangar releases <app>@<entorno>` |
 | Volver a la release anterior o a una en particular (rollback), al instante y sin recompilar | **Releases** → botón de la release. En prod pide escribir el nombre de la app. | `sudo hangar rollback <app>@<entorno> [release]` |
+| Eliminar una release guardada (nunca la activa) | **Releases** → papelera + TOTP. En prod pide además escribir el nombre de la app. Admin, computador. | `sudo hangar release delete <app>@<entorno> <release>` |
 | Promover un entorno a otro (en un proyecto, primero la API y después la web) | **Resumen** → **Promover a…**. A prod pide TOTP. | `sudo hangar promote <app> --from qa --to prod` |
 | **Activar una release ya subida** | [solo comando, lo usa GitHub] | `sudo hangar deploy <app>@<entorno> <release>` |
 
@@ -599,6 +600,7 @@ En un proyecto, va dentro de `components:` → `api:`.
 | Ver los respaldos de cada entorno y el resultado del último backup | **Backups** | `sudo hangar backup list [app]` |
 | Respaldar la base de un entorno ahora | **Resumen** → **Backup ahora** | `sudo hangar db backup <app>@<entorno>` |
 | Restaurar un respaldo | **Backups** → **Restaurar** (te lleva a Base de datos con el respaldo marcado) | `sudo hangar db restore <app>@<entorno> --snapshot <nombre>` |
+| Eliminar un respaldo | **Backups** o **Base de datos** → papelera + TOTP. En prod pide además escribir el nombre de la app. Admin, computador. Si hay copia externa, también se borra de ahí en el próximo backup. | `sudo hangar backup delete <app>@<entorno> <daily\|weekly\|snapshot\|env> <archivo>` |
 | **Hacer todos los backups del día y la copia externa** | [solo comando] | `sudo hangar backup run` |
 | **Recuperar todo desde la copia externa** (servidor nuevo) | [solo comando] | `sudo hangar backup restore --all` (sección 23) |
 
