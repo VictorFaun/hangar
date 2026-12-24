@@ -255,27 +255,38 @@ const CONFIG_TEXT: Record<string, string> = {
               }
               @case ('migrations') {
                 @if (migs(); as m) {
+                  @if (m.unknown) {
+                    <div class="card">
+                      <div class="card-head"><h2>Estado de las migraciones</h2><span class="hint">release {{ rel(m.release).sha }} · {{ m.tool }}</span></div>
+                      @if (m.output) {
+                        <pre class="mig-out">{{ m.output }}</pre>
+                      } @else {
+                        <div class="empty small">Esta app migra con su propio comando, que corre en cada deploy. hangar no puede ver qué migraciones faltan. Para verlas aquí, agrega <span class="mono">status_command</span> en Configuración.</div>
+                      }
+                    </div>
+                  } @else {
                   <div class="migs">
                     <div class="card">
                       <div class="card-head"><h2>Pendientes</h2><span class="hint">release {{ rel(m.release).sha }} · {{ m.tool }}</span></div>
                       @for (p of m.pending; track p) {
                         <div class="mig pending"><span class="dot warn"></span><span class="mono">{{ p }}</span></div>
                       } @empty {
-                        <div class="empty small">{{ m.unknown ? (m.output ?? 'Esta app migra con su propio comando, que corre en cada deploy. hangar no puede ver qué migraciones faltan.') : 'Sin migraciones pendientes.' }}</div>
+                        <div class="empty small">Sin migraciones pendientes.</div>
                       }
                       @if (m.pending.length && session.can('operador')) {
                         <div class="mig-act"><button class="primary" (click)="migrate()" [disabled]="!!busy()">@if (busy() === 'migrate') {<span class="spinner"></span>} @else {<hangar-icon name="layers" />} Aplicar {{ m.pending.length }}</button></div>
                       }
                     </div>
                     <div class="card">
-                      <div class="card-head"><h2>Aplicadas</h2>@if (!m.unknown) {<span class="hint">{{ m.applied.length }}</span>}</div>
+                      <div class="card-head"><h2>Aplicadas</h2><span class="hint">{{ m.applied.length }}</span></div>
                       @for (x of m.applied.slice().reverse(); track x.name) {
                         <div class="mig"><hangar-icon name="check" [size]="14" class="ok-ic" /><span class="mono">{{ x.name }}</span><span class="faint">{{ when(x.applied_at) }}</span></div>
                       } @empty {
-                        <div class="empty small">{{ m.unknown ? 'hangar no lleva esta lista: la guarda la herramienta de migraciones de la app.' : 'Ninguna todavía.' }}</div>
+                        <div class="empty small">Ninguna todavía.</div>
                       }
                     </div>
                   </div>
+                  }
                   <p class="hint">Migrar toma antes un snapshot de la base (queda en Base de datos) y aplica lo pendiente de la release activa.</p>
                 } @else {
                   <p class="loading"><span class="spinner"></span> Cargando migraciones…</p>
@@ -398,6 +409,10 @@ const CONFIG_TEXT: Record<string, string> = {
     .dz-row > div { flex: 1; }
     .dz-row p.hint { margin: 4px 0 0; max-width: 70ch; }
     .migs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .migs { align-items: start; }
+    .mig-out { margin: 0; padding: 14px 16px; max-height: 70vh; overflow: auto; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .mig .mono { min-width: 0; overflow-wrap: anywhere; }
+    .mig .faint { white-space: nowrap; }
     .mig { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--border); }
     .mig:last-child { border-bottom: 0; }
     .mig .faint { margin-left: auto; font-size: 12px; }

@@ -89,11 +89,46 @@ export interface MigrationStatus {
   tool: ResolvedEnv['migrations']['tool'];
   applied: { name: string; applied_at?: string }[];
   pending: string[];
-  /** Salida de status_command (tool: command). */
+  /** Salida de status_command (tool: command) cuando no trae las listas en el formato de Hangar. */
   output?: string;
-  /** Con tool: command no se sabe qué está pendiente. */
+  /** No se sabe qué está pendiente (tool: command sin listas). */
   unknown?: boolean;
 }
+
+const STATUS_HEAD = /^(pendientes|pending|aplicadas|applied)\s*:\s*(\d+)$/i;
+const STATUS_ITEM = /^[-*]\s+(\S+)(?:\s+\(([^()]*)\))?$/;
+const STATUS_DATE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/;
+
+/**
+ * Lee la salida de status_command si sigue el formato de Hangar (D-126): "Pendientes: N" y
+ * "Aplicadas: N", cada una seguida de N líneas "- nombre (fecha)". Si las cuentas no cuadran o
+ * falta una sección devuelve undefined, y la salida se muestra tal cual.
+ */
+export function parseStatusOutput(text: string): Pick<MigrationStatus, 'applied' | 'pending'> | undefined {
+  const lists: Partial<Record<'pending' | 'applied', { count: number; items: { name: string; applied_at?: string }[] }>> = {};
+  let current: { count: number; items: { name: string; applied_at?: string }[] } | undefined;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const head = STATUS_HEAD.exec(line);
+    if (head) {
+      const key = /^p/i.test(head[1]!) ? 'pending' : 'applied';
+      if (lists[key]) return undefined;
+      current = lists[key] = { count: Number(head[2]), items: [] };
+      continue;
+    }
+    const item = STATUS_ITEM.exec(line);
+    if (!item || !current) continue;
+    const date = item[2] && STATUS_DATE.test(item[2]) && !Number.isNaN(Date.parse(item[2])) ? item[2] : undefined;
+    current.items.push({ name: item[1]!, ...(date ? { applied_at: date } : {}) });
+  }
+  const { pending, applied } = lists;
+  if (!pending || !applied || pending.items.length !== pending.count || applied.items.length !== applied.count) return undefined;
+  const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return { pending: pending.items.map((p) => p.name).sort(), applied: applied.items.sort(byName) };
+}
+
+/** Sin las líneas "> paquete@versión script" que npm agrega al principio. */
+const withoutNpmBanner = (text: string) => text.replace(/^(?:\s*> .*(?:\n|$))+/, '').trim();
 
 async function appliedSql(sys: Sys, creds: Credentials & { database: string }): Promise<Map<string, { checksum: string; applied_at: string }>> {
   const rows = await sqlAs(sys, creds, creds.database, `${MIGRATIONS_TABLE_SQL}\nSELECT name, checksum, applied_at FROM _hangar_migrations ORDER BY name;`);
@@ -107,7 +142,8 @@ export async function migrationStatus(sys: Sys, u: ResolvedEnv, releaseDir: stri
   if (tool === 'command') {
     if (!u.migrations.status_command) return { tool, applied: [], pending: [], unknown: true };
     const out = await runAppCommand(sys, u, releaseDir, u.migrations.status_command, { migrationUser: true, timeoutMs: 120_000, what: 'Estado de migraciones' });
-    return { tool, applied: [], pending: [], unknown: true, output: out };
+    const parsed = parseStatusOutput(out);
+    return parsed ? { tool, ...parsed } : { tool, applied: [], pending: [], unknown: true, output: withoutNpmBanner(out) };
   }
   const creds = await migrationCredentials(sys, u);
   const files = await sqlMigrations(releaseDir, u.migrations.dir);
@@ -217,8 +253,10 @@ export function migrationHook(sys: Sys): (u: ResolvedEnv, releaseDir: string) =>
     const release = path.basename(releaseDir);
     if (!u.migrations.auto) {
       const status = await migrationStatus(sys, u, releaseDir);
-      if (status.unknown || status.pending.length > 0) {
-        const what = status.unknown ? 'puede tener migraciones' : `tiene migraciones pendientes (${status.pending.join(', ')})`;
+      // Con tool: command siempre espera: lo que informa la app es para mostrar, no decide un deploy (D-126).
+      const unsure = status.unknown || (u.migrations.tool === 'command' && status.pending.length === 0);
+      if (unsure || status.pending.length > 0) {
+        const what = unsure ? 'puede tener migraciones' : `tiene migraciones pendientes (${status.pending.join(', ')})`;
         throw new RevertedError(
           `${u.ref} ${what} y usa auto: false. La release ${release} quedó subida sin activar: revisa con hangar migrate ${u.ref} --status y aplica con hangar migrate ${u.ref}.`,
           GateExit.MIGRATION_FAILED,

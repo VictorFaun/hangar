@@ -199,7 +199,7 @@ Apps → **Administrar** en la tarjeta de la app.
 | --- | --- |
 | **Releases** | Las versiones guardadas en el servidor. El botón de cada una vuelve a esa versión al instante (rollback), sin pasar por GitHub ni recompilar. La papelera (admin, computador) elimina una que no sea la activa; pide TOTP. |
 | **Deploys** | El historial completo: resultado, tipo, rama, quién lo hizo y duración. Los fallidos muestran el motivo. |
-| **Migraciones** (APIs) | **Pendientes**, con el botón **Aplicar N**, y **Aplicadas**. Si la app migra con su propio comando (`tool: command`), hangar lo corre en cada deploy pero no ve la lista; con `status_command` muestra lo que ese comando informe. |
+| **Migraciones** (APIs) | **Pendientes**, con el botón **Aplicar N**, y **Aplicadas**. Si la app migra con su propio comando (`tool: command`), hangar lo corre en cada deploy pero no ve la lista; con `status_command` llena las dos listas si ese comando usa el formato de Hangar (manual, sección 13), o muestra su texto. |
 | **Logs** | Los logs de la app y de Nginx. |
 | **Base de datos** (APIs) | **Respaldos de la base**: botón para respaldar ahora y, en cada respaldo, para restaurar o eliminar (piden TOTP; en prod piden además escribir el nombre de la app). **Copiar datos de otro entorno**: reemplaza los datos con los de otro entorno, anonimizados. |
 | **Variables** (APIs, admin, computador) | **Agregar variable** (nombre y valor; el valor no se muestra), **Reemplazar** y borrar. Al guardar, hangar escribe el `.env` y recarga la API. Pide TOTP. |

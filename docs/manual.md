@@ -567,6 +567,16 @@ En un proyecto, va dentro de `components:` → `api:`.
 
   Corre en la carpeta de la versión nueva.
 - Con `auto: false`, las aplicas tú después de revisarlas.
+- `status_command` solo debe consultar. Para que el panel separe pendientes y aplicadas, imprime esto (también vale `Pending` y `Applied`). Con otro formato, o si las cantidades no cuadran, se muestra el texto tal cual:
+
+  ```
+  Pendientes: 1
+    - 103_nueva.sql
+  Aplicadas: 2
+    - 102_zona_horaria.sql (2026-12-24 13:57)
+    - 101_roles.sql (2026-12-24 12:04)
+  ```
+
 - Si copias una base que ya tenía migraciones, también se copia la tabla donde tu herramienta las anota (`SequelizeMeta`, `knex_migrations`, `_prisma_migrations`…): solo corren las que falten.
 
 ---

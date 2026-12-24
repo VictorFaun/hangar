@@ -3,6 +3,11 @@
 Formato: una sección por versión, de la más nueva a la más antigua. `hangar self-update --check`
 muestra las secciones entre la versión activa y la nueva.
 
+## 1.0.2 – 2026-12-24
+
+- Migraciones del panel con `status_command`: las pendientes y las aplicadas salen en sus listas si el
+  comando imprime el formato del manual (sección 13); si no, su texto se ve con saltos de línea (D-126).
+
 ## 1.0.1 – 2026-12-24
 
 - Botón **Buscar ahora** en Servidor: consulta en el momento si hay una versión nueva, sin esperar la

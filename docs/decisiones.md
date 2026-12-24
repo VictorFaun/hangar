@@ -1021,3 +1021,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: doctor consulta las versiones una vez al día y guarda el resultado. El usuario publicó la 1.0.0 después de la consulta del día, y el panel siguió diciendo "al día". También lo decía cuando la consulta fallaba (repo privado sin token).
 - Decisión: `hangar version --refresh` consulta siempre y guarda el resultado en `doctor.json`; el botón **Buscar ahora** de Servidor (admin, sin TOTP porque no cambia nada) lo llama. Un fallo queda en `version_error` sin borrar la última consulta buena, y el panel lo muestra. La búsqueda automática sigue siendo diaria, por decisión del usuario: con el botón basta.
 - Alternativas descartadas: consultar más seguido (el usuario no lo quiso); consultar al abrir la página (la haría lenta y gastaría el límite de GitHub sin token).
+
+## D-126 – Formato de la salida de status_command
+- Fecha: 2026-12-24
+- Hito: M9
+- Contexto: con `tool: command` y `status_command`, el panel mostraba la salida completa como un párrafo dentro de "Pendientes".
+- Decisión: si la salida trae `Pendientes: N` y `Aplicadas: N` con N líneas `- nombre (fecha)` cada una, se convierte en listas. Si no cuadra, se muestra como texto con sus saltos de línea. Las listas son para mostrar: con `auto: false` el deploy sigue esperando siempre, y con `auto: true` el comando corre siempre.
+- Alternativas descartadas: exigir JSON (obligaría a cambiar las apps y se lee mal en la terminal); reconocer la salida de cada herramienta (cambia entre versiones).

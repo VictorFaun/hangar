@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load';
 import { dbClone, dbReset, dbRestore, migrate, migrateStatus, scheduledResets } from '../src/data/db';
-import { durationMs, migrationHook, pruneSnapshots } from '../src/data/migrations';
+import { durationMs, migrationHook, parseStatusOutput, pruneSnapshots } from '../src/data/migrations';
 import { activateRelease, currentRelease } from '../src/deploy/release';
 import { GateExit, RevertedError } from '../src/errors';
 import { apply } from '../src/provision/apply';
@@ -248,5 +248,57 @@ describe('datos entre entornos', () => {
     const r = await dbRestore(t.sys, model, { app: 'api', env: 'prod' }, 'manual-20261201-000000.sql.gz', { confirm: 'api' });
     expect(path.basename(r.safety)).toMatch(/^pre-restore-/);
     expect(t.runner.calls.some((c) => c.file === 'bash' && c.args[2] === 'hangar-restore' && c.args[3] === snap)).toBe(true);
+  });
+});
+
+describe('status_command (D-126)', () => {
+  const OUT = [
+    '> mi-club-api@1.0.0 db:migrate:status',
+    '> node database/migrateStatus.js',
+    '',
+    'Pendientes: 1',
+    '  - 103_nueva.sql',
+    'Aplicadas: 2',
+    '  - 102_club_timezone_utc.sql (2026-12-24 13:57)',
+    '  - 093_member_form_revisions.js (2026-12-22 01:44)',
+  ].join('\n');
+
+  it('lee las listas en el formato de Hangar, de la más antigua a la más nueva', () => {
+    expect(parseStatusOutput(OUT)).toEqual({
+      pending: ['103_nueva.sql'],
+      applied: [
+        { name: '093_member_form_revisions.js', applied_at: '2026-12-22 01:44' },
+        { name: '102_club_timezone_utc.sql', applied_at: '2026-12-24 13:57' },
+      ],
+    });
+    expect(parseStatusOutput('Pendientes: 0\r\nAplicadas: 0\r\n')).toEqual({ pending: [], applied: [] });
+    // Una fecha que no se entiende se omite: el panel no debe fallar al mostrarla.
+    expect(parseStatusOutput('Pending: 0\nApplied: 1\n- a.sql (2026-99-99 10:00)')).toEqual({ pending: [], applied: [{ name: 'a.sql' }] });
+  });
+
+  it('otro formato o cuentas que no cuadran: no se adivina', () => {
+    expect(parseStatusOutput('up   20260101-crear.js')).toBeUndefined();
+    expect(parseStatusOutput('Pendientes: 0')).toBeUndefined();
+    expect(parseStatusOutput(OUT.replace('Aplicadas: 2', 'Aplicadas: 3'))).toBeUndefined();
+  });
+
+  it('migrate --status usa las listas o el texto sin el encabezado de npm; auto: false siempre espera', async () => {
+    const { t } = await setup();
+    env = t;
+    await t.put('etc/hangar/apps/api.yml', API.replace('  tool: sql', '  tool: command\n  command: npm run db:migrate\n  status_command: npm run db:migrate:status'));
+    const model = await loadConfig(t.sys.paths);
+    const dir = await release(t, 'demo', '20261224-100000-aaaaaaa', {});
+    let stdout = OUT;
+    t.runner.on((c) => c.file === 'bash' && c.args[1] === 'npm run db:migrate:status', () => ({ stdout }));
+    const ref = { app: 'api', env: 'demo' };
+    const s = await migrateStatus(t.sys, model, ref);
+    expect(s).toMatchObject({ tool: 'command', pending: ['103_nueva.sql'] });
+    expect(s.unknown).toBeUndefined();
+    const u = model.apps.get('api')!.units.find((e) => e.env === 'demo')!;
+    await expect(migrationHook(t.sys)(u, dir)).rejects.toThrow(/103_nueva/);
+    stdout = 'Pendientes: 0\nAplicadas: 0';
+    await expect(migrationHook(t.sys)(u, dir)).rejects.toThrow(/puede tener migraciones/);
+    stdout = '\n> api@1.0.0 x\n> node x.js\n\nup 001\ndown 002';
+    expect(await migrateStatus(t.sys, model, ref)).toMatchObject({ unknown: true, output: 'up 001\ndown 002' });
   });
 });
