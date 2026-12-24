@@ -263,6 +263,8 @@ export interface Paths {
 
   // Archivos del sistema
   sudoersFile: string;
+  /** Permisos del panel; solo existe con el módulo panel activo. */
+  panelSudoersFile: string;
   cronFile: string;
   fail2banJail: string;
   /** Configuración de SSH que escribe hangar (D-099, D-112) y la de versiones anteriores. */
@@ -370,6 +372,7 @@ export function createPaths(root = '/'): Paths {
     selfSignedDir: (cert: string) => join('etc/ssl/hangar', cert),
 
     sudoersFile: join('etc/sudoers.d/hangar'),
+    panelSudoersFile: join('etc/sudoers.d/hangar-panel'),
     cronFile: join('etc/cron.d/hangar'),
     fail2banJail: join('etc/fail2ban/jail.d/hangar.conf'),
     sshDropin: join('etc/ssh/sshd_config.d/01-hangar.conf'),

@@ -21,7 +21,7 @@ import { applyNginxChanges, type NginxChange } from './nginx/apply';
 import { vhostChanges } from './provision/lifecycle';
 import { readState } from './state';
 import { mutate, query, type Sys } from './sys';
-import { writeSystemFiles } from './system';
+import { writePanelSudoers, writeSystemFiles } from './system';
 import {
   activeVersion,
   changelogBetween,
@@ -99,7 +99,8 @@ async function appliedUnits(sys: Sys, model: ConfigModel): Promise<ResolvedEnv[]
  * sin certificado) se salta con un aviso.
  */
 export async function regenerateAll(sys: Sys, model: ConfigModel): Promise<RegenerateReport> {
-  const system = await writeSystemFiles(sys, model.server, model.apps.values());
+  const files = await writeSystemFiles(sys, model.server, model.apps.values());
+  const system = (await writePanelSudoers(sys)) || files;
   const state = await readState(sys);
   const changes: NginxChange[] = [];
   const skipped: string[] = [];

@@ -495,7 +495,7 @@ hangar self-update 1.1.0
 
 Una actualización cambia la herramienta, nunca las apps: no las redespliega, no las reinicia y no toca sus bases ni sus `.env`. Instala la versión nueva junto a la actual, migra la configuración si cambió de formato, regenera los vhosts (probados con `nginx -t`) y corre `doctor`. **Si algo falla o `doctor` encuentra un problema nuevo, vuelve sola a la versión anterior.**
 
-Si el panel está activo, la actualización también renueva su regla de sudoers y su servicio, y lo reinicia con la versión nueva.
+Si el panel está activo, la actualización también renueva su regla de sudoers y lo reinicia con la versión nueva (`install.sh --upgrade` renueva además su servicio).
 
 Desde el panel: cuando hay una versión nueva (se busca una vez al día, o al momento con **Servidor** → **Buscar ahora**), Inicio lo avisa y **Servidor** muestra los cambios y el botón **Actualizar**. Pide escribir la versión y tu código TOTP, y solo instala versiones finales de la misma mayor; una candidata o un cambio de versión mayor se hacen con la CLI. hangar busca versiones nuevas una vez al día (con `github.token` si el repo es privado). El panel se reinicia al terminar y la página se actualiza sola; si algo falla, hangar vuelve a la versión anterior y el panel lo muestra.
 

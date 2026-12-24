@@ -1,6 +1,6 @@
 {
   "name": "panel-web",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Interfaz del panel de Hangar (Etapa 2). Paquete aparte de los workspaces: Angular no entra en la herramienta.",
   "scripts": {

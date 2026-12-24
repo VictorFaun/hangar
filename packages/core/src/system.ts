@@ -199,9 +199,18 @@ export async function defaultSiteDecision(sys: Sys): Promise<DefaultSiteDecision
   return { install: true, removeStock };
 }
 
-/** Instala sudoers solo si `visudo -c` lo acepta. */
-export async function writeSudoers(sys: Sys, content: string): Promise<boolean> {
-  const file = sys.paths.sudoersFile;
+/**
+ * Permisos del panel con los comandos de esta versión, si el módulo está activo (D-127). self-update
+ * instala con --no-activate, que no corre el módulo: sin esto el panel nuevo pide comandos que su
+ * regla vieja no permite.
+ */
+export async function writePanelSudoers(sys: Sys): Promise<boolean> {
+  if (!(await exists(sys.paths.panelSudoersFile))) return false;
+  return writeSudoers(sys, await render(sys, 'panel/sudoers', {}), sys.paths.panelSudoersFile);
+}
+
+/** Instala una regla de sudoers solo si `visudo -c` la acepta. */
+export async function writeSudoers(sys: Sys, content: string, file = sys.paths.sudoersFile): Promise<boolean> {
   if ((await readText(file)) === content) return false;
   if (sys.dryRun) return writeFile(sys, file, content, { mode: 0o440 });
   await fs.mkdir(path.dirname(file), { recursive: true });

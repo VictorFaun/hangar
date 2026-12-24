@@ -62,6 +62,8 @@ export class SudoHangarRunner implements HangarRunner {
   async json<T>(args: string[], actor: PanelActor, input?: string): Promise<T> {
     const r = await execa('sudo', ['-n', this.bin, ...args, '--json'], { env: this.env(actor), extendEnv: false, reject: false, timeout: 600_000, ...(input !== undefined ? { input } : { stdin: 'ignore' as const }) });
     if (r.exitCode !== 0) {
+      // sudo responde antes de llegar a hangar: la regla del panel no trae este comando (D-127).
+      if (/^sudo: .*(password is required|not allowed)/m.test(String(r.stderr))) throw new HangarCallError('el panel no tiene permiso para este comando: corre en el servidor sudo hangar module enable panel', 4);
       const msg = String(r.stderr).split('\n').filter((l) => l.startsWith('error')).pop()?.replace(/^error( inesperado)?: /, '') ?? 'hangar falló';
       throw new HangarCallError(msg, r.exitCode ?? 1);
     }

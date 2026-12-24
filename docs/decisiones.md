@@ -1028,3 +1028,10 @@ Decisiones tomadas durante la construcción que no estaban definidas en `docs/pl
 - Contexto: con `tool: command` y `status_command`, el panel mostraba la salida completa como un párrafo dentro de "Pendientes".
 - Decisión: si la salida trae `Pendientes: N` y `Aplicadas: N` con N líneas `- nombre (fecha)` cada una, se convierte en listas. Si no cuadra, se muestra como texto con sus saltos de línea. Las listas son para mostrar: con `auto: false` el deploy sigue esperando siempre, y con `auto: true` el comando corre siempre.
 - Alternativas descartadas: exigir JSON (obligaría a cambiar las apps y se lee mal en la terminal); reconocer la salida de cada herramienta (cambia entre versiones).
+
+## D-127 – self-update renueva los permisos del panel
+- Fecha: 2026-12-24
+- Hito: M9
+- Contexto: D-122 renueva el panel en `install.sh --upgrade`, pero `self-update` lo llama con `--no-activate`, que salta ese paso. En el VPS del usuario el botón Buscar ahora falló con "hangar falló": sudo rechazaba el comando.
+- Decisión: `regenerateAll` reescribe `/etc/sudoers.d/hangar-panel` si ya existe, con visudo antes. Lo corre el binario nuevo en `upgrade-apply`, así que también arregla las actualizaciones que lanza una versión anterior, y cada versión deja su propia regla al volver atrás. El rechazo de sudo se muestra con el comando que lo arregla.
+- Alternativas descartadas: correr `module enable panel` al final de self-update (pide certificados y toca Nginx, y no arregla las actualizaciones lanzadas por versiones viejas). La unidad de systemd no se renueva por este camino: si una versión la cambia, tiene que agregarse aquí.

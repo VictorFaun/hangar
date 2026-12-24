@@ -10,7 +10,7 @@ import type { FakeCall } from '../src/exec';
 import { exists, readLink, symlinkAtomic } from '../src/fsx';
 import { configPush, configRestore, INFRA_REPO } from '../src/infra';
 import { listModules, setModule } from '../src/modules';
-import { panelUpdateBlock, readToolState, selfRollback, selfUpdate, startBackgroundUpdate, updateLookup, updateNotice, versionInfo } from '../src/selfupdate';
+import { panelUpdateBlock, readToolState, selfRollback, selfUpdate, startBackgroundUpdate, updateLookup, updateNotice, upgradeApply, versionInfo } from '../src/selfupdate';
 import { readState, updateState } from '../src/state';
 import {
   changelogBetween,
@@ -452,6 +452,18 @@ describe('actualizar desde el panel (D-109)', () => {
     await versionInfo(sys, model, { remember: true });
     expect((await updateLookup(sys)).error).toBeUndefined();
     expect((await readDoctorMemory(sys)).restarts).toEqual({ x: 1 });
+  });
+
+  it('upgrade-apply renueva los permisos del panel solo si está activo (D-127)', async () => {
+    env = await testEnv();
+    await env.put('etc/hangar/server.yml', SERVER());
+    await upgradeApply(env.sys);
+    expect(await exists(env.sys.paths.panelSudoersFile)).toBe(false);
+    await env.put('etc/sudoers.d/hangar-panel', '# regla de una versión vieja\n');
+    expect((await upgradeApply(env.sys)).regenerated.system).toBe(true);
+    expect(await readFile(env.sys.paths.panelSudoersFile, 'utf8')).toBe(await readFile(path.join(REPO_ROOT, 'templates/panel/sudoers'), 'utf8'));
+    expect(env.runner.calls.some((c) => c.file === 'visudo')).toBe(true);
+    expect((await upgradeApply(env.sys)).regenerated.system).toBe(false);
   });
 
   it('--background lanza una unidad aparte a nombre de quien la pidió y no deja dos a la vez', async () => {

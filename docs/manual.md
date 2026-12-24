@@ -119,7 +119,7 @@ sudo ./hangar-$V/installer/install.sh                         # instala (pregunt
 
 - **Una actualización nunca redespliega ni reinicia las apps**, ni toca sus bases ni sus `.env`.
 - Si algo falla, o si `doctor` encuentra un problema nuevo, vuelve sola a la versión anterior.
-- También renueva el panel: sus permisos, su servicio y su versión.
+- También renueva el panel: sus permisos y su versión. Si el panel dice que no tiene permiso para un comando, corre `sudo hangar module enable panel`.
 - Hangar busca versiones nuevas una vez al día. Para no esperar, usa **Servidor** → **Buscar ahora** o `sudo hangar version --refresh`. Si el repo de Hangar es privado, necesita el secreto `github.token` (sección 6).
 
 ---

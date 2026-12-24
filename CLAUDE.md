@@ -39,6 +39,7 @@ Los diagramas de los documentos no se exportaron (aparecen como `[embedded conte
 - Eliminar respaldos y releases desde el panel con TOTP, o con `hangar backup delete` y `hangar release delete` (D-124, lógica en `core/src/delete.ts`); espera creciente entre reinicios de PM2 (D-123). Probado a mano en la VM (2026-12-24)
 - `v1.0.1` (2026-12-24): botón Buscar ahora en Servidor y `hangar version --refresh`; el panel muestra la última búsqueda y si falló (D-125). La búsqueda automática sigue siendo diaria. Probado en la VM
 - `v1.0.2` (2026-12-24): la salida de `status_command` se muestra en las listas de Migraciones si sigue el formato de Hangar, o como texto con saltos de línea (D-126)
+- 1.0.3 (sin publicar): `self-update` renueva los permisos del panel (`regenerateAll`, D-127). Probado en la VM
 - Usuarios del panel desde la web (D-114): página Usuarios (admin), lógica en `core/src/panel/users.ts`; panel-api usa la base del panel directamente, sin sudo
 - Instalador sin modos (D-099): convive con Nginx, MySQL, PM2 y usuarios que ya hay en el servidor; `apply --takeover` para pasar apps existentes; un solo hangar por servidor (D-100); rutas y usuarios con prefijo hangar (`/srv/hangar/apps`, `hangar-apps`, `hangar-deploy`, D-101). Probado en la VM (M2, 2026-12-19)
 - Hitos terminados: M0 a M8. Las pruebas de integración de M2 a M8 pasan completas en una VM de Multipass en Windows (37 pruebas, 2026-12-17; D-088 a D-094). M0 pendiente de confirmar `npm test` en GitHub tras el primer push

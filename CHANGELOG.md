@@ -3,6 +3,13 @@
 Formato: una sección por versión, de la más nueva a la más antigua. `hangar self-update --check`
 muestra las secciones entre la versión activa y la nueva.
 
+## 1.0.3 – 2026-12-24
+
+- Corregido: `hangar self-update` no renovaba los permisos del panel, y los botones nuevos (Buscar
+  ahora, eliminar respaldos y releases) fallaban con "hangar falló" hasta correr
+  `hangar module enable panel` (D-127).
+- Si al panel le falta un permiso, ahora lo dice y muestra el comando que lo arregla.
+
 ## 1.0.2 – 2026-12-24
 
 - Migraciones del panel con `status_command`: las pendientes y las aplicadas salen en sus listas si el
