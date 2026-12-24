@@ -3,7 +3,7 @@
 Formato: una sección por versión, de la más nueva a la más antigua. `hangar self-update --check`
 muestra las secciones entre la versión activa y la nueva.
 
-## 1.0.0 – sin publicar
+## 1.0.0 – 2026-12-24
 
 - Eliminar respaldos y releases guardadas desde el panel (admin, con código TOTP; en prod, también el
   nombre de la app) o con `hangar backup delete` y `hangar release delete`. La release activa nunca
